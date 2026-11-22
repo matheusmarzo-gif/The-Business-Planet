@@ -3436,7 +3436,7 @@ describe('recursos e ferramentaria', () => {
               : 10,
         type,
       );
-      if (type === 'thread_factory' || type === 'utilities_factory') {
+      if (type === 'thread_factory' || type === 'utilities_factory' || type === 'glass_factory') {
         assert.equal(definition.toolDemandPerWorker, 0.5, type);
       }
     }

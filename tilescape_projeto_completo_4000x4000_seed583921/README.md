@@ -601,7 +601,8 @@ linha e 2 carvões em 2 roupas a cada 400 Work Points. A **Fábrica de Móveis**
 tem o mesmo custo e Work Points da Têxtil; cada 400 Work Points e 1 madeira
 produzem 1 móvel. A **Fábrica de Utilitários** custa 2.000 madeiras, 1.200
 pedras, 800 ferros e 300 aços; cada 400 Work Points, 1 aço e 5 carvões
-produzem 8 utilitários. A **Fábrica de Vidros** tem o mesmo custo e Work Points;
+produzem 8 utilitários. A **Fábrica de Vidros** tem o mesmo custo e Work Points
+e consome 0,5 Ferramenta por funcionário/dia;
 cada 400 Work Points, 10 areias e 20 carvões produzem 8 vidros. As fábricas
 enviam a produção ao armazém ligado. Os estoques máximos de produto são 8
 linhas, 12 roupas, 10 móveis, 80 utilitários e 4 vidros. Os limites de insumos

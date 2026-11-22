@@ -613,7 +613,8 @@ mapeamento e verificar todas as curvas.
   `building_input_stock`. Os custos de construção aceitam também aço e são
   debitados atomicamente dos armazéns concluídos próximos. As fábricas de
   fiação, têxtil, móveis, utilitários e vidro recebem Ferramentas e compartilham
-  a penalidade diária configurada por falta. Os insumos genéricos são tratados
+  a penalidade diária configurada por falta; a fábrica de vidro consome 0,5
+  Ferramenta por funcionário/dia. Os insumos genéricos são tratados
   como `input:<produto>` mesmo quando o ID coincide com compartimentos legados
   (`wood_stock`, `iron_stock` ou `charcoal_stock`); assim, a Fábrica de Móveis
   recebe madeira em `building_input_stock`, separada do estoque de madeira de

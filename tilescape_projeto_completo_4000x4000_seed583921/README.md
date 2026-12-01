@@ -1350,7 +1350,8 @@ vendas menos custo de compras). O resultado por produto não desconta salários.
 cada casa no período selecionado, com o mesmo atalho **Visualizar**. **Escolas**
 mostra alunos e professores atuais, QA média de cada grupo, salários pagos,
 diárias recebidas e saldo operacional por unidade de ensino no período
-selecionado. Os ganhos refletem as diárias registradas; os custos são salários
+selecionado. A média de QA considera a quantidade de alunos ou professores de
+cada grupo. Os ganhos refletem as diárias registradas; os custos são salários
 pagos. **Produção**
 lista construções produtivas, seus salários e unidades produzidas no período
 selecionado. Use **+** para expandir funcionários atuais e desejados, carga

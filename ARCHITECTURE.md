@@ -42,30 +42,39 @@ ligar a mais de um deles.
 População e pessoas empregadas são agregadas a partir das residências e dos
 vínculos de trabalho; a economia da cidade compara os gastos residenciais com
 a massa salarial mensal. O bem-estar individual das residências é calculado
-pelas necessidades supridas. No dia 7 de cada mês, às 03:00, a população também
-cresce ou decresce por residência conforme o bem-estar, o desemprego municipal,
-as vagas de emprego e a capacidade habitacional. O decrescimento exige ao mesmo
+pelas necessidades supridas. No dia 7 de cada mês, às 03:00, a população cresce
+ou decresce por residência conforme o bem-estar, o desemprego municipal, as
+vagas de emprego e a capacidade habitacional. O decrescimento exige ao mesmo
 tempo desemprego acima de 10% e população municipal de pelo menos 2.000 pessoas.
 Casas parcialmente ocupadas crescem pela própria taxa de bem-estar; o
 crescimento adicional calculado sobre os moradores das casas que estavam
 lotadas, com bem-estar médio ponderado pela população, é distribuído em ordem
 de ID entre residências da mesma cidade que ainda tenham espaço, inclusive as
-parcialmente ocupadas. As taxas mensais incluem 0,1% para bem-estar de 0 a 50.
-A escala máxima de bem-estar residencial é 200; entre 163 e 200 a regra
-populacional existente mantém a taxa de crescimento de 0,3%.
+parcialmente ocupadas. Depois do crescimento, a população é redistribuída entre
+residências concluídas da mesma cidade usando o benefício associado. Para uma
+cidade com população `TC` menor que a capacidade total `TE`, o limiar é
+`BAP_total = Σ(capacidade_i × benefício_associado_i) / TC`. Casas com benefício
+acima do limiar são preenchidas; as demais recebem
+`floor(capacidade_i × benefício_associado_i / BAP_total)`. As pessoas restantes
+ocupam vagas em ordem decrescente de benefício associado, com ID como desempate.
+Se `TE <= TC`, as ocupações atuais são preservadas; se todos os benefícios forem
+zero, o desempate por ID distribui os moradores. As taxas mensais incluem 0,1%
+para bem-estar de 0 a 50. A escala máxima de bem-estar residencial é 200; entre
+163 e 200 a regra populacional existente mantém a taxa de crescimento de 0,3%.
 A emigração pode ser recebida por uma cidade vizinha elegível a menos de 850
 tiles. O servidor persiste em
 `city_assemblies.population_change_last_month` a variação líquida de cada cidade
 resultante do último processamento mensal e a publica no estado das cidades.
 O jogo também processa rotinas diárias de imigração, emprego, consumo, produção,
-vendas e aluguel. No dia 7 de cada mês, às 03:00, o servidor processa mudanças
-de moradores entre residências concluídas da mesma cidade. Uma alteração de
-aluguel também reavalia imediatamente os moradores da residência alterada como
-origem, considerando as demais residências da cidade apenas como destinos com
-capacidade disponível. O total que pode sair de cada origem é limitado a 100%
-para até 15 moradores, 75% para 16–30, 50% para 31–100 e 30% acima de 100;
-esse teto é arredondado para baixo e compartilhado entre todos os destinos. A
-alteração do aluguel é validada pelo servidor: se o aluguel atual for igual ou
+vendas e aluguel. No dia 7 de cada mês, às 03:00, o servidor primeiro aplica a
+variação populacional e depois redistribui moradores entre residências concluídas
+da mesma cidade pelo benefício associado. Uma alteração de aluguel recalcula
+imediatamente essa distribuição para a cidade da residência alterada. O cálculo
+do benefício considera os próprios custos, renda e apreço de cada residência;
+moradias vazias usam a renda média municipal. A imigração diária para cidades
+pequenas e a transferência de emigrantes para cidades vizinhas continuam usando
+seus critérios de destino existentes. A alteração do aluguel é validada pelo
+servidor: se o aluguel atual for igual ou
 superior à média dos aluguéis das residências concluídas da cidade, um aumento
 não pode exceder duas vezes o aluguel atual. A gravação do aluguel, da nova
 ocupação e do histórico `residence_relocation_log` é atômica.

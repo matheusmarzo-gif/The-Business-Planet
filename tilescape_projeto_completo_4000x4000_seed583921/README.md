@@ -495,22 +495,26 @@ residências concluídas mais baratas com vaga (empate: maior apreço). A popula
 da cidade é a soma dos ocupantes das suas residências, e o bem-estar municipal é
 a média do bem-estar das residências ponderada pelo número de moradores. Todo dia às 00:00 do
 relógio do jogo, o aluguel por pessoa é multiplicado pelos moradores e creditado
-ao dono da residência. No dia 7 de cada mês, às 03:00, moradores também podem
-mudar entre residências concluídas da mesma cidade. Quando o aluguel de uma
-residência concluída muda, seus moradores são reavaliados imediatamente, sem
-esperar o dia 7, e podem se mudar para outras residências da mesma cidade com
-vagas e benefício associado maior. Essa reavaliação considera apenas moradores
-da residência cujo aluguel mudou como origem; as demais casas só podem receber
-moradores se tiverem vaga. A comparação usa o custo médio mensal da casa
-(consumo médio dos últimos 30 dias,
-valorizado pelo preço médio pago de cada produto, mais aluguel), a renda média
-diária por morador e o apreço local. A mudança só ocorre quando o benefício
-associado da residência de destino é maior. De cada residência de origem, podem
-se mudar até 30% dos moradores se ela tiver mais de 100; até 50% se tiver de 31
-a 100; até 75% se tiver de 16 a 30; e até 100% se tiver até 15. O limite é
-arredondado para baixo e vale para o total que sai daquela residência, mesmo
-quando há vários destinos; as vagas também limitam a mudança. Cada mudança é
-registrada no histórico do servidor. Como moradores são NPCs sem carteira
+ao dono da residência. No dia 7 de cada mês, às 03:00, os moradores podem ser
+redistribuídos entre as residências concluídas da mesma cidade. A mesma
+redistribuição ocorre imediatamente quando o aluguel de uma residência muda e
+depois do processamento mensal do crescimento populacional. Se a capacidade
+total das residências for maior que a população, cada residência recebe um peso
+igual à sua capacidade multiplicada pelo benefício associado individual. O
+limiar municipal é a soma desses pesos dividida pela população da cidade.
+Residências com benefício acima do limiar são preenchidas; as demais recebem a
+parte inteira de `capacidade × benefício associado ÷ limiar`. Os moradores
+restantes são distribuídos pelas vagas livres, do maior benefício associado
+para o menor (empate: ID da residência). Se a capacidade total for igual ou
+menor que a população, a distribuição atual não muda. Se todos os benefícios
+forem zero, o limiar não pode ser calculado; nesse caso os moradores são
+distribuídos pelas vagas em ordem de ID. A cidade e o total de moradores não
+mudam com essa redistribuição. O benefício usa o custo mensal da residência
+(consumo médio dos últimos 30 dias valorizado pelo preço médio pago, mais
+aluguel), renda diária e apreço local; casas vazias usam a renda média diária
+municipal. Cada movimento é registrado no histórico do servidor. A imigração
+diária para cidades pequenas e as migrações entre cidades por decrescimento
+populacional mantêm suas regras atuais. Como moradores são NPCs sem carteira
 individual, não há débito separado. Clique em outro ponto do mapa ou em × para
 fechar.
 Se o aluguel atual for igual ou superior à média dos aluguéis das residências
@@ -527,7 +531,9 @@ de 200, a taxa é 0,3%. Casas parcialmente ocupadas crescem pela própria taxa d
 bem-estar. O crescimento adicional calculado sobre a população das casas que
 estavam lotadas usa o bem-estar médio ponderado pelos moradores e é distribuído,
 em ordem de ID, entre as residências da mesma cidade que ainda tenham espaço,
-inclusive as parcialmente ocupadas, respeitando a capacidade. Por exemplo,
+inclusive as parcialmente ocupadas, respeitando a capacidade. Depois do
+crescimento, a população é redistribuída entre as residências pela regra do
+benefício associado descrita acima. Por exemplo,
 40.000 moradores em casas lotadas com bem-estar médio 35 geram 40 novos
 moradores, distribuídos em ordem de ID pelos espaços disponíveis na cidade.
 Frações de moradores são arredondadas probabilisticamente. O decrescimento só

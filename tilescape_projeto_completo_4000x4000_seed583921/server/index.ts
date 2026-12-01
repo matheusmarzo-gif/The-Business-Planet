@@ -3928,7 +3928,11 @@ async function applyResidenceRelocations(
       occupants: row.occupants,
       capacity: RESIDENCES[row.building_type].capacity,
       monthlyCost: row.rent + (productsCostByResidence.get(row.id) ?? 0),
-      dailyIncome: averageIncomes.get(row.id) ?? 0,
+      dailyIncome: getResidenceBenefitIncome(
+        row.occupants,
+        averageIncomes.get(row.id) ?? 0,
+        cityAverageSalaries.get(row.city_id) ?? 0,
+      ),
       internalAppeal: appeal.internalAppeal,
     };
   });
@@ -3959,6 +3963,12 @@ async function applyResidenceRelocations(
        WHERE building.id = changes.id`,
       [updates.map(({ id }) => id), updates.map(({ occupants }) => occupants)],
     );
+    const occupantsBefore = new Map(candidates.map((row) => [row.id, row.occupants]));
+    for (const { id, occupants } of updates) {
+      if (occupants < (occupantsBefore.get(id) ?? occupants)) {
+        await limitResidenceJobAssignments(client, id, occupants);
+      }
+    }
     await client.query(
       `INSERT INTO residence_relocation_log
          (day, source_residence_id, destination_residence_id, quantity,
@@ -7123,8 +7133,8 @@ async function advanceClock() {
   }
   const employmentChanged = await runDailyEmployment();
   const immigrationChanged = await runDailyImmigration();
-  const residenceRelocationChanged = await runMonthlyResidenceRelocation();
   const populationChanged = await runMonthlyPopulationChange();
+  const residenceRelocationChanged = await runMonthlyResidenceRelocation();
   if (immigrationChanged || employmentChanged || residenceRelocationChanged || populationChanged) {
     const publicationCounts = emptyPerformanceCounts();
     await measurePerformanceStage(

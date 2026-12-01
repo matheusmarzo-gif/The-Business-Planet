@@ -200,6 +200,91 @@ export interface ResidenceRelocation {
   associatedDestination: number;
 }
 
+export interface ResidencePopulationAllocationCandidate {
+  id: string;
+  cityId: string;
+  capacity: number;
+  occupants: number;
+  associatedBenefit: number;
+}
+
+export function allocateResidentsByAssociatedBenefit(
+  residences: readonly ResidencePopulationAllocationCandidate[],
+): Map<string, number> {
+  const targets = new Map(residences.map((residence) => [residence.id, residence.occupants]));
+  const residencesByCity = new Map<string, ResidencePopulationAllocationCandidate[]>();
+  for (const residence of residences) {
+    if (
+      !Number.isSafeInteger(residence.capacity) ||
+      residence.capacity < 0 ||
+      !Number.isSafeInteger(residence.occupants) ||
+      residence.occupants < 0 ||
+      !Number.isFinite(residence.associatedBenefit) ||
+      residence.associatedBenefit < 0
+    ) {
+      throw new RangeError('Os dados usados para alocar moradores são inválidos.');
+    }
+    const homes = residencesByCity.get(residence.cityId) ?? [];
+    homes.push(residence);
+    residencesByCity.set(residence.cityId, homes);
+  }
+
+  for (const homes of residencesByCity.values()) {
+    const totalPopulation = homes.reduce((total, home) => total + home.occupants, 0);
+    const totalCapacity = homes.reduce((total, home) => total + home.capacity, 0);
+    if (totalPopulation <= 0 || totalPopulation >= totalCapacity) continue;
+
+    const benefitThreshold =
+      homes.reduce(
+        (total, home) => total + home.capacity * home.associatedBenefit,
+        0,
+      ) / totalPopulation;
+    let assigned = 0;
+    for (const home of homes) {
+      const occupants =
+        home.associatedBenefit > benefitThreshold
+          ? home.capacity
+          : benefitThreshold > 0
+            ? Math.floor((home.capacity * home.associatedBenefit) / benefitThreshold)
+            : 0;
+      targets.set(home.id, occupants);
+      assigned += occupants;
+    }
+
+    if (assigned > totalPopulation) {
+      let excess = assigned - totalPopulation;
+      const leastBeneficialFirst = [...homes].sort(
+        (first, second) =>
+          first.associatedBenefit - second.associatedBenefit ||
+          first.id.localeCompare(second.id),
+      );
+      for (const home of leastBeneficialFirst) {
+        if (excess <= 0) break;
+        const reduction = Math.min(targets.get(home.id) ?? 0, excess);
+        targets.set(home.id, (targets.get(home.id) ?? 0) - reduction);
+        excess -= reduction;
+      }
+      assigned = totalPopulation;
+    }
+
+    let remaining = totalPopulation - assigned;
+    const mostBeneficialFirst = [...homes].sort(
+      (first, second) =>
+        second.associatedBenefit - first.associatedBenefit ||
+        first.id.localeCompare(second.id),
+    );
+    for (const home of mostBeneficialFirst) {
+      if (remaining <= 0) break;
+      const freeCapacity = home.capacity - (targets.get(home.id) ?? 0);
+      const addition = Math.min(freeCapacity, remaining);
+      targets.set(home.id, (targets.get(home.id) ?? 0) + addition);
+      remaining -= addition;
+    }
+  }
+
+  return targets;
+}
+
 export interface ResidenceBenefitCalculation {
   monthlyCost: number;
   errorBenefit: number;
@@ -317,76 +402,69 @@ export function getAssociatedResidenceBenefit(input: {
   }).associatedBenefit;
 }
 
-function getRelocationRate(occupants: number): number {
-  if (occupants > 100) return 0.3;
-  if (occupants > 30) return 0.5;
-  if (occupants > 15) return 0.75;
-  return 1;
-}
-
 export function planResidenceRelocations(
   residences: ResidenceRelocationCandidate[],
   sourceResidenceId?: string,
 ): ResidenceRelocation[] {
-  const currentOccupants = new Map(residences.map((residence) => [residence.id, residence.occupants]));
+  const sourceCityId = sourceResidenceId === undefined
+    ? undefined
+    : residences.find((residence) => residence.id === sourceResidenceId)?.cityId;
+  if (sourceResidenceId !== undefined && sourceCityId === undefined) return [];
+
+  const candidates = residences
+    .filter((residence) => sourceCityId === undefined || residence.cityId === sourceCityId)
+    .map((residence) => ({
+      ...residence,
+      associatedBenefit: getAssociatedResidenceBenefit({
+        rent: residence.rent,
+        monthlyCost: residence.monthlyCost,
+        dailyIncome: residence.dailyIncome,
+        internalAppeal: residence.internalAppeal,
+      }),
+    }));
+  const targetOccupants = allocateResidentsByAssociatedBenefit(candidates);
+  const donors = candidates
+    .filter((residence) => residence.occupants > (targetOccupants.get(residence.id) ?? 0))
+    .map((residence) => ({
+      ...residence,
+      remaining: residence.occupants - (targetOccupants.get(residence.id) ?? 0),
+    }))
+    .sort(
+      (first, second) =>
+        first.associatedBenefit - second.associatedBenefit ||
+        first.id.localeCompare(second.id),
+    );
+  const destinations = candidates
+    .filter((residence) => residence.occupants < (targetOccupants.get(residence.id) ?? 0))
+    .map((residence) => ({
+      ...residence,
+      remaining: (targetOccupants.get(residence.id) ?? 0) - residence.occupants,
+    }))
+    .sort(
+      (first, second) =>
+        second.associatedBenefit - first.associatedBenefit ||
+        first.id.localeCompare(second.id),
+    );
   const relocations: ResidenceRelocation[] = [];
-  const ordered = [...residences].sort((a, b) => a.id.localeCompare(b.id));
-  const sources = ordered.filter(
-    (residence) => sourceResidenceId === undefined || residence.id === sourceResidenceId,
-  );
-
-  for (const source of sources) {
-    let sourceOccupants = currentOccupants.get(source.id) ?? 0;
-    if (sourceOccupants <= 0) continue;
-    let remainingRelocatable = Math.floor(sourceOccupants * getRelocationRate(sourceOccupants));
-
-    const associatedSource = getAssociatedResidenceBenefit({
-      rent: source.rent,
-      monthlyCost: source.monthlyCost,
-      dailyIncome: source.dailyIncome,
-      internalAppeal: source.internalAppeal,
-    });
-    for (const destination of ordered) {
-      if (
-        destination.id === source.id ||
-        destination.cityId !== source.cityId ||
-        sourceOccupants <= 0 ||
-        remainingRelocatable <= 0
-      ) {
+  let destinationIndex = 0;
+  for (const source of donors) {
+    while (source.remaining > 0 && destinationIndex < destinations.length) {
+      const destination = destinations[destinationIndex];
+      const quantity = Math.min(source.remaining, destination.remaining);
+      if (quantity <= 0) {
+        destinationIndex += 1;
         continue;
       }
-      const destinationOccupants = currentOccupants.get(destination.id) ?? 0;
-      const free = Math.max(0, destination.capacity - destinationOccupants);
-      if (free <= 0) continue;
-      const associatedDestination = getAssociatedResidenceBenefit({
-        rent: destination.rent,
-        monthlyCost: source.monthlyCost,
-        dailyIncome: source.dailyIncome,
-        internalAppeal: destination.internalAppeal,
-      });
-      if (associatedDestination <= associatedSource) continue;
-
-      const ratio = associatedSource > 0
-        ? associatedDestination / associatedSource
-        : Number.POSITIVE_INFINITY;
-      const quantity = Math.min(
-        sourceOccupants,
-        free,
-        remainingRelocatable,
-        Number.isFinite(ratio) ? Math.floor(sourceOccupants * (ratio - 1)) : sourceOccupants,
-      );
-      if (quantity <= 0) continue;
-      sourceOccupants -= quantity;
-      remainingRelocatable -= quantity;
-      currentOccupants.set(source.id, sourceOccupants);
-      currentOccupants.set(destination.id, destinationOccupants + quantity);
       relocations.push({
         sourceId: source.id,
         destinationId: destination.id,
         quantity,
-        associatedSource,
-        associatedDestination,
+        associatedSource: source.associatedBenefit,
+        associatedDestination: destination.associatedBenefit,
       });
+      source.remaining -= quantity;
+      destination.remaining -= quantity;
+      if (destination.remaining === 0) destinationIndex += 1;
     }
   }
   return relocations;

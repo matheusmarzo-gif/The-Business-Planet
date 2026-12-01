@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  allocateResidentsByAssociatedBenefit,
   calculateResidenceAppealsFromIncome,
   calculateResidenceAppeals,
   calculateResidenceBenefit,
@@ -258,7 +259,44 @@ test('weights offered wages by vacancies and distance bands through 60 tiles', (
   assert.equal(appeal.employabilityAppeal, 20);
 });
 
-test('moves the calculated percentage and respects destination capacity', () => {
+test('allocates residents using the benefit threshold and sends the remainder to highest benefits', () => {
+  const targets = allocateResidentsByAssociatedBenefit([
+    { id: 'four-a', cityId: 'city', capacity: 4, occupants: 0, associatedBenefit: 0.25 },
+    { id: 'four-b', cityId: 'city', capacity: 4, occupants: 0, associatedBenefit: 0.5 },
+    { id: 'thirty-two', cityId: 'city', capacity: 32, occupants: 0, associatedBenefit: 0.125 },
+    { id: 'one-twenty-eight', cityId: 'city', capacity: 128, occupants: 82, associatedBenefit: 0.05 },
+  ]);
+
+  assert.deepEqual([...targets], [
+    ['four-a', 4],
+    ['four-b', 4],
+    ['thirty-two', 32],
+    ['one-twenty-eight', 42],
+  ]);
+});
+
+test('does not reallocate when capacity equals population or is below it', () => {
+  const residences = [
+    { id: 'full', cityId: 'city', capacity: 10, occupants: 10, associatedBenefit: 0 },
+    { id: 'over-capacity', cityId: 'other-city', capacity: 5, occupants: 8, associatedBenefit: 1 },
+  ];
+
+  assert.deepEqual(
+    [...allocateResidentsByAssociatedBenefit(residences)],
+    [['full', 10], ['over-capacity', 8]],
+  );
+});
+
+test('uses stable residence ordering when all associated benefits are zero', () => {
+  const targets = allocateResidentsByAssociatedBenefit([
+    { id: 'b-home', cityId: 'city', capacity: 10, occupants: 0, associatedBenefit: 0 },
+    { id: 'a-home', cityId: 'city', capacity: 10, occupants: 5, associatedBenefit: 0 },
+  ]);
+
+  assert.deepEqual([...targets], [['b-home', 0], ['a-home', 5]]);
+});
+
+test('moves residents to higher associated benefits while respecting capacity', () => {
   const moves = planResidenceRelocations([
     residence({ id: 'source', occupants: 10, capacity: 10, rent: 40 }),
     residence({ id: 'destination', occupants: 0, capacity: 3, rent: 1 }),
@@ -268,55 +306,37 @@ test('moves the calculated percentage and respects destination capacity', () => 
   assert.ok(moves[0].associatedDestination > moves[0].associatedSource);
 });
 
-test('limits internal relocation according to the source residence population', () => {
-  const cases = [
-    { occupants: 101, expected: 30 },
-    { occupants: 100, expected: 50 },
-    { occupants: 31, expected: 15 },
-    { occupants: 30, expected: 22 },
-    { occupants: 16, expected: 12 },
-    { occupants: 15, expected: 15 },
-    { occupants: 14, expected: 14 },
-  ];
-
-  for (const { occupants, expected } of cases) {
-    const moves = planResidenceRelocations([
-      residence({ id: 'source', occupants, capacity: occupants, rent: 40 }),
-      residence({ id: 'destination', occupants: 0, capacity: occupants, rent: 1 }),
-    ]);
-
-    assert.equal(
-      moves.reduce((total, move) => total + move.quantity, 0),
-      expected,
-      `occupants: ${occupants}`,
-    );
-  }
-});
-
-test('applies the relocation limit once across multiple destinations', () => {
-  const moves = planResidenceRelocations([
-    residence({ id: 'source', occupants: 101, capacity: 101, rent: 40 }),
-    residence({ id: 'destination-a', occupants: 0, capacity: 101, rent: 1 }),
-    residence({ id: 'destination-b', occupants: 0, capacity: 101, rent: 1 }),
-  ]);
-
-  assert.equal(
-    moves.reduce((total, move) => total + move.quantity, 0),
-    30,
-  );
-});
-
-test('can reevaluate only the residence whose rent changed', () => {
+test('recalculates the complete city when a residence rent changes', () => {
   const moves = planResidenceRelocations(
     [
       residence({ id: 'other-source', occupants: 10, capacity: 10, rent: 40 }),
       residence({ id: 'target-source', occupants: 10, capacity: 10, rent: 40 }),
       residence({ id: 'destination', occupants: 0, capacity: 10, rent: 1 }),
+      residence({
+        id: 'another-city-home',
+        cityId: 'another-city',
+        occupants: 10,
+        capacity: 10,
+        rent: 40,
+      }),
+      residence({
+        id: 'another-city-destination',
+        cityId: 'another-city',
+        occupants: 0,
+        capacity: 10,
+        rent: 1,
+      }),
     ],
     'target-source',
   );
   assert.ok(moves.length > 0);
-  assert.ok(moves.every((move) => move.sourceId === 'target-source'));
+  assert.ok(
+    moves.every(
+      (move) =>
+        !move.sourceId.startsWith('another-city') &&
+        !move.destinationId.startsWith('another-city'),
+    ),
+  );
 });
 
 test('does not move residents between cities or when the destination is not better', () => {

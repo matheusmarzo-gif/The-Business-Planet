@@ -141,6 +141,7 @@ import {
 import {
   advanceConstruction,
   allocateWorkers,
+  allocateWorkersWithIndividualCandidates,
   getAverageWorkerTechnique,
   getAverageIncomes,
   getDailyWorkPoints,
@@ -7096,12 +7097,6 @@ async function runDailyEmployment(): Promise<boolean> {
          WHERE status = 'active'
          ORDER BY residence_id, qualification DESC, id`,
       );
-      const extraordinaryWorkersByResidence = new Map<string, typeof extraordinaryWorkers>();
-      for (const worker of extraordinaryWorkers) {
-        const workers = extraordinaryWorkersByResidence.get(worker.residence_id) ?? [];
-        workers.push(worker);
-        extraordinaryWorkersByResidence.set(worker.residence_id, workers);
-      }
       const { rows: activeQualificationRows } = await client.query<{
         residence_id: string;
         average_qualification: number;
@@ -7194,12 +7189,6 @@ async function runDailyEmployment(): Promise<boolean> {
             ? { minimumWorkerQualification: building.schoolMinimumTeacherQualification ?? 0 }
             : {}),
         }));
-      const extraordinaryCountByResidence = new Map(
-        [...extraordinaryWorkersByResidence].map(([residenceId, workers]) => [
-            residenceId,
-            workers.length,
-        ]),
-      );
       const residencesById = new Map(residences.map((residence) => [residence.id, residence]));
       const extraordinaryEmploymentResidences = extraordinaryWorkers.flatMap((worker) => {
         const home = residencesById.get(worker.residence_id);
@@ -7215,35 +7204,13 @@ async function runDailyEmployment(): Promise<boolean> {
             }]
           : [];
       });
-      const extraordinaryAssignments = allocateWorkers(
-        extraordinaryEmploymentResidences,
+      const {
+        individualAssignments: extraordinaryAssignments,
+        aggregateAssignments: ordinaryAssignments,
+      } = allocateWorkersWithIndividualCandidates(
+        residences,
         workplaces,
-      );
-      const extraordinaryHiresByWorkplace = new Map<string, number>();
-      for (const assignment of extraordinaryAssignments) {
-        extraordinaryHiresByWorkplace.set(
-            assignment.workplaceId,
-            (extraordinaryHiresByWorkplace.get(assignment.workplaceId) ?? 0) +
-              assignment.count,
-        );
-      }
-      const ordinaryAssignments = allocateWorkers(
-        residences.map((residence) => ({
-            ...residence,
-            availableWorkers: Math.max(
-              0,
-              (activeResidentsByResidence.get(residence.id) ?? 0) -
-                (extraordinaryCountByResidence.get(residence.id) ?? 0),
-            ),
-        })),
-        workplaces.map((workplace) => ({
-            ...workplace,
-            desiredWorkers: Math.max(
-              0,
-              workplace.desiredWorkers -
-                (extraordinaryHiresByWorkplace.get(workplace.id) ?? 0),
-            ),
-        })),
+        extraordinaryEmploymentResidences,
       );
       const combinedAssignments = new Map<string, JobAssignment>();
       for (const assignment of [...extraordinaryAssignments, ...ordinaryAssignments]) {
@@ -12895,6 +12862,35 @@ async function start() {
             client,
             selected.city_id,
           );
+          const { rows: qualificationRows } = await client.query<{
+            residence_id: string;
+            average_qualification: number;
+          }>(
+            `SELECT population.residence_id,
+                    (SUM(population.people * population.average_qualification) /
+                      NULLIF(SUM(population.people), 0))::float8 AS average_qualification
+             FROM resident_population_groups population
+             JOIN all_buildings home ON home.id = population.residence_id
+             WHERE population.status = 'active' AND home.city_id = $1
+             GROUP BY population.residence_id`,
+            [selected.city_id],
+          );
+          const qualificationByResidence = new Map(
+            qualificationRows.map((row) => [row.residence_id, row.average_qualification]),
+          );
+          const { rows: extraordinaryWorkers } = await client.query<{
+            id: string;
+            residence_id: string;
+            qualification: number;
+          }>(
+            `SELECT person.id, person.residence_id,
+                    person.qualification::float8 AS qualification
+             FROM extraordinary_residents person
+             JOIN all_buildings home ON home.id = person.residence_id
+             WHERE person.status = 'active' AND home.city_id = $1
+             ORDER BY person.residence_id, person.qualification DESC, person.id`,
+            [selected.city_id],
+          );
           await client.query('COMMIT');
 
           const selectedBuilding = rows.find((row) => row.id === request.params.id);
@@ -12984,15 +12980,47 @@ async function start() {
                 wellbeing: building.wellbeing,
                 internalAppeal: appeal.internalAppeal,
                 technique: getWorkerTechnique(building.wellbeing),
+                qualification: qualificationByResidence.get(building.id) ?? 0,
               };
             });
-          const workplaces = buildings.filter(
-            (building) =>
-              building.desiredWorkers > 0 &&
-              (getResidenceDefinition(building.type)?.kind !== 'residence' ||
-                building.status === 'under_construction'),
-          );
-          const hired = allocateWorkers(residences, workplaces)
+          const workplaces = buildings
+            .filter(
+              (building) =>
+                building.desiredWorkers > 0 &&
+                (getResidenceDefinition(building.type)?.kind !== 'residence' ||
+                  building.status === 'under_construction'),
+            )
+            .map((building) => ({
+              ...building,
+              ...(isSchoolType(building.type)
+                ? {
+                    minimumWorkerQualification:
+                      building.schoolMinimumTeacherQualification ?? 0,
+                  }
+                : {}),
+            }));
+          const residencesById = new Map(residences.map((residence) => [residence.id, residence]));
+          const extraordinaryEmploymentResidences = extraordinaryWorkers.flatMap((worker) => {
+            const home = residencesById.get(worker.residence_id);
+            return home
+              ? [{
+                  ...home,
+                  id: `${home.id}:${worker.id}`,
+                  assignmentResidenceId: home.id,
+                  workerId: worker.id,
+                  occupants: 1,
+                  availableWorkers: 1,
+                  qualification: worker.qualification,
+                }]
+              : [];
+          });
+          const { individualAssignments, aggregateAssignments } =
+            allocateWorkersWithIndividualCandidates(
+              residences,
+              workplaces,
+              extraordinaryEmploymentResidences,
+            );
+          const hired = [...individualAssignments, ...aggregateAssignments]
             .filter((assignment) => assignment.workplaceId === request.params.id)
             .reduce((total, assignment) => total + assignment.count, 0);
           response.json({ hired });

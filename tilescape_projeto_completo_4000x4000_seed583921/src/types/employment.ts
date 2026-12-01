@@ -362,6 +362,51 @@ export function allocateWorkers(
   return assignments;
 }
 
+export function allocateWorkersWithIndividualCandidates(
+  residences: EmploymentResidence[],
+  workplaces: EmploymentWorkplace[],
+  individualCandidates: EmploymentResidence[],
+): {
+  individualAssignments: JobAssignment[];
+  aggregateAssignments: JobAssignment[];
+} {
+  const individualAssignments = allocateWorkers(individualCandidates, workplaces);
+  const individualCountByResidence = new Map<string, number>();
+  for (const candidate of individualCandidates) {
+    const residenceId = candidate.assignmentResidenceId ?? candidate.id;
+    individualCountByResidence.set(
+      residenceId,
+      (individualCountByResidence.get(residenceId) ?? 0) + 1,
+    );
+  }
+  const individualHiresByWorkplace = new Map<string, number>();
+  for (const assignment of individualAssignments) {
+    individualHiresByWorkplace.set(
+      assignment.workplaceId,
+      (individualHiresByWorkplace.get(assignment.workplaceId) ?? 0) + assignment.count,
+    );
+  }
+
+  const aggregateAssignments = allocateWorkers(
+    residences.map((residence) => ({
+      ...residence,
+      availableWorkers: Math.max(
+        0,
+        (residence.availableWorkers ?? residence.occupants) -
+          (individualCountByResidence.get(residence.id) ?? 0),
+      ),
+    })),
+    workplaces.map((workplace) => ({
+      ...workplace,
+      desiredWorkers: Math.max(
+        0,
+        workplace.desiredWorkers - (individualHiresByWorkplace.get(workplace.id) ?? 0),
+      ),
+    })),
+  );
+  return { individualAssignments, aggregateAssignments };
+}
+
 export function getPayroll(
   workplaces: { id: string; ownerId: string; wage: number }[],
   assignments: JobAssignment[],

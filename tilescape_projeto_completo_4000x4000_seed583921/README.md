@@ -119,6 +119,9 @@ O servidor cria a tabela necessária (`world_state`) automaticamente ao iniciar.
 Escola I, II, III e IV estão disponíveis na categoria **Prefeitura**. O dono
 define o tamanho das turmas e a qualificação mínima de alunos e professores;
 professores são moradores ativos contratados pelo sistema normal de empregos.
+A prévia **Simular contratação** considera a QA mínima configurada: moradores
+comuns são avaliados pela QA média da residência, e moradores extraordinários
+pela QA individual.
 A jornada é fixa em 8 horas. Moradores dependentes podem frequentar escolas do
 nível correspondente, e a matrícula diária considera vagas, custo da diária,
 renda, cesta de consumo, distância e benefício associado.

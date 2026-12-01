@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   allocateWorkers,
+  allocateWorkersWithIndividualCandidates,
   getTechniqueAdjustedWage,
   getWorkersForWorkPoints,
   type EmploymentResidence,
@@ -60,6 +61,71 @@ test('limits hiring to active residents while preserving the previous default', 
     ),
     10,
   );
+});
+
+test('respects qualification for individual teachers before allocating household workers', () => {
+  const home: EmploymentResidence = {
+    id: 'home',
+    cityId: 'city',
+    type: 'house_poor1',
+    x: 0,
+    y: 0,
+    occupants: 2,
+    availableWorkers: 2,
+    wellbeing: 100,
+    internalAppeal: 10,
+    technique: 10,
+    qualification: 250,
+  };
+  const lowerQualificationHome: EmploymentResidence = {
+    ...home,
+    id: 'home-lower-qualification',
+    qualification: 249,
+  };
+  const school: EmploymentWorkplace = {
+    id: 'school',
+    cityId: 'city',
+    type: 'school_i',
+    x: 1,
+    y: 0,
+    wage: 10,
+    workHoursPerDay: 8,
+    desiredWorkers: 2,
+    minimumWorkerQualification: 250,
+  };
+  const individual = (workerId: string, qualification: number): EmploymentResidence => ({
+    ...home,
+    id: `${home.id}:${workerId}`,
+    assignmentResidenceId: home.id,
+    workerId,
+    occupants: 1,
+    availableWorkers: 1,
+    qualification,
+  });
+
+  const assignments = allocateWorkersWithIndividualCandidates(
+    [home, lowerQualificationHome],
+    [school],
+    [
+      individual('qualified', 250),
+      {
+        ...individual('unqualified', 249),
+        assignmentResidenceId: lowerQualificationHome.id,
+      },
+    ],
+  );
+
+  assert.deepEqual(assignments.individualAssignments, [{
+    workplaceId: 'school',
+    residenceId: 'home',
+    count: 1,
+    workerId: 'qualified',
+  }]);
+  assert.deepEqual(assignments.aggregateAssignments, [{
+    workplaceId: 'school',
+    residenceId: 'home',
+    count: 1,
+  }]);
 });
 
 test('enforces a workplace qualification minimum for individual residents', () => {

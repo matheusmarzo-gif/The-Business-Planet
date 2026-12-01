@@ -103,7 +103,9 @@ As escolas I–IV ficam na categoria **Prefeitura**. Apenas dependentes podem
 estudar; a alocação diária considera nível escolar, qualificação mínima, vagas
 dos professores, custo da cesta aplicável, renda, preço, apreço e distância.
 Professores são trabalhadores normais e estão sujeitos ao QA mínimo configurado
-pelo dono. A jornada escolar é fixa em oito horas. Matrícula e progresso só
+pelo dono. A prévia de contratação usa o mesmo limite de QA, avaliando
+moradores comuns pela média da residência e moradores extraordinários pela QA
+individual. A jornada escolar é fixa em oito horas. Matrícula e progresso só
 ocorrem enquanto o dono mantém ativo o ciclo de ensino; o tamanho das turmas,
 quantidade desejada de professores, salário ofertado e custo da diária ficam
 bloqueados durante esse período, também nas rotas do servidor. As turmas avançam
@@ -1326,7 +1328,7 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `PATCH /api/residential-buildings/:id/school-settings` | Dono da escola | Salva tamanho de turma e QA mínima de alunos/professores; bloqueia mudanças no tamanho enquanto o ciclo estiver ativo. |
 | `PATCH /api/residential-buildings/:id/school-cycle` | Dono da escola concluída | Inicia ou interrompe o ciclo. Interromper desativa-o e apaga coortes/progresso em andamento e alocações de QA das turmas. |
 | `PATCH /api/residential-buildings/:id/price` | Dono de loja ou escola | Atualiza preço de venda ou custo da diária; bloqueia alteração da diária durante ciclo escolar ativo. |
-| `POST /api/residential-buildings/:id/simulate-hiring` | Dono da construção | Calcula uma prévia de contratação com funcionários fixos ou meta diária de Work Points e salário fixo ou por técnica, usando os dados da cidade no servidor sem expor ao navegador informações privadas de outras construções. |
+| `POST /api/residential-buildings/:id/simulate-hiring` | Dono da construção | Calcula uma prévia de contratação com funcionários fixos ou meta diária de Work Points e salário fixo ou por técnica, usando os dados da cidade no servidor sem expor ao navegador informações privadas de outras construções; para escolas, aplica o QA mínimo configurado e separa candidatos agregados dos extraordinários como na alocação diária. |
 | `PATCH /api/residential-buildings/:id/rent` | Criador | Valida e grava o aluguel por pessoa (≥ C$ 0,01, até duas casas decimais). |
 | `GET /api/world` | Autenticado | Retorna relógio, dimensões/semente e jogadores online. |
 

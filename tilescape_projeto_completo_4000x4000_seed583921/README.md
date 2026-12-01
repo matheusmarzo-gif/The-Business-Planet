@@ -619,8 +619,10 @@ oferecer acima do próprio mínimo. **Procurar fornecedores** tenta comprar, par
 os produtos configurados como **Compra**, até os estoques desejados, respeitando
 preços (inclusive quando a oferta iguala o limite desejado), distância,
 capacidade e Work Points; a ação pode ser repetida sem aguardar a rodada
-automática. Pedra exige mais Work Points por unidade que Madeira por ser mais
-pesada; cada compra é limitada aos Work Points disponíveis naquela rodada.
+automática, mas cada tentativa respeita o saldo diário restante e não compra
+quando os Work Points do dia já foram consumidos. Pedra exige mais Work Points
+por unidade que Madeira por ser mais pesada; cada tentativa também mantém o
+limite de até metade dos pontos diários.
 
 O **Silo** também fica em Indústrias. Tem 4 × 4 tiles, até 100 funcionários,
 capacidade de 400 m³ e custa 300 madeiras, 60 pedras e 20.000 Work Points.

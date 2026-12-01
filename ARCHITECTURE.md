@@ -1190,7 +1190,8 @@ mapeamento e verificar todas as curvas.
   preço for igual ou menor que seu valor e recebe até seu estoque máximo numérico ou,
   em `MAX`, até o espaço livre (50 m³). As ofertas mais baratas são atendidas primeiro entre todos os
   fornecedores. O comprador gasta Work Points de transporte (mesma fórmula; cada
-  rodada usa metade dos pontos diários) e paga ao vendedor (carteira pode ficar
+  rodada usa até metade dos pontos diários, limitado também ao saldo que resta no
+  dia após outras demandas do armazém) e paga ao vendedor (carteira pode ficar
   negativa). Cada troca real grava produto, quantidade, preço unitário,
   comprador, vendedor e dia em `warehouse_trade_history`; as compras/vendas
   imediatas pela rota de fornecedores usam o mesmo registro. `runDailyEmployment`
@@ -1202,7 +1203,9 @@ mapeamento e verificar todas as curvas.
 - Demanda de Work Points do armazém: `logWarehouseDemand` (server/index.ts)
   acumula por dia de jogo, na tabela `warehouse_demand (building_id, day, demand)`
   (cascata), a demanda das transferências locais (00:00) e das compras entre
-  armazéns (03:00/15:00, armazém comprador). `GET .../warehouse` devolve
+  armazéns (03:00/15:00 e busca manual, armazém comprador). Rodadas e busca
+  manual respeitam o saldo diário restante; nenhuma nova compra é planejada
+  quando os Work Points do dia já foram consumidos. `GET .../warehouse` devolve
   `demand {lastDay, last, monthAverage}` (média = soma dos últimos 30 dias ÷ 30);
   a previsão do próximo dia é calculada no cliente (`WarehousePanel`:
   empregados × `getDailyWorkPoints`).

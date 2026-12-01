@@ -471,6 +471,24 @@ export interface WarehouseTrade {
   price: number;
 }
 
+export function getWarehouseTradeWorkPointBudget(
+  dailyWorkPoints: number,
+  workPointsAlreadySpent: number,
+): number {
+  if (
+    !Number.isFinite(dailyWorkPoints) ||
+    dailyWorkPoints < 0 ||
+    !Number.isFinite(workPointsAlreadySpent) ||
+    workPointsAlreadySpent < 0
+  ) {
+    throw new RangeError('O orçamento de Work Points do armazém precisa ser finito e não negativo.');
+  }
+  return Math.max(
+    0,
+    Math.min(dailyWorkPoints / 2, dailyWorkPoints - workPointsAlreadySpent),
+  );
+}
+
 /**
  * Compras entre armazéns de donos diferentes dentro de LINK_RADIUS. O vendedor oferece o que
  * excede seu estoque mínimo (modo venda) ao preço dele; o comprador (modo compra) quer

@@ -199,6 +199,7 @@ import {
   canLinkToWarehouse,
   getTransportDemand,
   getMaxManualTransferQuantity,
+  getWarehouseTradeWorkPointBudget,
   isWithinLinkRadius,
   parseWarehouseLink,
   planTransfersDetailed,
@@ -4717,6 +4718,7 @@ function mapWarehouseTradeWarehouses(
   stockRows: WarehouseTradeStockRow[],
   settingRows: WarehouseTradeSettingRow[],
   averageTechniques: ReadonlyMap<string, number>,
+  workPointsSpentByWarehouse: ReadonlyMap<string, number> = new Map(),
 ): TradeWarehouse[] {
   const stockByBuilding = new Map<string, Map<string, number>>();
   const settingsByBuilding = new Map<
@@ -4748,6 +4750,13 @@ function mapWarehouseTradeWarehouses(
     const stock = stockByBuilding.get(building.id);
     const settings = settingsByBuilding.get(building.id);
     if (!stock || !settings) throw new Error('Não foi possível montar os dados do armazém.');
+    const dailyWorkPoints =
+      building.workers *
+      getDailyWorkPoints(
+        building.work_hours_per_day,
+        RESIDENCE_STATS.health,
+        averageTechniques.get(building.id) ?? 10,
+      );
     return {
       id: building.id,
       ownerId: building.created_by,
@@ -4755,18 +4764,29 @@ function mapWarehouseTradeWarehouses(
       x: building.tile_x,
       y: building.tile_y,
       capacityM3: RESIDENCES[building.building_type].storageCapacityM3 ?? 0,
-      workPoints:
-        (building.workers *
-          getDailyWorkPoints(
-            building.work_hours_per_day,
-            RESIDENCE_STATS.health,
-            averageTechniques.get(building.id) ?? 10,
-          )) /
-        2,
+      workPoints: getWarehouseTradeWorkPointBudget(
+        dailyWorkPoints,
+        workPointsSpentByWarehouse.get(building.id) ?? 0,
+      ),
       stock,
       settings,
     };
   });
+}
+
+async function loadWarehouseDemandByDay(
+  client: PoolClient,
+  warehouseIds: readonly string[],
+  day: string,
+): Promise<Map<string, number>> {
+  if (warehouseIds.length === 0) return new Map();
+  const { rows } = await client.query<{ building_id: string; demand: number }>(
+    `SELECT building_id::text, demand::float8 AS demand
+     FROM warehouse_demand
+     WHERE building_id = ANY($1::uuid[]) AND day = $2::date`,
+    [warehouseIds, day],
+  );
+  return new Map(rows.map((row) => [row.building_id, row.demand]));
 }
 
 async function applyWarehouseTrades(
@@ -7336,11 +7356,17 @@ async function runDailyEmployment(): Promise<boolean> {
       const { rows: settingRows } = await client.query<WarehouseTradeSettingRow>(
         'SELECT building_id, product_id, minimum_stock, maximum_stock, price, mode FROM warehouse_product_settings',
       );
+      const workPointsSpentByWarehouse = await loadWarehouseDemandByDay(
+        client,
+        warehouseRows.map((row) => row.id),
+        state.day,
+      );
       const tradeWarehouses = mapWarehouseTradeWarehouses(
         warehouseRows,
         stockRows,
         settingRows,
         averageTechniques,
+        workPointsSpentByWarehouse,
       );
       const ownerOf = new Map(warehouseRows.map((row) => [row.id, row.created_by]));
       const trades = planWarehouseTrades(tradeWarehouses);
@@ -12535,6 +12561,16 @@ async function start() {
           [target.id, target.tile_x, target.tile_y, LINK_RADIUS],
         );
         const warehouseIds = warehouseRows.map((row) => row.id);
+        const { rows: worldRows } = await client.query<{ day: string }>(
+          "SELECT (world_time AT TIME ZONE 'UTC')::date::text AS day FROM world_state WHERE id = 1",
+        );
+        const day = worldRows[0]?.day;
+        if (!day) throw new Error('O relógio do mundo não está disponível para registrar a compra.');
+        const workPointsSpentByWarehouse = await loadWarehouseDemandByDay(
+          client,
+          warehouseIds,
+          day,
+        );
         const averageTechniques = await loadAverageWorkerTechniques(client, warehouseIds);
         const { rows: stockRows } = await client.query<WarehouseTradeStockRow>(
           'SELECT building_id, product_id, quantity FROM warehouse_stock WHERE building_id = ANY($1::uuid[])',
@@ -12549,21 +12585,11 @@ async function start() {
           stockRows,
           settingRows,
           averageTechniques,
+          workPointsSpentByWarehouse,
         );
         const trades = planWarehouseTrades(tradeWarehouses, target.id);
         const ownerOf = new Map(warehouseRows.map((row) => [row.id, row.created_by]));
-        const day =
-          trades.length > 0
-            ? (
-                await client.query<{ day: string }>(
-                  "SELECT (world_time AT TIME ZONE 'UTC')::date::text AS day FROM world_state WHERE id = 1",
-                )
-              ).rows[0]?.day ?? null
-            : null;
-        if (trades.length > 0 && day === null) {
-          throw new Error('O relógio do mundo não está disponível para registrar a compra.');
-        }
-        if (day !== null) await applyWarehouseTrades(client, trades, ownerOf, day);
+        if (trades.length > 0) await applyWarehouseTrades(client, trades, ownerOf, day);
         await client.query('COMMIT');
         response.json({ trades });
       } catch (error) {

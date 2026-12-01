@@ -4,6 +4,7 @@ import {
   applyTransferToLinkedBuilding,
   getMaxManualTransferQuantity,
   getTransportDemand,
+  getWarehouseTradeWorkPointBudget,
   planWarehouseStockWrites,
   planTransfersDetailed,
   planWarehouseTrades,
@@ -44,6 +45,21 @@ test('manual warehouse supplier search plans trades only for the requested buyer
   assert.equal(trades.length, 1);
   assert.equal(trades[0].buyerId, requestedBuyer.id);
   assert.equal(trades[0].sellerId, seller.id);
+});
+
+test('warehouse trade budget is limited by the daily remainder and half-day slot', () => {
+  assert.equal(getWarehouseTradeWorkPointBudget(1_000, 0), 500);
+  assert.equal(getWarehouseTradeWorkPointBudget(1_000, 600), 400);
+  assert.equal(getWarehouseTradeWorkPointBudget(1_000, 1_000), 0);
+  assert.equal(getWarehouseTradeWorkPointBudget(1_000, 1_200), 0);
+});
+
+test('warehouse supplier planning skips purchases when daily work points are exhausted', () => {
+  const seller = createWarehouse('seller', 'player-a', 'sell', 5, 10);
+  const buyer = createWarehouse('buyer', 'player-b', 'buy', 20, 0);
+  buyer.workPoints = getWarehouseTradeWorkPointBudget(1_000, 1_000);
+
+  assert.deepEqual(planWarehouseTrades([seller, buyer], buyer.id), []);
 });
 
 test('manual transfer limit respects reserved source stock, destination capacity, and transport work points', () => {

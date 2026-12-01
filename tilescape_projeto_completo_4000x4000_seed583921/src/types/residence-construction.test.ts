@@ -67,6 +67,27 @@ test('allows every catalog construction in the database building type constraint
 });
 
 test('orders construction menus and applies the requested costs', () => {
+  const schools = getConstructionMenuDefinitions('prefeitura');
+  assert.deepEqual(schools.map(({ type }) => type), [
+    'school_i',
+    'school_ii',
+    'school_iii',
+    'school_iv',
+  ]);
+  assert.deepEqual(
+    schools.map(({ width, height, maxWorkers, workPoints }) => [
+      width,
+      height,
+      maxWorkers,
+      workPoints,
+    ]),
+    [
+      [2, 2, 6, 50000],
+      [3, 3, 8, 350000],
+      [4, 4, 12, 1000000],
+      [5, 5, 24, 8000000],
+    ],
+  );
   assert.deepEqual(
     getConstructionMenuDefinitions('residencias').map(({ type }) => type),
     [
@@ -280,6 +301,10 @@ test('orders construction menus and applies the requested costs', () => {
     artist_workshop: { wood: 30000, stone: 6000, iron: 3000, steel: 8000, workPoints: 19000000 },
     jeweler_workshop: { wood: 40000, stone: 9000, iron: 3000, steel: 8000, workPoints: 20000000 },
     craftsman_workshop: { wood: 60000, stone: 13500, iron: 4500, steel: 12000, workPoints: 30000000 },
+    school_i: { wood: 60, stone: 30, workPoints: 50000 },
+    school_ii: { wood: 500, stone: 150, workPoints: 350000 },
+    school_iii: { wood: 1000, stone: 600, iron: 400, workPoints: 1000000 },
+    school_iv: { wood: 9000, stone: 2000, iron: 1000, steel: 2000, workPoints: 8000000 },
   };
   for (const [type, expected] of Object.entries(costs)) {
     const definition = RESIDENCES[type as keyof typeof RESIDENCES];

@@ -3395,6 +3395,41 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
                   </small>
                 </span>
               </button>
+              {getConstructionMenuDefinitions('prefeitura').map((school) => (
+                <button
+                  className={`construction-card${residencePlacementType === school.type ? ' active' : ''}`}
+                  key={school.type}
+                  type="button"
+                  onClick={() => startResidencePlacement(school.type)}
+                >
+                  <img src={school.asset} alt="" />
+                  <span>
+                    <strong>{school.name}</strong>
+                    <small>
+                      {school.width} × {school.height} tiles · Até {school.maxWorkers} professores
+                    </small>
+                    <small>
+                      Custo: {school.cost.wood.toLocaleString('pt-BR')} madeira ·{' '}
+                      {school.cost.stone.toLocaleString('pt-BR')} pedra
+                      {school.cost.iron
+                        ? ` · ${school.cost.iron.toLocaleString('pt-BR')} ferro`
+                        : ''}
+                      {school.cost.steel
+                        ? ` · ${school.cost.steel.toLocaleString('pt-BR')} aço`
+                        : ''}
+                    </small>
+                    <small>
+                      {school.workPoints.toLocaleString('pt-BR')} Work Points · Diária inicial{' '}
+                      {formatMoney(school.defaultPrice ?? 10)}
+                    </small>
+                    {residencePlacementType === school.type && (
+                      <small className="construction-selected-hint">
+                        Clique no mapa para posicionar
+                      </small>
+                    )}
+                  </span>
+                </button>
+              ))}
             </>
           ) : activeCategory === 'residencias' ||
             activeCategory === 'artesanais' ||

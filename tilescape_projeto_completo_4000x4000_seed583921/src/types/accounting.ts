@@ -271,6 +271,17 @@ export function estimateConstructionMaterialValue(
 export interface AccountingSummary {
   periodDays: AccountingPeriodDays;
   weekOffset: AccountingWeekOffset;
+  patrimony: {
+    totalPatrimony: number;
+    companyValue: number;
+    inventoryValue: number;
+    walletBalance: number;
+    ownedTiles: number;
+    cities: AccountingCityPatrimony[];
+  };
+  annualTax: {
+    latestSettlement: AccountingAnnualTaxSettlement | null;
+  };
   weeklySummary: {
     startDay: string;
     endDay: string;
@@ -291,6 +302,36 @@ export interface AccountingSummary {
     buildings: AccountingWarehouse[];
     products: AccountingWarehouseProduct[];
   };
+}
+
+export interface AccountingCityPatrimony {
+  cityId: string;
+  cityName: string;
+  companyValue: number;
+  inventoryValue: number;
+  ownedTiles: number;
+  patrimony: number;
+  percentage: number;
+}
+
+export interface AccountingAnnualTaxCity {
+  cityId: string;
+  cityName: string;
+  capitalTax: number;
+  territoryTax: number;
+  profitTax: number;
+  totalTax: number;
+  allocationShare: number;
+}
+
+export interface AccountingAnnualTaxSettlement {
+  taxYear: number;
+  capitalTax: number;
+  territoryTax: number;
+  profitTax: number;
+  profitTaxRate: number;
+  totalTax: number;
+  cities: AccountingAnnualTaxCity[];
 }
 
 export interface ProductUnitCostInput {

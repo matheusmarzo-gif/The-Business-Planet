@@ -1225,7 +1225,22 @@ dos materiais de cada construção na aba **Produto**, com fallback para preços
 médios de venda anunciados nos armazéns; o estoque continua usando esses preços
 médios e inclui armazéns, produtos principais e insumos das construções.
 Produtos sem custo estimado nem preço anunciado contribuem com valor zero.
-**Lojas comerciais**
+O resumo também mantém o patrimônio total e o detalhamento por cidade:
+construções, estoques, parcela da carteira, percentual do total e quantidade
+de tiles próprios (footprints de construções e estradas). A carteira global é
+rateada pelas cidades conforme o patrimônio local positivo; se nenhuma cidade
+tiver patrimônio positivo avaliado, usa-se a proporção de tiles.
+Os impostos são cobrados no início de cada ano do jogo. O imposto sobre capital
+é progressivo, com isenção até C$ 1 milhão e alíquotas marginais de 0,5%, 0,8%,
+1,2%, 2%, 3% e 5%. O imposto territorial aplica valores progressivos por tile;
+nas faixas acima de 16.000 tiles, também há imposto sobre o lucro líquido do
+ano completo anterior, com alíquota definida pela maior faixa territorial
+alcançada. O valor devido é rateado entre as cidades conforme o patrimônio
+local, debitado da carteira e creditado à tesouraria de cada prefeitura. A
+cobrança é integral mesmo que deixe o saldo negativo; a cobrança mais recente
+e sua divisão por cidade aparecem no resumo. Cada
+jogador pode ocupar no máximo 15.000 tiles por cidade e 850.000 no mundo,
+somando construções e estradas próprias. A aba **Lojas comerciais**
 lista todas as lojas do jogador e soma salários pagos, receita e unidades vendidas
 e perdidas no período selecionado (último dia ou últimos 7 ou 30 dias). A receita
 líquida estimada subtrai da receita o custo estimado atual do produto mostrado

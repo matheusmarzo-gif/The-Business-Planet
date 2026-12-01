@@ -587,6 +587,12 @@ export default function AccountingPanel({
   };
   const periodLabel = getAccountingPeriodLabel(periodDays);
   const weeklySummary = summary?.weeklySummary;
+  const patrimony = summary?.patrimony;
+  const latestTax = summary?.annualTax.latestSettlement ?? null;
+  const lastTaxByCity = useMemo(
+    () => new Map((latestTax?.cities ?? []).map((city) => [city.cityId, city])),
+    [latestTax],
+  );
   const shops = summary?.shops ?? [];
   const farms = summary?.farms ?? [];
   const farmTypes = useMemo(
@@ -647,7 +653,7 @@ export default function AccountingPanel({
       </div>
       <p className="warehouse-summary">
         {activeTab === 'summary'
-          ? 'O resumo mostra os resultados semanais e as estimativas atuais da empresa.'
+          ? 'O resumo mostra os resultados semanais, o patrimônio por cidade e os impostos anuais.'
           : `Período: ${periodLabel} do relógio do jogo.`}{' '}
         {isLoading && 'Carregando…'}
       </p>
@@ -802,7 +808,89 @@ export default function AccountingPanel({
                   <strong>{formatMoney(weeklySummary.inventoryValue)}</strong>
                   <small>Estoque de armazéns e construções produtivas</small>
                 </article>
+                {patrimony && (
+                  <article>
+                    <span>Patrimônio total</span>
+                    <strong>{formatMoney(patrimony.totalPatrimony)}</strong>
+                    <small>
+                      Empresa {formatMoney(patrimony.companyValue)} · estoques{' '}
+                      {formatMoney(patrimony.inventoryValue)} · carteira{' '}
+                      {formatMoney(patrimony.walletBalance)}
+                    </small>
+                  </article>
+                )}
               </div>
+              {patrimony && (
+                <section className="accounting-property-section" aria-label="Patrimônio e impostos por cidade">
+                  <h2>Patrimônio por cidade</h2>
+                  <p className="accounting-history-note">
+                    O patrimônio soma construções, estoques e a parcela da carteira global
+                    distribuída entre as cidades. Os tiles incluem construções e estradas.
+                  </p>
+                  {patrimony.cities.length > 0 ? (
+                    <div className="accounting-property-table" role="table" aria-label="Patrimônio por cidade">
+                      <div className="accounting-property-row accounting-property-header" role="row">
+                        <span role="columnheader">Cidade</span>
+                        <span role="columnheader">Patrimônio</span>
+                        <span role="columnheader">Do total</span>
+                        <span role="columnheader">Tiles</span>
+                        <span role="columnheader">Último imposto</span>
+                      </div>
+                      {patrimony.cities.map((city) => (
+                        <div className="accounting-property-row" role="row" key={city.cityId}>
+                          <strong role="cell">{city.cityName}</strong>
+                          <span role="cell">{formatMoney(city.patrimony)}</span>
+                          <span role="cell">
+                            {percent.format(city.percentage * 100)}%
+                          </span>
+                          <span role="cell">{integer.format(city.ownedTiles)}</span>
+                          <span role="cell">
+                            {latestTax
+                              ? formatMoney(lastTaxByCity.get(city.cityId)?.totalTax ?? 0)
+                              : '—'}
+                          </span>
+                        </div>
+                      ))}
+                      <div className="accounting-property-total">
+                        <strong>Total: {formatMoney(patrimony.totalPatrimony)}</strong>
+                        <span>{integer.format(patrimony.ownedTiles)} tiles</span>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="warehouse-empty">Nenhuma cidade com construções ou estradas próprias.</p>
+                  )}
+                  <h2>Impostos anuais</h2>
+                  {latestTax ? (
+                    <>
+                      <p className="accounting-history-note">
+                        Cobrança de {latestTax.taxYear}: total de {formatMoney(latestTax.totalTax)} —
+                        capital {formatMoney(latestTax.capitalTax)}, território{' '}
+                        {formatMoney(latestTax.territoryTax)} e lucro{' '}
+                        {formatMoney(latestTax.profitTax)} ({percent.format(latestTax.profitTaxRate * 100)}%).
+                        O imposto territorial é progressivo por faixa de tiles, e sua maior
+                        faixa define a alíquota aplicada ao lucro do ano anterior.
+                      </p>
+                      <div className="accounting-property-tax-list">
+                        {latestTax.cities.map((city) => (
+                          <div key={city.cityId}>
+                            <strong>{city.cityName}</strong>
+                            <span>{percent.format(city.allocationShare * 100)}% da cobrança</span>
+                            <span>{formatMoney(city.totalTax)}</span>
+                            <small>
+                              Capital {formatMoney(city.capitalTax)} · território{' '}
+                              {formatMoney(city.territoryTax)} · lucro {formatMoney(city.profitTax)}
+                            </small>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <p className="accounting-history-note">
+                      Nenhuma cobrança anual foi registrada desde a ativação do sistema.
+                    </p>
+                  )}
+                </section>
+              )}
             </>
           )}
         </>

@@ -240,6 +240,10 @@ async function cityRequest<T>(path: string, init?: RequestInit): Promise<T> {
           error = 'Saldo insuficiente para construir esse trajeto de estrada.';
         } else if (body.error === 'road_cost_exceeds_limit') {
           error = 'O custo desse trajeto excede o limite monetário permitido.';
+        } else if (body.error === 'city_tile_limit') {
+          error = 'Você atingiu o limite de 15.000 tiles próprios nesta cidade.';
+        } else if (body.error === 'world_tile_limit') {
+          error = 'Você atingiu o limite de 850.000 tiles próprios no mundo.';
         } else if (body.error === 'building_not_completed') {
           error = 'Só é possível alterar o nível de estoque de uma construção concluída.';
         } else if (body.error === 'stock_upgrade_unavailable') {

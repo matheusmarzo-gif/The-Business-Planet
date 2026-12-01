@@ -118,6 +118,11 @@ import {
   parseMasterGrant,
 } from '../src/types/worldClock.js';
 import {
+  allocateCurrencyByWeight,
+  calculateAnnualTaxes,
+  exceedsOwnedTileLimits,
+} from '../src/types/taxes.js';
+import {
   advanceConstruction,
   allocateWorkers,
   getAverageWorkerTechnique,
@@ -1177,6 +1182,496 @@ async function getEstimatedMaterialUnitCosts(
     unitCosts.set(row.product_id, Number(row.unit_cost));
   }
   return unitCosts;
+}
+
+interface PlayerCityProperty {
+  cityId: string;
+  cityName: string;
+  companyValue: number;
+  inventoryValue: number;
+  ownedTiles: number;
+  patrimony: number;
+  percentage: number;
+}
+
+interface PlayerPropertySnapshot {
+  totalPatrimony: number;
+  companyValue: number;
+  inventoryValue: number;
+  walletBalance: number;
+  ownedTiles: number;
+  cities: PlayerCityProperty[];
+}
+
+async function getPlayerPropertySnapshot(
+  client: PoolClient,
+  userId: string,
+  lockWallet = false,
+): Promise<PlayerPropertySnapshot> {
+  const { rows: cityRows } = await client.query<{ id: string; name: string }>(
+    `SELECT city.id, city.name
+     FROM city_assemblies AS city
+     WHERE EXISTS (
+       SELECT 1 FROM all_buildings AS building
+       WHERE building.city_id = city.id AND building.created_by = $1
+     ) OR EXISTS (
+       SELECT 1 FROM road_tiles AS road
+       WHERE road.city_id = city.id AND road.created_by = $1
+     )
+     ORDER BY city.name, city.id`,
+    [userId],
+  );
+  const cityAssets = new Map(
+    cityRows.map((city) => [city.id, {
+      cityName: city.name,
+      companyValue: 0,
+      ownedTiles: 0,
+      inventory: new Map<string, number>(),
+    }]),
+  );
+  const { rows: buildingRows } = await client.query<{
+    city_id: string;
+    building_type: ResidenceType;
+    tile_count: number;
+    stock: number;
+    tool_stock: number;
+    wood_stock: number;
+    iron_stock: number;
+    charcoal_stock: number;
+    sugarcane_stock: number;
+  }>(
+    `SELECT building.city_id, building.building_type, footprint.tile_count,
+            building.stock, building.tool_stock, building.wood_stock,
+            building.iron_stock, building.charcoal_stock, building.sugarcane_stock
+     FROM all_buildings AS building
+     JOIN building_footprint_catalog AS footprint
+       ON footprint.building_type = building.building_type
+     WHERE building.created_by = $1`,
+    [userId],
+  );
+  const { rows: warehouseStockRows } = await client.query<{
+    city_id: string;
+    product_id: string;
+    quantity: string;
+  }>(
+    `SELECT building.city_id, stock.product_id, SUM(stock.quantity)::text AS quantity
+     FROM warehouse_stock AS stock
+     JOIN all_buildings AS building ON building.id = stock.building_id
+     WHERE building.created_by = $1
+     GROUP BY building.city_id, stock.product_id`,
+    [userId],
+  );
+  const { rows: inputStockRows } = await client.query<{
+    city_id: string;
+    product_id: string;
+    quantity: string;
+  }>(
+    `SELECT building.city_id, stock.product_id, SUM(stock.quantity)::text AS quantity
+     FROM building_input_stock AS stock
+     JOIN all_buildings AS building ON building.id = stock.building_id
+     WHERE building.created_by = $1
+     GROUP BY building.city_id, stock.product_id`,
+    [userId],
+  );
+  const { rows: roadRows } = await client.query<{ city_id: string; tile_count: string }>(
+    `SELECT city_id, COUNT(*)::text AS tile_count
+     FROM road_tiles
+     WHERE created_by = $1
+     GROUP BY city_id`,
+    [userId],
+  );
+  const { rows: costRows } = await client.query<{ product_id: string; unit_cost: string }>(
+    `SELECT product_id, unit_cost::text
+     FROM player_product_costs
+     WHERE user_id = $1`,
+    [userId],
+  );
+  const { rows: marketPriceRows } = await client.query<{
+    product_id: string;
+    average_price: number;
+  }>(
+    `SELECT settings.product_id, AVG(settings.price)::float8 AS average_price
+     FROM warehouse_product_settings AS settings
+     JOIN all_buildings AS warehouse ON warehouse.id = settings.building_id
+     WHERE warehouse.building_type IN ('warehouse', 'silo')
+       AND warehouse.status = 'completed'
+       AND settings.mode = 'sell'
+       AND settings.price > 0
+     GROUP BY settings.product_id`,
+  );
+  const walletLockClause = lockWallet ? ' FOR UPDATE' : '';
+  const { rows: walletRows } = await client.query<{ balance: string }>(
+    `SELECT balance::text FROM player_wallets WHERE user_id = $1${walletLockClause}`,
+    [userId],
+  );
+  const productCosts = new Map(
+    costRows.map((row) => [row.product_id, Number(row.unit_cost)]),
+  );
+  const marketPrices = new Map(
+    marketPriceRows.map((row) => [row.product_id, Number(row.average_price)]),
+  );
+  const addInventory = (cityId: string, productId: string | undefined, quantity: number) => {
+    const city = cityAssets.get(cityId);
+    if (!city || !productId || quantity <= 0) return;
+    city.inventory.set(productId, (city.inventory.get(productId) ?? 0) + quantity);
+  };
+  for (const building of buildingRows) {
+    const city = cityAssets.get(building.city_id);
+    if (!city) continue;
+    const definition = RESIDENCES[building.building_type];
+    city.companyValue += estimateConstructionMaterialValue(
+      definition.cost,
+      productCosts,
+      marketPrices,
+    );
+    city.ownedTiles += building.tile_count;
+    addInventory(building.city_id, definition.stockProductId, building.stock);
+    addInventory(building.city_id, 'tools', building.tool_stock);
+    addInventory(building.city_id, 'wood', building.wood_stock);
+    addInventory(building.city_id, 'iron', building.iron_stock);
+    addInventory(building.city_id, 'charcoal', building.charcoal_stock);
+    addInventory(building.city_id, 'sugarcane', building.sugarcane_stock);
+  }
+  for (const row of warehouseStockRows) {
+    addInventory(row.city_id, row.product_id, Number(row.quantity));
+  }
+  for (const row of inputStockRows) {
+    addInventory(row.city_id, row.product_id, Number(row.quantity));
+  }
+  for (const row of roadRows) {
+    const city = cityAssets.get(row.city_id);
+    if (city) city.ownedTiles += Number(row.tile_count);
+  }
+
+  const baseCities = [...cityAssets].map(([cityId, city]) => ({
+    cityId,
+    cityName: city.cityName,
+    companyValue: roundCurrency(city.companyValue),
+    inventoryValue: roundCurrency(
+      [...city.inventory].reduce(
+        (total, [productId, quantity]) =>
+          total + quantity * (marketPrices.get(productId) ?? 0),
+        0,
+      ),
+    ),
+    ownedTiles: city.ownedTiles,
+  }));
+  const walletBalance = Number(walletRows[0]?.balance ?? 0);
+  if (!Number.isFinite(walletBalance)) {
+    throw new Error(`O saldo da carteira do jogador ${userId} não é válido.`);
+  }
+  const tangibleValue = baseCities.reduce(
+    (total, city) => total + city.companyValue + city.inventoryValue,
+    0,
+  );
+  const totalPatrimony = roundCurrency(tangibleValue + walletBalance);
+  const hasValuedAssets = baseCities.some(
+    (city) => city.companyValue + city.inventoryValue > 0,
+  );
+  const cashWeights = baseCities.map((city) => ({
+    id: city.cityId,
+    weight: hasValuedAssets
+      ? Math.max(0, city.companyValue + city.inventoryValue)
+      : city.ownedTiles,
+  }));
+  const cashAllocations = walletBalance === 0 || cashWeights.length === 0
+    ? new Map<string, number>()
+    : allocateCurrencyByWeight(Math.abs(walletBalance), cashWeights);
+  const cities = baseCities.map((city) => {
+    const cashAllocation = cashAllocations.get(city.cityId) ?? 0;
+    const patrimony = roundCurrency(
+      city.companyValue +
+        city.inventoryValue +
+        (walletBalance < 0 ? -cashAllocation : cashAllocation),
+    );
+    return {
+      ...city,
+      patrimony,
+      percentage: totalPatrimony > 0 ? patrimony / totalPatrimony : 0,
+    };
+  });
+  return {
+    totalPatrimony: cities.length > 0 ? totalPatrimony : roundCurrency(walletBalance),
+    companyValue: roundCurrency(baseCities.reduce((total, city) => total + city.companyValue, 0)),
+    inventoryValue: roundCurrency(baseCities.reduce((total, city) => total + city.inventoryValue, 0)),
+    walletBalance: roundCurrency(walletBalance),
+    ownedTiles: baseCities.reduce((total, city) => total + city.ownedTiles, 0),
+    cities,
+  };
+}
+
+async function getAnnualProfit(
+  client: PoolClient,
+  userId: string,
+  year: number,
+): Promise<number> {
+  const { rows } = await client.query<{ profit: string }>(
+    `SELECT COALESCE(SUM(parts.revenue - parts.expenses), 0)::text AS profit
+     FROM (
+       SELECT COALESCE(SUM(history.units_sold::bigint * history.sale_price), 0) AS revenue,
+              COALESCE(SUM(history.product_expense), 0) AS expenses
+       FROM commerce_history AS history
+       JOIN all_buildings AS building ON building.id = history.building_id
+       WHERE building.created_by = $1
+         AND history.day >= $2::date
+         AND history.day < ($2::date + INTERVAL '1 year')
+       UNION ALL
+       SELECT COALESCE(SUM(history.rent_revenue), 0), 0
+       FROM residence_rent_history AS history
+       JOIN all_buildings AS building ON building.id = history.building_id
+       WHERE building.created_by = $1
+         AND history.day >= $2::date
+         AND history.day < ($2::date + INTERVAL '1 year')
+       UNION ALL
+       SELECT COALESCE(SUM(history.quantity::bigint * history.unit_price)
+                   FILTER (WHERE seller.id IS NOT NULL), 0),
+              COALESCE(SUM(history.quantity::bigint * history.unit_price)
+                   FILTER (WHERE buyer.id IS NOT NULL), 0)
+       FROM warehouse_trade_history AS history
+       LEFT JOIN all_buildings AS buyer
+         ON buyer.id = history.buyer_id AND buyer.created_by = $1
+       LEFT JOIN all_buildings AS seller
+         ON seller.id = history.seller_id AND seller.created_by = $1
+       WHERE history.day >= $2::date
+         AND history.day < ($2::date + INTERVAL '1 year')
+         AND (buyer.id IS NOT NULL OR seller.id IS NOT NULL)
+       UNION ALL
+       SELECT 0, COALESCE(SUM(history.employee_expense), 0)
+       FROM building_payroll_history AS history
+       JOIN all_buildings AS building ON building.id = history.building_id
+       WHERE building.created_by = $1
+         AND history.day >= $2::date
+         AND history.day < ($2::date + INTERVAL '1 year')
+     ) AS parts`,
+    [userId, `${year}-01-01`],
+  );
+  return roundCurrency(Number(rows[0]?.profit ?? 0));
+}
+
+interface AnnualTaxSettlementView {
+  taxYear: number;
+  capitalTax: number;
+  territoryTax: number;
+  profitTax: number;
+  profitTaxRate: number;
+  totalTax: number;
+  cities: {
+    cityId: string;
+    cityName: string;
+    capitalTax: number;
+    territoryTax: number;
+    profitTax: number;
+    totalTax: number;
+    allocationShare: number;
+  }[];
+}
+
+async function getLatestAnnualTaxSettlement(
+  client: PoolClient,
+  userId: string,
+): Promise<AnnualTaxSettlementView | null> {
+  const { rows } = await client.query<{
+    tax_year: number;
+    capital_tax: string;
+    territory_tax: string;
+    profit_tax: string;
+    profit_tax_rate: string;
+    total_tax: string;
+  }>(
+    `SELECT tax_year, capital_tax::text, territory_tax::text, profit_tax::text,
+            profit_tax_rate::text, total_tax::text
+     FROM annual_tax_settlements
+     WHERE user_id = $1
+     ORDER BY tax_year DESC
+     LIMIT 1`,
+    [userId],
+  );
+  const settlement = rows[0];
+  if (!settlement) return null;
+  const { rows: cityRows } = await client.query<{
+    city_id: string;
+    city_name: string;
+    capital_tax: string;
+    territory_tax: string;
+    profit_tax: string;
+    total_tax: string;
+    allocation_share: string;
+  }>(
+    `SELECT city_id, city_name, capital_tax::text, territory_tax::text,
+            profit_tax::text, total_tax::text, allocation_share::text
+     FROM city_annual_tax_payments
+     WHERE user_id = $1 AND tax_year = $2
+     ORDER BY city_name, city_id`,
+    [userId, settlement.tax_year],
+  );
+  return {
+    taxYear: settlement.tax_year,
+    capitalTax: Number(settlement.capital_tax),
+    territoryTax: Number(settlement.territory_tax),
+    profitTax: Number(settlement.profit_tax),
+    profitTaxRate: Number(settlement.profit_tax_rate),
+    totalTax: Number(settlement.total_tax),
+    cities: cityRows.map((city) => ({
+      cityId: city.city_id,
+      cityName: city.city_name,
+      capitalTax: Number(city.capital_tax),
+      territoryTax: Number(city.territory_tax),
+      profitTax: Number(city.profit_tax),
+      totalTax: Number(city.total_tax),
+      allocationShare: Number(city.allocation_share),
+    })),
+  };
+}
+
+async function settleAnnualTaxesThroughYear(currentYear: number): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
+    const { rows: stateRows } = await client.query<{ last_annual_tax_year: number | null }>(
+      `SELECT last_annual_tax_year
+       FROM world_state
+       WHERE id = 1
+       FOR UPDATE`,
+    );
+    if (!stateRows[0]) throw new Error('O estado do relógio global não foi encontrado.');
+    let settledThrough = stateRows[0].last_annual_tax_year;
+    if (settledThrough === null) {
+      await client.query(
+        'UPDATE world_state SET last_annual_tax_year = $1 WHERE id = 1',
+        [currentYear],
+      );
+      await client.query('COMMIT');
+      return;
+    }
+    if (currentYear <= settledThrough) {
+      await client.query('COMMIT');
+      return;
+    }
+
+    const { rows: ownerRows } = await client.query<{ user_id: string }>(
+      `SELECT created_by AS user_id FROM all_buildings
+       UNION
+       SELECT created_by AS user_id FROM road_tiles
+       ORDER BY user_id`,
+    );
+    for (let taxYear = settledThrough + 1; taxYear <= currentYear; taxYear += 1) {
+      for (const { user_id: userId } of ownerRows) {
+        if (await isMasterUser(userId)) continue;
+        const { rows: walletRows } = await client.query<{ user_id: string }>(
+          `SELECT user_id FROM player_wallets WHERE user_id = $1 FOR UPDATE`,
+          [userId],
+        );
+        if (!walletRows[0]) {
+          throw new Error(`A carteira do jogador ${userId} não foi encontrada para a cobrança anual.`);
+        }
+        const property = await getPlayerPropertySnapshot(client, userId, true);
+        if (property.cities.length === 0) continue;
+
+        const previousYearProfit = await getAnnualProfit(client, userId, taxYear - 1);
+        const taxes = calculateAnnualTaxes({
+          capital: property.totalPatrimony,
+          ownedTiles: property.ownedTiles,
+          previousYearProfit,
+        });
+        const positivePatrimonyExists = property.cities.some((city) => city.patrimony > 0);
+        const allocationTargets = property.cities.map((city) => ({
+          id: city.cityId,
+          weight: positivePatrimonyExists ? Math.max(0, city.patrimony) : city.ownedTiles,
+        }));
+        const totalWeight = allocationTargets.reduce((total, target) => total + target.weight, 0);
+        if (totalWeight <= 0) {
+          throw new Error(`Não há base para ratear os impostos do jogador ${userId}.`);
+        }
+        const capitalAllocations = allocateCurrencyByWeight(taxes.capitalTax, allocationTargets);
+        const territoryAllocations = allocateCurrencyByWeight(
+          taxes.territoryTax,
+          allocationTargets,
+        );
+        const profitAllocations = allocateCurrencyByWeight(taxes.profitTax, allocationTargets);
+        const { rows: insertedSettlements } = await client.query<{ user_id: string }>(
+          `INSERT INTO annual_tax_settlements
+             (user_id, tax_year, taxable_capital, owned_tiles, previous_year_profit,
+              capital_tax, territory_tax, profit_tax, profit_tax_rate, total_tax)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+           ON CONFLICT (user_id, tax_year) DO NOTHING
+           RETURNING user_id`,
+          [
+            userId,
+            taxYear,
+            Math.max(0, property.totalPatrimony),
+            property.ownedTiles,
+            previousYearProfit,
+            taxes.capitalTax,
+            taxes.territoryTax,
+            taxes.profitTax,
+            taxes.profitTaxRate,
+            taxes.totalTax,
+          ],
+        );
+        if (!insertedSettlements[0]) continue;
+
+        for (const city of property.cities) {
+          const capitalTax = capitalAllocations.get(city.cityId) ?? 0;
+          const territoryTax = territoryAllocations.get(city.cityId) ?? 0;
+          const profitTax = profitAllocations.get(city.cityId) ?? 0;
+          const cityTotalTax = roundCurrency(capitalTax + territoryTax + profitTax);
+          const allocationShare =
+            (allocationTargets.find((target) => target.id === city.cityId)?.weight ?? 0) /
+            totalWeight;
+          await client.query(
+            `INSERT INTO city_annual_tax_payments
+               (user_id, tax_year, city_id, city_name, patrimony, allocation_share,
+                capital_tax, territory_tax, profit_tax, total_tax)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+            [
+              userId,
+              taxYear,
+              city.cityId,
+              city.cityName,
+              city.patrimony,
+              allocationShare,
+              capitalTax,
+              territoryTax,
+              profitTax,
+              cityTotalTax,
+            ],
+          );
+          const { rowCount } = await client.query(
+            `UPDATE city_assemblies
+             SET treasury_balance = treasury_balance + $2::numeric
+             WHERE id = $1`,
+            [city.cityId, cityTotalTax],
+          );
+          if (rowCount !== 1) {
+            throw new Error(`A cidade ${city.cityId} desapareceu durante a cobrança anual.`);
+          }
+        }
+        const { rowCount } = await client.query(
+          `UPDATE player_wallets
+           SET balance = balance - $2::numeric
+           WHERE user_id = $1`,
+          [userId, taxes.totalTax],
+        );
+        if (rowCount !== 1) {
+          throw new Error(`A carteira do jogador ${userId} desapareceu durante a cobrança anual.`);
+        }
+      }
+      settledThrough = taxYear;
+      await client.query(
+        'UPDATE world_state SET last_annual_tax_year = $1 WHERE id = 1',
+        [settledThrough],
+      );
+    }
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+      console.error('Não foi possível reverter a cobrança anual de impostos:', rollbackError);
+    });
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 async function getCurrentWorldDay(client: PoolClient): Promise<string> {
@@ -6418,6 +6913,9 @@ async function runDailyEmployment(): Promise<boolean> {
   }
 }
 
+let annualTaxProcessedYear: number | null = null;
+let annualTaxRetryAfter = 0;
+
 async function advanceClock() {
   const { rows: clockRows } = await pool.query<{ day: string; hour: number }>(
     `UPDATE world_state
@@ -6431,6 +6929,20 @@ async function advanceClock() {
   );
   const clock = clockRows[0];
   if (!clock) throw new Error('O relógio global ainda não foi inicializado.');
+  const currentYear = Number(clock.day.slice(0, 4));
+  if (
+    (annualTaxProcessedYear === null || currentYear > annualTaxProcessedYear) &&
+    Date.now() >= annualTaxRetryAfter
+  ) {
+    try {
+      await settleAnnualTaxesThroughYear(currentYear);
+      annualTaxProcessedYear = currentYear;
+      annualTaxRetryAfter = 0;
+    } catch (error) {
+      annualTaxRetryAfter = Date.now() + 60_000;
+      console.error(`Não foi possível aplicar os impostos anuais de ${currentYear}:`, error);
+    }
+  }
   const employmentChanged = await runDailyEmployment();
   const immigrationChanged = await runDailyImmigration();
   const residenceRelocationChanged = await runMonthlyResidenceRelocation();
@@ -6666,6 +7178,41 @@ function parseRoadPath(
   return { path, error: null };
 }
 
+interface PlayerOwnedTileUsage {
+  total: number;
+  byCity: Map<string, number>;
+}
+
+async function getPlayerOwnedTileUsage(
+  client: PoolClient,
+  userId: string,
+): Promise<PlayerOwnedTileUsage> {
+  const { rows } = await client.query<{ city_id: string; tile_count: string }>(
+    `WITH owned_tiles AS (
+       SELECT building.city_id, SUM(footprint.tile_count)::int AS tile_count
+       FROM all_buildings AS building
+       JOIN building_footprint_catalog AS footprint
+         ON footprint.building_type = building.building_type
+       WHERE building.created_by = $1
+       GROUP BY building.city_id
+       UNION ALL
+       SELECT city_id, COUNT(*)::int AS tile_count
+       FROM road_tiles
+       WHERE created_by = $1
+       GROUP BY city_id
+     )
+     SELECT city_id, SUM(tile_count)::int AS tile_count
+     FROM owned_tiles
+     GROUP BY city_id`,
+    [userId],
+  );
+  const byCity = new Map(rows.map((row) => [row.city_id, Number(row.tile_count)]));
+  return {
+    total: [...byCity.values()].reduce((total, count) => total + count, 0),
+    byCity,
+  };
+}
+
 async function createRoadPath(
   path: RoadPosition[],
   userId: string,
@@ -6681,13 +7228,19 @@ async function createRoadPath(
     }
   | {
       roads: null;
-      error: RoadPlacementError | 'insufficient_road_funds' | 'road_cost_exceeds_limit';
+      error:
+        | RoadPlacementError
+        | 'insufficient_road_funds'
+        | 'road_cost_exceeds_limit'
+        | 'city_tile_limit'
+        | 'world_tile_limit';
     }
 > {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
+    const tileUsage = await getPlayerOwnedTileUsage(client, userId);
     const { rows: countRows } = await client.query<{ road_count: string }>(
       'SELECT COUNT(*)::text AS road_count FROM road_tiles WHERE created_by = $1',
       [userId],
@@ -6742,6 +7295,17 @@ async function createRoadPath(
         [position.x, position.y, city.id, userId],
       );
       if (rows[0]) {
+        const tileLimitError = exceedsOwnedTileLimits({
+          cityTiles: tileUsage.byCity.get(city.id) ?? 0,
+          playerTiles: tileUsage.total,
+          additionalTiles: 1,
+        });
+        if (tileLimitError) {
+          await client.query('ROLLBACK');
+          return { roads: null, error: tileLimitError };
+        }
+        tileUsage.byCity.set(city.id, (tileUsage.byCity.get(city.id) ?? 0) + 1);
+        tileUsage.total += 1;
         const road = {
           x: rows[0].tile_x,
           y: rows[0].tile_y,
@@ -6986,7 +7550,12 @@ async function createResidentialBuilding(
   isMaster: boolean,
 ): Promise<{
   building: ResidentialBuilding | null;
-  error: ResidencePlacementError | 'insufficient_materials' | null;
+  error:
+    | ResidencePlacementError
+    | 'insufficient_materials'
+    | 'city_tile_limit'
+    | 'world_tile_limit'
+    | null;
 }> {
   const client = await pool.connect();
   try {
@@ -7080,6 +7649,17 @@ async function createResidentialBuilding(
     if (!city) {
       await client.query('ROLLBACK');
       return { building: null, error: 'outside_municipality' };
+    }
+
+    const tileUsage = await getPlayerOwnedTileUsage(client, userId);
+    const tileLimitError = exceedsOwnedTileLimits({
+      cityTiles: tileUsage.byCity.get(city.id) ?? 0,
+      playerTiles: tileUsage.total,
+      additionalTiles: definition.width * definition.height,
+    });
+    if (tileLimitError) {
+      await client.query('ROLLBACK');
+      return { building: null, error: tileLimitError };
     }
 
     const constructionUnitCosts = await getEstimatedMaterialUnitCosts(client, userId);
@@ -7357,6 +7937,7 @@ async function resetWorldState(): Promise<number> {
       `TRUNCATE TABLE city_assemblies, all_buildings, player_wallets,
                       player_building_counters, player_warehouse_claims,
                       player_rank_metrics, player_investment_history,
+                      annual_tax_settlements, city_annual_tax_payments,
                       leaderboard_history_metadata, product_cost_history,
                       player_product_costs
        RESTART IDENTITY CASCADE`,
@@ -7378,6 +7959,7 @@ async function resetWorldState(): Promise<number> {
            last_immigration_day = NULL,
            last_job_allocation_day = NULL,
            last_payroll_day = NULL,
+           last_annual_tax_year = 1100,
            last_warehouse_trade_slot = NULL,
            last_spoilage_day = NULL,
            last_full_world_sync_day = NULL,
@@ -7390,6 +7972,8 @@ async function resetWorldState(): Promise<number> {
        VALUES (1, DATE '1100-01-01')`,
     );
     await client.query('COMMIT');
+    annualTaxProcessedYear = 1100;
+    annualTaxRetryAfter = 0;
     return playerIds.length;
   } catch (error) {
     await client.query('ROLLBACK').catch((rollbackError: unknown) => {
@@ -7521,6 +8105,15 @@ async function start() {
      VALUES (1, TIMESTAMPTZ '1100-01-01 06:00:00+00', clock_timestamp())
      ON CONFLICT (id) DO NOTHING`,
   );
+  await pool.query(
+    `UPDATE world_state
+     SET last_annual_tax_year = EXTRACT(YEAR FROM world_time AT TIME ZONE 'UTC')::int
+     WHERE id = 1 AND last_annual_tax_year IS NULL`,
+  );
+  const { rows: annualTaxStateRows } = await pool.query<{
+    last_annual_tax_year: number | null;
+  }>('SELECT last_annual_tax_year FROM world_state WHERE id = 1');
+  annualTaxProcessedYear = annualTaxStateRows[0]?.last_annual_tax_year ?? null;
   await synchronizeBuildingFootprintMetrics();
   await pool.query(
     `INSERT INTO leaderboard_history_metadata (id, investment_tracking_from_day)
@@ -8714,9 +9307,20 @@ async function start() {
           profitLoss: roundCurrency(salesRevenue - purchaseExpense),
         };
       });
+      const propertyClient = await pool.connect();
+      let propertySnapshot: PlayerPropertySnapshot;
+      let latestAnnualTax: AnnualTaxSettlementView | null;
+      try {
+        propertySnapshot = await getPlayerPropertySnapshot(propertyClient, userId);
+        latestAnnualTax = await getLatestAnnualTaxSettlement(propertyClient, userId);
+      } finally {
+        propertyClient.release();
+      }
       response.json({
         periodDays,
         weekOffset,
+        patrimony: propertySnapshot,
+        annualTax: { latestSettlement: latestAnnualTax },
         weeklySummary: {
           ...weekRange,
           revenue: roundCurrency(weeklyRevenue),
@@ -9253,8 +9857,9 @@ async function start() {
           id: string;
           building_type: ResidenceType;
           city_id: string;
+          created_by: string;
         }>(
-          `SELECT id, building_type, city_id
+          `SELECT id, building_type, city_id, created_by
            FROM all_buildings
            WHERE id = $1
            FOR UPDATE`,
@@ -9340,6 +9945,20 @@ async function start() {
           await client.query('ROLLBACK');
           response.status(400).json({ error: 'outside_municipality' });
           return;
+        }
+        if (destinationCity.id !== selected.city_id) {
+          const tileUsage = await getPlayerOwnedTileUsage(client, selected.created_by);
+          const buildingTiles = definition.width * definition.height;
+          const tileLimitError = exceedsOwnedTileLimits({
+            cityTiles: tileUsage.byCity.get(destinationCity.id) ?? 0,
+            playerTiles: Math.max(0, tileUsage.total - buildingTiles),
+            additionalTiles: buildingTiles,
+          });
+          if (tileLimitError) {
+            await client.query('ROLLBACK');
+            response.status(409).json({ error: tileLimitError });
+            return;
+          }
         }
         const { rows: links } = await client.query<{
           building_type: ResidenceType;

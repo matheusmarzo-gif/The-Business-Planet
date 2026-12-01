@@ -428,6 +428,11 @@ reimplemente as fórmulas separadamente no React e no servidor.
   o footprint de uma Assembleia ou residência. O servidor revalida o trajeto
   inteiro sob lock transacional.
 - O limite atual é de 600 tiles por solicitação.
+- Cada jogador pode ocupar no máximo 15.000 tiles por cidade e 850.000 no
+  conjunto do mundo, somando footprints de construções e estradas próprias.
+  O servidor calcula a área persistida sob o mesmo advisory lock usado por
+  construções e estradas; movimentos entre cidades também revalidam o limite
+  municipal antes de alterar a posição.
 - As imagens `public/buildings/roads/grass_dirt1.png` a `grass_dirt11.png`
   representam retas horizontal/vertical (1/2), curvas (3/4/5/6), cruzamento
   de quatro vias (7) e junções em T (8/9/10/11, respectivamente, sem ligação
@@ -734,6 +739,23 @@ mapeamento e verificar todas as curvas.
   Como moradores são NPCs sem carteira individual, não há débito pessoal. O
   crédito, o histórico e a folha são transacionais e idempotentes, protegidos
   pelo lock `583921303` e `world_state.last_payroll_day`.
+  No primeiro avanço do relógio em um novo ano, `settleAnnualTaxesThroughYear`
+  processa os anos pendentes em uma transação idempotente. O imposto sobre
+  capital aplica alíquotas progressivas marginais (0% até C$ 1 milhão; depois
+  0,5%, 0,8%, 1,2%, 2%, 3% e 5% nas faixas seguintes). O imposto territorial
+  aplica o valor por tile de cada faixa até o total ocupado; a maior faixa
+  atingida define também a alíquota sobre o lucro líquido do ano completo
+  anterior. O lucro segue as categorias usadas no resumo financeiro: vendas,
+  aluguéis e comércio entre jogadores, menos compras de produtos e folha.
+  Construções, estoques, carteira e tiles são avaliados no início da cobrança;
+  o saldo global é rateado entre cidades conforme o patrimônio local, usando
+  tiles como fallback quando nenhuma cidade tem patrimônio positivo
+  avaliado. Cada parcela é debitada da carteira e creditada à tesouraria da
+  cidade na mesma transação, mesmo que o saldo do jogador fique negativo.
+  `world_state.last_annual_tax_year` e `annual_tax_settlements` evitam cobrança
+  duplicada após reinícios; `city_annual_tax_payments` registra a divisão por
+  cidade. Se o processo ficar indisponível durante a virada, a cobrança é
+  repetida no próximo avanço do relógio.
   No mesmo job das 00:00, cada obra soma `work_points_done += empregados ×
   getDailyWorkPoints` (`12,5 · H · saúde/100 · técnica_média/10 ·
   fator_descanso`; fator 1,2 em 4 h, 1 em 8 h, 0,8 em 14 h, linear entre eles;
@@ -1156,7 +1178,7 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `GET /api/cities/:id/consumption` | Autenticado | Retorna consumo e desejo médios por consumidor da cidade, ponderados pelas residências, além do preço médio ponderado, no último dia e nos últimos 30 dias. |
 | `GET /api/residential-buildings/:id/local-demand` | Autenticado | Retorna totais agregados das residências concluídas e das vagas de trabalho próximas na mesma cidade, em até 60 tiles, mais demanda desejada, compras efetivas e preço médio ponderado por produto nos últimos 30 dias; não exige propriedade da construção. |
 | `GET /api/wallet` | Autenticado | Cria a carteira sem saldo prévio com C$ 25.000 (idempotente), preserva saldos existentes e retorna `{ balance }`. |
-| `GET /api/accounting?days=1\|7\|30&week=0\|1\|2\|3\|4&city=<uuid>` | Autenticado | Retorna relatórios detalhados no período selecionado e o resumo financeiro da semana indicada (0 = atual, 4 = quatro semanas antes), além de funcionários empregados e estimativas atuais do valor da empresa e do estoque. `city` filtra todos os relatórios para uma cidade; omitido, retorna o geral. Lojas e construções produtivas incluem funcionários atuais/desejados, jornada, salário e técnica atual/mínima para edição na interface; lojas incluem o preço atual de venda. A aba comercial calcula receita líquida com custos médios diários persistidos; a aba Residências retorna benefício associado para residências concluídas e aluguel atual por pessoa; a aba Produto agrega estoque, produção, comércio entre jogadores e consumo residencial/industrial, além do custo unitário estimado. |
+| `GET /api/accounting?days=1\|7\|30&week=0\|1\|2\|3\|4&city=<uuid>` | Autenticado | Retorna relatórios detalhados no período selecionado e o resumo financeiro da semana indicada (0 = atual, 4 = quatro semanas antes), além de funcionários empregados e estimativas atuais do valor da empresa e do estoque. `city` filtra todos os relatórios detalhados; omitido, retorna o geral. O resumo patrimonial permanece global e inclui valor total e distribuição por cidade, percentuais, tiles e a cobrança anual mais recente. Lojas e construções produtivas incluem funcionários atuais/desejados, jornada, salário e técnica atual/mínima para edição na interface; lojas incluem o preço atual de venda. A aba comercial calcula receita líquida com custos médios diários persistidos; a aba Residências retorna benefício associado para residências concluídas e aluguel atual por pessoa; a aba Produto agrega estoque, produção, comércio entre jogadores e consumo residencial/industrial, além do custo unitário estimado. |
 | `GET /api/rankings?days=30\|365` | Autenticado | Retorna rankings globais com os 30 primeiros e a posição do jogador atual, se estiver fora do top 30: valor estimado da empresa, área total das construções, quantidade de tiles de estrada, vendas/produção por produto, lucro e investimentos no período selecionado. |
 | `PUT /api/residential-buildings/:id/farm-automation` | Dono da fazenda agrícola concluída | Valida e salva meses de replantio e limites de trabalhadores por fase; desativar mantém as preferências e o ciclo atual, mas interrompe novos plantios automáticos. |
 | `PATCH /api/residential-buildings/:id/input-product` | Dono do Moinho concluído | Seleciona trigo, cevada ou milho; descarta o estoque de outro insumo na mesma transação e publica a seleção/estoques. |
@@ -1180,10 +1202,10 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `PATCH /api/cities/:id` | Master | Altera o nome de uma cidade. |
 | `PUT /api/cities/:id/zones` | Master | Valida e substitui as regiões urbanas/rurais da cidade. |
 | `DELETE /api/cities/:id` | Criador da cidade | Demole a Assembleia e remove as estradas da área. |
-| `POST /api/roads` | Autenticado | Valida e grava até 600 tiles, registra revisões por cidade e publica deltas aos sockets inscritos; tarifa progressiva de não-Masters é debitada atomicamente, Master é gratuito. |
+| `POST /api/roads` | Autenticado | Valida e grava até 600 tiles, aplica também os limites de 15.000 tiles por cidade e 850.000 por jogador (construções + estradas), registra revisões por cidade e publica deltas aos sockets inscritos; tarifa progressiva de não-Masters é debitada atomicamente, Master é gratuito. |
 | `DELETE /api/roads/:x/:y` | Criador do tile | Demole um tile de estrada sem confirmação; grava a revisão da cidade e publica o delta aos jogadores que a visualizam. |
 | `DELETE /api/roads` | Autenticado | Demole os tiles próprios de um caminho de até 600 tiles e publica deltas por cidade. |
-| `POST /api/residential-buildings` | Autenticado | Valida o estoque e desconta atomicamente Madeira, Pedra e Ferro quando exigido pela configuração (exceto para Master); o primeiro armazém do jogador é concluído e gratuito. |
+| `POST /api/residential-buildings` | Autenticado | Valida os limites de tiles, o estoque e desconta atomicamente Madeira, Pedra e Ferro quando exigido pela configuração (exceto para Master); o primeiro armazém do jogador é concluído e gratuito. |
 | `POST /api/residential-buildings/:id/complete` | Master | Conclui uma residência instantaneamente. |
 | `DELETE /api/residential-buildings/:id` | Criador da residência | Demole a residência sem confirmação e publica o novo estado. |
 | `GET /api/residential-buildings/:id/ownership` | Autenticado | Informa se o usuário é o criador da construção. |
@@ -1203,7 +1225,8 @@ de sucesso.
 - `world_state` guarda o relógio persistente do mundo.
 - `city_assemblies` guarda nomes, centros, métricas, autorias e o salário
   mínimo diário (NUMERIC(12,2), padrão C$ 1); a alteração do piso atualiza
-  salários menores em `all_buildings` na mesma transação.
+  salários menores em `all_buildings` na mesma transação e acumula
+  `treasury_balance` dos impostos destinados à prefeitura.
 - `city_zones` guarda os retângulos municipais, com cascata ao excluir a cidade.
 - `road_tiles` guarda uma linha por tile, referência à cidade e autoria.
   `road_city_revisions` e `road_tile_changes` preservam uma revisão por cidade
@@ -1214,9 +1237,14 @@ de sucesso.
   na primeira chamada a `GET /api/wallet`; o saldo aparece na barra superior
   como `C$ …` e é reconsultado a cada 30 s. Débitos e créditos são aplicados no
   servidor e na mesma transação do processamento diário.
+- `annual_tax_settlements` guarda uma cobrança por jogador e ano, com bases,
+  alíquotas e valores dos impostos; `city_annual_tax_payments` registra quanto
+  de cada tributo foi rateado para cada cidade. O endpoint `GET /api/accounting`
+  inclui o patrimônio atual por cidade (empresa, estoque, carteira e tiles) e
+  a cobrança anual mais recente.
 - O reset do mundo preserva as contas e os perfis de login no Neon Auth, mas
-  limpa cidades, estradas, construções, contadores, históricos e dados de
-  classificação do jogo; redefine todas as carteiras para `RESET_BALANCE`
+  limpa cidades, estradas, construções, contadores, históricos, cobranças
+  tributárias e dados de classificação do jogo; redefine todas as carteiras para `RESET_BALANCE`
   (C$ 75.000) e o relógio para 1100-01-01 06:00 UTC, escala 1:15. O reset
   individual de jogador remove suas construções, estradas e históricos e
   redefine apenas sua carteira, sem apagar a conta de autenticação. Ambos usam
@@ -1287,6 +1315,43 @@ de sucesso.
 - A tabela `neon_auth."user"` é gerenciada pelo Neon Auth, não pelo esquema do
   jogo. O servidor a consulta pelo `AUTH_DATABASE_URL`; ela não é copiada pelo
   dump do schema `public`.
+
+### Faixas dos impostos anuais
+
+As faixas são progressivas: capital e tiles dentro de cada intervalo são
+tributados pelo valor da própria faixa. A alíquota sobre lucro incide sobre
+todo o lucro líquido positivo do ano completo anterior.
+
+| Capital tributável | Alíquota marginal |
+| --- | ---: |
+| Até C$ 1.000.000 | Isento |
+| C$ 1.000.000–5.000.000 | 0,5% |
+| C$ 5.000.000–40.000.000 | 0,8% |
+| C$ 40.000.000–100.000.000 | 1,2% |
+| C$ 100.000.000–400.000.000 | 2% |
+| C$ 400.000.000–1.000.000.000 | 3% |
+| Acima de C$ 1.000.000.000 | 5% |
+
+| Tiles totais do jogador | Custo marginal por tile | Imposto sobre lucro |
+| --- | ---: | ---: |
+| 0–300 | Isento | 0% |
+| 300–600 | C$ 100 | 0% |
+| 600–1.200 | C$ 200 | 0% |
+| 1.200–2.000 | C$ 400 | 0% |
+| 2.000–4.000 | C$ 1.000 | 0% |
+| 4.000–8.000 | C$ 2.000 | 0% |
+| 8.000–12.000 | C$ 4.000 | 0% |
+| 12.000–16.000 | C$ 8.000 | 0% |
+| 16.000–32.000 | C$ 16.000 | 1% |
+| 32.000–64.000 | C$ 32.000 | 3% |
+| 64.000–90.000 | C$ 50.000 | 7% |
+| 90.000–120.000 | C$ 100.000 | 15% |
+| 120.000–160.000 | C$ 150.000 | 25% |
+| 160.000–250.000 | C$ 200.000 | 35% |
+| 250.000–350.000 | C$ 300.000 | 55% |
+| 350.000–500.000 | C$ 400.000 | 65% |
+| 500.000–700.000 | C$ 500.000 | 75% |
+| 700.000–850.000 | C$ 600.000 | 90% |
 
 As transações que alteram geometria usam o advisory lock do mundo
 (`583921303`) para serializar validações que dependem do estado atual. O lock

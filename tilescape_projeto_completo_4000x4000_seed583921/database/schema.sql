@@ -9,15 +9,19 @@ ALTER TABLE world_state
   ADD COLUMN IF NOT EXISTS last_residence_relocation_day DATE;
 ALTER TABLE world_state
   ADD COLUMN IF NOT EXISTS last_population_change_day DATE;
+ALTER TABLE world_state
+  ADD COLUMN IF NOT EXISTS last_annual_tax_year INTEGER;
 
 CREATE TABLE IF NOT EXISTS player_wallets (
   user_id TEXT PRIMARY KEY,
-  balance NUMERIC(14, 2) NOT NULL CHECK (balance >= 0),
+  balance NUMERIC(20, 2) NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );
 
 ALTER TABLE player_wallets
-  ALTER COLUMN balance TYPE NUMERIC(14, 2) USING balance::numeric(14, 2);
+  ALTER COLUMN balance TYPE NUMERIC(20, 2) USING balance::numeric(20, 2);
+ALTER TABLE player_wallets
+  DROP CONSTRAINT IF EXISTS player_wallets_balance_check;
 
 CREATE TABLE IF NOT EXISTS city_assemblies (
   id UUID PRIMARY KEY,
@@ -41,6 +45,41 @@ ALTER TABLE city_assemblies
 ALTER TABLE city_assemblies
   DROP CONSTRAINT IF EXISTS city_assemblies_wellbeing_check,
   ADD CONSTRAINT city_assemblies_wellbeing_check CHECK (wellbeing BETWEEN 0 AND 200);
+ALTER TABLE city_assemblies
+  ADD COLUMN IF NOT EXISTS treasury_balance NUMERIC(20, 2) NOT NULL DEFAULT 0
+    CHECK (treasury_balance >= 0);
+
+CREATE TABLE IF NOT EXISTS annual_tax_settlements (
+  user_id TEXT NOT NULL,
+  tax_year INTEGER NOT NULL,
+  taxable_capital NUMERIC(20, 2) NOT NULL,
+  owned_tiles INTEGER NOT NULL CHECK (owned_tiles >= 0),
+  previous_year_profit NUMERIC(20, 2) NOT NULL,
+  capital_tax NUMERIC(20, 2) NOT NULL CHECK (capital_tax >= 0),
+  territory_tax NUMERIC(20, 2) NOT NULL CHECK (territory_tax >= 0),
+  profit_tax NUMERIC(20, 2) NOT NULL CHECK (profit_tax >= 0),
+  profit_tax_rate NUMERIC(5, 4) NOT NULL CHECK (profit_tax_rate BETWEEN 0 AND 1),
+  total_tax NUMERIC(20, 2) NOT NULL CHECK (total_tax >= 0),
+  settled_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+  PRIMARY KEY (user_id, tax_year)
+);
+
+CREATE TABLE IF NOT EXISTS city_annual_tax_payments (
+  user_id TEXT NOT NULL,
+  tax_year INTEGER NOT NULL,
+  city_id UUID NOT NULL,
+  city_name TEXT NOT NULL,
+  patrimony NUMERIC(20, 2) NOT NULL,
+  allocation_share NUMERIC(9, 8) NOT NULL CHECK (allocation_share BETWEEN 0 AND 1),
+  capital_tax NUMERIC(20, 2) NOT NULL CHECK (capital_tax >= 0),
+  territory_tax NUMERIC(20, 2) NOT NULL CHECK (territory_tax >= 0),
+  profit_tax NUMERIC(20, 2) NOT NULL CHECK (profit_tax >= 0),
+  total_tax NUMERIC(20, 2) NOT NULL CHECK (total_tax >= 0),
+  PRIMARY KEY (user_id, tax_year, city_id)
+);
+
+CREATE INDEX IF NOT EXISTS city_annual_tax_payments_city_year_idx
+  ON city_annual_tax_payments (city_id, tax_year DESC);
 
 DO $$
 BEGIN
@@ -305,8 +344,7 @@ CREATE TABLE IF NOT EXISTS building_input_stock (
   PRIMARY KEY (building_id, product_id)
 );
 
--- O caixa dos jogadores pode ficar negativo (folha de pagamento).
-ALTER TABLE player_wallets DROP CONSTRAINT IF EXISTS player_wallets_balance_check;
+-- O caixa dos jogadores pode ficar negativo por folha de pagamento e impostos.
 
 ALTER TABLE all_buildings
   DROP CONSTRAINT IF EXISTS all_buildings_building_type_check,

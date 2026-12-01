@@ -143,6 +143,16 @@ button { color: inherit; }
 .accounting-summary-grid article { display: grid; gap: 7px; padding: 12px; border: 1px solid rgba(219,201,158,.14); border-radius: 8px; background: rgba(255,255,255,.025); }
 .accounting-summary-grid article span, .accounting-summary-grid article small { color: #a6a897; font-size: 10px; }
 .accounting-summary-grid article strong { color: #eee7d6; font-size: 16px; }
+.accounting-property-section { display: grid; gap: 8px; margin-top: 16px; }
+.accounting-property-section h2 { margin: 4px 0 0; color: #ead9a6; font-size: 13px; }
+.accounting-property-table { overflow-x: auto; }
+.accounting-property-row { display: grid; grid-template-columns: minmax(150px, 1.4fr) repeat(4, minmax(110px, 1fr)); gap: 10px; align-items: center; min-width: 700px; padding: 8px 4px; border-bottom: 1px solid rgba(219,201,158,.1); color: #eee7d6; font-size: 11px; }
+.accounting-property-header { color: #a6a897; font-size: 10px; }
+.accounting-property-total { display: flex; justify-content: space-between; gap: 12px; padding: 9px 4px; color: #ead9a6; font-size: 11px; }
+.accounting-property-tax-list { display: grid; gap: 4px; }
+.accounting-property-tax-list > div { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(140px, 1fr) auto; gap: 6px 10px; align-items: center; padding: 7px 4px; border-bottom: 1px solid rgba(219,201,158,.1); color: #eee7d6; font-size: 11px; }
+.accounting-property-tax-list span { color: #a6a897; }
+.accounting-property-tax-list small { grid-column: 1 / -1; color: #a6a897; font-size: 10px; }
 .accounting-row { display: grid; grid-template-columns: minmax(180px, 1.5fr) repeat(2, minmax(150px, 1fr)) 100px; gap: 10px; align-items: center; min-width: 620px; padding: 7px 2px; font-size: 11px; }
 .accounting-four-row { display: grid; grid-template-columns: minmax(180px, 1.5fr) repeat(2, minmax(150px, 1fr)) 100px; gap: 10px; align-items: center; min-width: 620px; padding: 7px 2px; font-size: 11px; }
 .accounting-four-row.accounting-residence-row { grid-template-columns: minmax(180px, 1.5fr) repeat(3, minmax(120px, 1fr)) 100px; min-width: 850px; }

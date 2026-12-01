@@ -256,9 +256,10 @@ O mapa tem uma barra inferior com as categorias Construções Artesanais,
 Comerciais, Fazendas, Residências, Recursos, Indústrias e Prefeitura. As seis
 categorias de construções estão disponíveis para todos os jogadores autenticados;
 a categoria Prefeitura também aparece para todos. Nela, todos podem construir
-estradas; somente a conta Neon Auth configurada em `MASTER_EMAIL` pode construir
-ou gerenciar Assembleias. Cadastre o mesmo e-mail nas variáveis locais e no
-Render; crie essa conta pelo formulário do jogo para ativar a permissão. O
+estradas; somente a conta Neon Auth configurada em `MASTER_EMAIL` pode criar ou
+renomear Assembleias. O prefeito eleito pode administrar a cidade durante o
+mandato. Cadastre o mesmo e-mail nas variáveis locais e no Render; crie essa
+conta pelo formulário do jogo para ativar a permissão. O
 botão **Contábil** abre os relatórios das lojas comerciais, dos armazéns, das residências e da
 produção do jogador conectado, incluindo todas as construções industriais e
 artesanais produtivas. A lista de produção é ordenada alfabeticamente pelo nome
@@ -267,8 +268,8 @@ barra inferior, o catálogo abre em um painel lateral à direita; escolha um
 edifício no painel e clique no mapa para posicioná-lo.
 
 No painel da Assembleia, todos os jogadores podem consultar o salário mínimo
-diário da cidade. Somente a conta Master pode alterá-lo; ao aumentar o piso,
-salários menores das construções existentes são reajustados automaticamente.
+diário da cidade. A conta Master ou o prefeito em exercício pode alterá-lo; ao
+aumentar o piso, salários menores das construções existentes são reajustados automaticamente.
 O servidor também impede que uma construção ofereça salário abaixo do mínimo
 vigente na cidade. Em **Produtos e estoque** do armazém, passe o mouse sobre o
 ícone de um produto para ver o peso unitário e total e o volume unitário e
@@ -356,8 +357,8 @@ quantidades consumidas e desejadas por produto e o preço médio pago. A economi
 é `INTEIRO(100 × gastos residenciais com produtos nos últimos 30 dias /
 (30 × salário médio diário × pessoas empregadas))`; sem massa salarial, vale
 zero. O rótulo da cidade mantém tamanho legível mesmo ao mudar o zoom.
-Na janela da Assembleia, a conta master pode abrir **Configurar áreas urbanas
-e rurais** e arrastar no mapa para desenhar vários retângulos por tipo. Cada
+Na janela da Assembleia, a conta Master ou o prefeito em exercício pode abrir
+**Configurar áreas urbanas e rurais** e arrastar no mapa para desenhar vários retângulos por tipo. Cada
 região precisa ficar dentro dos 303 × 303 tiles municipais. Regiões do mesmo
 tipo podem se sobrepor entre si, mas uma área urbana e uma rural não podem
 compartilhar tiles. Regiões urbanas aparecem em azul e rurais em verde durante
@@ -369,11 +370,36 @@ construção pode atravessar várias áreas do mesmo tipo, desde que a união de
 cubra todo o footprint, inclusive tiles compartilhados pela interseção. A
 definição das zonas é persistida e sincronizada em tempo real. Jogadores
 autenticados podem iniciar construções em todas as seis categorias; os
-requisitos de zona, terreno, estrada e espaço continuam sendo validados pelo
+Requisitos de zona, terreno, estrada e espaço continuam sendo validados pelo
 servidor. Residências e demais construções são descritas abaixo.
 Depois de confirmar o local, a Assembleia aparece imediatamente enquanto o
 servidor salva; se a operação falhar, ela é removida e a mensagem de erro é
 exibida.
+Cada cidade possui uma conta municipal independente, que não pode fazer login
+diretamente. Cidades existentes são vinculadas ao Master como prefeito inicial;
+novas cidades começam com o Master que as criou. Ao clicar na cidade, o painel
+mostra o prefeito atual, o ano do mandato, as candidaturas/votos disponíveis e
+o histórico anual dos impostos arrecadados para aquela prefeitura.
+
+Os mandatos duram quatro anos do jogo e seguem um calendário global ancorado
+em 1100: candidaturas são aceitas nos anos 2 e 3; no ano 4 os jogadores elegíveis
+votam; o vencedor assume no ano seguinte. Assim, a primeira candidatura ocorre
+em 1101–1102, a primeira votação em 1103 e o próximo mandato começa em 1104.
+Vence quem receber mais votos; em empate, vence quem se candidatou primeiro.
+Sem candidatos, o prefeito atual permanece. Para se candidatar, é necessário
+ter pelo menos 25% do patrimônio pessoal naquela cidade; a conta Master é
+dispensada desse requisito. Para votar, é necessário ter pelo menos 10% do
+patrimônio pessoal naquela cidade. Cada jogador pode se candidatar e votar uma
+vez por cidade e mandato.
+
+O prefeito pode clicar em **Acessar prefeitura** para usar temporariamente a
+carteira, construções e estoques da conta municipal. A conta tem as funções
+normais de jogo, mas só pode construir dentro da cidade vinculada. Durante o
+mandato, o prefeito também pode editar o salário mínimo e as áreas urbanas e
+rurais; não pode mudar o nome nem apagar a cidade. Use **Sair da prefeitura**
+na barra superior para voltar à conta pessoal. O servidor valida o mandato em
+cada requisição, portanto o acesso termina automaticamente quando outro
+prefeito assume.
 Use **Demolir** na barra inferior e clique em uma construção para removê-la.
 O servidor só permite que o jogador que criou a construção a demola; ao
 demolir uma Assembleia, sua cidade e área municipal também são removidas.

@@ -93,6 +93,7 @@ import type { ResidenceBenefitCalculation } from './types/residence-relocation';
 import { loadCommerceDiagnostics, saveCommerceDiagnostics } from './utils/commerceDiagnosticsStorage';
 import { applyEntityDelta, applyWorldBuildingDelta } from './types/worldSync';
 import { createMapGenerator } from './utils/mapGenerator';
+import type { MunicipalGovernance } from './types/municipality';
 import { DEFAULT_TILE_LIST } from './utils/tileAssets';
 import { WORLD_CONFIG } from './utils/worldConfig';
 
@@ -152,10 +153,23 @@ function isCityErrorResponse(body: unknown): body is { error: string; [key: stri
   );
 }
 
-async function cityRequest<T>(path: string, init?: RequestInit): Promise<T> {
+let activeMunicipalityContext: string | null = null;
+
+function getActiveMunicipalityStorageKey(email: string): string {
+  return `valdora-active-municipality:${email.trim().toLowerCase()}`;
+}
+
+async function cityRequest<T>(
+  path: string,
+  init?: RequestInit,
+  useActiveMunicipality = true,
+): Promise<T> {
   const token = await getAccessToken();
   const headers = new Headers(init?.headers);
   headers.set('authorization', `Bearer ${token}`);
+  if (useActiveMunicipality && activeMunicipalityContext) {
+    headers.set('x-active-municipality', activeMunicipalityContext);
+  }
   if (init?.body) headers.set('content-type', 'application/json');
 
   const response = await fetch(path, { ...init, headers });
@@ -186,6 +200,22 @@ async function cityRequest<T>(path: string, init?: RequestInit): Promise<T> {
           error = path.startsWith('/api/residential-buildings')
             ? 'A residência precisa ficar dentro da área municipal.'
             : 'A estrada só pode ser construída dentro de uma área municipal.';
+        } else if (body.error === 'wrong_municipality') {
+          error = 'A conta da prefeitura só pode construir dentro da própria cidade.';
+        } else if (body.error === 'mayor_required') {
+          error = 'Seu mandato como prefeito nesta cidade não está ativo.';
+        } else if (body.error === 'candidate_patrimony_required') {
+          error = 'Para se candidatar, mantenha pelo menos 25% do seu patrimônio nesta cidade.';
+        } else if (body.error === 'voter_patrimony_required') {
+          error = 'Para votar, mantenha pelo menos 10% do seu patrimônio nesta cidade.';
+        } else if (body.error === 'candidacy_closed') {
+          error = 'O período de candidaturas está encerrado.';
+        } else if (body.error === 'voting_closed') {
+          error = 'O período de votação está encerrado.';
+        } else if (body.error === 'already_a_candidate') {
+          error = 'Você já se candidatou neste mandato.';
+        } else if (body.error === 'already_voted') {
+          error = 'Você já votou nesta eleição.';
         } else if (body.error === 'path_too_long') {
           error = 'O trajeto pode ter no máximo 600 tiles. Faça estradas menores.';
         } else if (body.error === 'invalid_road') {
@@ -386,6 +416,14 @@ function useWorldClock(snapshot: WorldSnapshot | null) {
 }
 
 export default function GameApp({ user, onSignOut, signOutError }: GameAppProps) {
+  const [activeMunicipalityId, setActiveMunicipalityId] = useState<string | null>(() => {
+    const stored = window.sessionStorage.getItem(getActiveMunicipalityStorageKey(user.email));
+    return stored && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(stored)
+      ? stored
+      : null;
+  });
+  activeMunicipalityContext = activeMunicipalityId;
+  const canUseMasterTools = user.isMaster && activeMunicipalityId === null;
   const [snapshot, setSnapshot] = useState<WorldSnapshot | null>(null);
   const [isOnline, setIsOnline] = useState(false);
   const [cities, setCities] = useState<CityAssembly[]>([]);
@@ -407,6 +445,10 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   const [isCityModalOpen, setIsCityModalOpen] = useState(false);
   const [isCreatingCity, setIsCreatingCity] = useState(false);
   const [selectedCity, setSelectedCity] = useState<CityAssembly | null>(null);
+  const [municipalGovernance, setMunicipalGovernance] = useState<MunicipalGovernance | null>(null);
+  const [isMunicipalGovernanceLoading, setIsMunicipalGovernanceLoading] = useState(false);
+  const [municipalGovernanceError, setMunicipalGovernanceError] = useState('');
+  const municipalGovernanceRequestRef = useRef(0);
   const [cityName, setCityName] = useState('');
   const [cityError, setCityError] = useState('');
   const [isCitySaving, setIsCitySaving] = useState(false);
@@ -521,6 +563,92 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   const [isResetting, setIsResetting] = useState(false);
   const [resetError, setResetError] = useState('');
   const [resetMessage, setResetMessage] = useState('');
+  const [isMunicipalActionBusy, setIsMunicipalActionBusy] = useState(false);
+
+  const changeMunicipalityAccess = (cityId: string | null) => {
+    const storageKey = getActiveMunicipalityStorageKey(user.email);
+    if (cityId) window.sessionStorage.setItem(storageKey, cityId);
+    else window.sessionStorage.removeItem(storageKey);
+    activeMunicipalityContext = cityId;
+    setActiveMunicipalityId(cityId);
+    window.location.reload();
+  };
+
+  const refreshMunicipalGovernance = useCallback(async (cityId: string) => {
+    const requestId = ++municipalGovernanceRequestRef.current;
+    setIsMunicipalGovernanceLoading(true);
+    setMunicipalGovernanceError('');
+    try {
+      const governance = await cityRequest<MunicipalGovernance>(
+        `/api/cities/${cityId}/governance`,
+        undefined,
+        false,
+      );
+      if (requestId === municipalGovernanceRequestRef.current) {
+        setMunicipalGovernance(governance);
+      }
+    } catch (error: unknown) {
+      if (requestId === municipalGovernanceRequestRef.current) {
+        setMunicipalGovernanceError(
+          error instanceof Error ? error.message : 'Não foi possível consultar a prefeitura.',
+        );
+        setMunicipalGovernance(null);
+      }
+    } finally {
+      if (requestId === municipalGovernanceRequestRef.current) {
+        setIsMunicipalGovernanceLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isCityModalOpen || !selectedCity) {
+      municipalGovernanceRequestRef.current += 1;
+      setMunicipalGovernance(null);
+      setMunicipalGovernanceError('');
+      setIsMunicipalGovernanceLoading(false);
+      return;
+    }
+    void refreshMunicipalGovernance(selectedCity.id);
+  }, [isCityModalOpen, refreshMunicipalGovernance, selectedCity]);
+
+  const applyForMayor = async () => {
+    if (!selectedCity) return;
+    setIsMunicipalActionBusy(true);
+    try {
+      await cityRequest(
+        `/api/cities/${selectedCity.id}/candidates`,
+        { method: 'POST' },
+        false,
+      );
+      await refreshMunicipalGovernance(selectedCity.id);
+    } catch (error: unknown) {
+      setMunicipalGovernanceError(
+        error instanceof Error ? error.message : 'Não foi possível registrar a candidatura.',
+      );
+    } finally {
+      setIsMunicipalActionBusy(false);
+    }
+  };
+
+  const voteForMayor = async (candidateId: string) => {
+    if (!selectedCity) return;
+    setIsMunicipalActionBusy(true);
+    try {
+      await cityRequest(
+        `/api/cities/${selectedCity.id}/votes`,
+        { method: 'POST', body: JSON.stringify({ candidateId }) },
+        false,
+      );
+      await refreshMunicipalGovernance(selectedCity.id);
+    } catch (error: unknown) {
+      setMunicipalGovernanceError(
+        error instanceof Error ? error.message : 'Não foi possível registrar o voto.',
+      );
+    } finally {
+      setIsMunicipalActionBusy(false);
+    }
+  };
 
   const refreshOnlinePlayers = () => {
     setIsLoadingPlayers(true);
@@ -563,7 +691,8 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     });
 
   const resetGame = () => {
-    const confirmation = user.isMaster
+    if (activeMunicipalityId) return;
+    const confirmation = canUseMasterTools
       ? 'Você deseja realmente resetar? Isso apagará o mundo, todas as construções, estradas e históricos, redefinirá o relógio e colocará o saldo de todos os jogadores em C$ 75.000. As contas e os perfis de login serão mantidos.'
       : 'Você deseja realmente resetar? Isso apagará todas as suas construções, estradas e históricos, e redefinirá seu saldo para C$ 75.000. Sua conta e seu perfil de login serão mantidos.';
     if (!window.confirm(confirmation)) return;
@@ -572,17 +701,18 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     setResetError('');
     setResetMessage('');
     void cityRequest<{ balance: number }>(
-      user.isMaster ? '/api/master/reset' : '/api/account/reset',
+      canUseMasterTools ? '/api/master/reset' : '/api/account/reset',
       {
         method: 'POST',
         body: JSON.stringify({ confirmReset: true }),
       },
+      canUseMasterTools,
     )
       .then(({ balance: nextBalance }) => {
         setBalance(nextBalance);
         setSelectedResidenceId(null);
         setResetMessage(
-          user.isMaster
+          canUseMasterTools
             ? `Servidor resetado. Todos os jogadores receberam ${formatMoney(RESET_BALANCE)}.`
             : `Conta resetada. Seu saldo agora é ${formatMoney(RESET_BALANCE)}.`,
         );
@@ -1972,7 +2102,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   };
 
   const handleCityPlace = async (center: { x: number; y: number }) => {
-    if (!user.isMaster) return;
+    if (!canUseMasterTools) return;
     const pendingCity: CityAssembly = {
       id: `pending-${Date.now()}-${center.x}-${center.y}`,
       name: cityName,
@@ -2218,7 +2348,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   };
 
   const completeResidence = async (buildingId: string) => {
-    if (!user.isMaster) return;
+    if (!canUseMasterTools) return;
     try {
       const building = await cityRequest<ResidentialBuilding>(
         `/api/residential-buildings/${buildingId}/complete`,
@@ -2244,7 +2374,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   };
 
   const saveCityName = async () => {
-    if (!selectedCity || !user.isMaster) return;
+    if (!selectedCity || !canUseMasterTools) return;
     const name = cityName.trim();
     if (!name || name.length > 80) {
       setCityError('Informe um nome com até 80 caracteres.');
@@ -2270,7 +2400,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   };
 
   const saveCityMinimumWage = async (minimumWage: number) => {
-    if (!selectedCity || !user.isMaster) return;
+    if (!selectedCity || (!canUseMasterTools && activeMunicipalityId !== selectedCity.id)) return;
     setIsCitySaving(true);
     setCityError('');
     try {
@@ -2325,7 +2455,11 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   };
 
   const handleCityZoneDraw = (bounds: CityZoneBounds) => {
-    if (!user.isMaster || !zoneEditorCityId || !zoneDrawingType) return;
+    if (
+      (!canUseMasterTools && activeMunicipalityId !== zoneEditorCityId) ||
+      !zoneEditorCityId ||
+      !zoneDrawingType
+    ) return;
     const city = visibleCities.find((item) => item.id === zoneEditorCityId);
     if (!city) return;
     const existingZones = city.zones;
@@ -2351,7 +2485,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   };
 
   const openCityZoneEditor = () => {
-    if (!selectedCity || !user.isMaster) return;
+    if (!selectedCity || (!canUseMasterTools && activeMunicipalityId !== selectedCity.id)) return;
     setZoneEditorCityId(selectedCity.id);
     setZoneDrawingType(null);
     setZoneEditorError('');
@@ -2369,7 +2503,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   };
 
   const handleCityZoneDelete = (zoneId: string) => {
-    if (!zoneEditorCityId || !user.isMaster) return;
+    if (!zoneEditorCityId || (!canUseMasterTools && activeMunicipalityId !== zoneEditorCityId)) return;
     const city = visibleCities.find((item) => item.id === zoneEditorCityId);
     if (!city) return;
     void saveCityZones(
@@ -2525,7 +2659,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
             <Activity size={14} />
             Log
           </button>
-          {user.isMaster && (
+          {canUseMasterTools && (
             <button
               type="button"
               className="master-button"
@@ -2541,16 +2675,22 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
           <button
             type="button"
             className="master-button reset-button"
-            disabled={isResetting}
+            disabled={isResetting || activeMunicipalityId !== null}
             onClick={resetGame}
-            title={user.isMaster ? 'Apagar os dados de jogo de todos os jogadores' : 'Apagar o progresso da sua conta'}
+            title={
+              activeMunicipalityId
+                ? 'Saia da conta da prefeitura para resetar a conta pessoal'
+                : canUseMasterTools
+                  ? 'Apagar os dados de jogo de todos os jogadores'
+                  : 'Apagar o progresso da sua conta'
+            }
           >
             {isResetting ? (
               'Resetando…'
             ) : (
               <>
                 <span className="reset-button-label">
-                  {user.isMaster ? 'Resetar servidor' : 'Resetar conta'}
+                  {canUseMasterTools ? 'Resetar servidor' : 'Resetar conta'}
                 </span>
                 <span className="reset-button-short-label">Resetar</span>
               </>
@@ -2559,9 +2699,29 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
           {resetError && <span className="account-error" role="alert">{resetError}</span>}
           {resetMessage && <span className="reset-feedback" role="status">{resetMessage}</span>}
           {signOutError && <span className="account-error" role="alert">{signOutError}</span>}
+          {activeMunicipalityId && (
+            <div className="municipality-session" role="status">
+              <span>
+                Conta da prefeitura ·{' '}
+                {cities.find((city) => city.id === activeMunicipalityId)?.name ?? 'cidade'}
+              </span>
+              <button type="button" onClick={() => changeMunicipalityAccess(null)}>
+                Sair da prefeitura
+              </button>
+            </div>
+          )}
           <div className="account-menu">
             <span title={user.email}>{user.name || user.email}</span>
-            <button type="button" onClick={() => void onSignOut()}>Sair</button>
+            <button
+              type="button"
+              onClick={() => {
+                window.sessionStorage.removeItem(getActiveMunicipalityStorageKey(user.email));
+                activeMunicipalityContext = null;
+                void onSignOut();
+              }}
+            >
+              Sair
+            </button>
           </div>
         </div>
       </header>
@@ -2581,7 +2741,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
           zoneDrawingType={isSavingZones ? null : zoneDrawingType}
           residentialBuildings={visibleResidentialBuildings}
           residencePlacementType={residencePlacementType}
-          isMaster={user.isMaster}
+          isMaster={canUseMasterTools}
           onCameraChange={setCamera}
           onTileHover={setHoveredTile}
           onTileSelect={(tile) => {
@@ -2707,7 +2867,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
             }}
           />
         )}
-        {user.isMaster && isMasterPanelOpen && (
+        {canUseMasterTools && isMasterPanelOpen && (
           <MasterPanel
             timeScale={snapshot?.timeScale ?? 15}
             players={onlinePlayers}
@@ -2871,7 +3031,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
         </div>
         <div className="map-hint">
           <span className="mouse-icon">⤢</span> ARRASTE PARA EXPLORAR
-          {user.isMaster && <> <i /> ARRASTE CONSTRUÇÕES PARA MOVÊ-LAS</>}
+          {canUseMasterTools && <> <i /> ARRASTE CONSTRUÇÕES PARA MOVÊ-LAS</>}
           <i /> SCROLL PARA ZOOM
         </div>
         <div className="map-credit">UM REINO · UM MUNDO · UMA HISTÓRIA</div>
@@ -2904,7 +3064,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
           <div className="placement-banner" role="status">
             {roadPlacementMessage ||
               `Clique e arraste sobre terra dentro de uma área municipal para traçar até 600 tiles de estrada.${
-                user.isMaster
+                canUseMasterTools
                   ? ' Construção gratuita para a conta Master.'
                   : ' Custo: C$ 100 por tile até completar 100 estradas próprias; depois, o valor dobra a cada faixa de 100.'
               }`}
@@ -2958,7 +3118,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
           )}
           {activeCategory === 'prefeitura' ? (
             <>
-              {user.isMaster && (
+              {canUseMasterTools && (
                 <button className="construction-card" type="button" onClick={openNewAssembly}>
                   <img src="/buildings/assembleia.jxl" alt="" />
                   <span><strong>Assembleia</strong><small>Ocupa 3 × 3 tiles · Área municipal 303 × 303</small></span>
@@ -2970,7 +3130,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
                   <strong>Estrada de Terra</strong>
                   <small>Clique e arraste para traçar · Somente em áreas municipais</small>
                   <small>
-                    {user.isMaster
+                    {canUseMasterTools
                       ? 'Gratuita para a conta Master.'
                       : 'C$ 100 por tile na faixa de 0–100 estradas próprias; o custo dobra a cada 100 estradas.'}
                   </small>
@@ -3086,10 +3246,21 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
         <CityAssemblyModal
           city={isCreatingCity ? null : selectedCity}
           name={cityName}
-          isMaster={user.isMaster}
+          isMaster={canUseMasterTools}
+          canManageCity={
+            canUseMasterTools ||
+            (selectedCity !== null && activeMunicipalityId === selectedCity.id)
+          }
           isCreating={isCreatingCity}
           isBusy={isCitySaving}
           error={cityError}
+          governance={municipalGovernance}
+          isGovernanceLoading={isMunicipalGovernanceLoading}
+          governanceError={municipalGovernanceError}
+          isMunicipalityAccountActive={
+            selectedCity !== null && activeMunicipalityId === selectedCity.id
+          }
+          isMunicipalActionBusy={isMunicipalActionBusy}
           onNameChange={setCityName}
           onClose={() => {
             setIsCityModalOpen(false);
@@ -3101,6 +3272,13 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
           onManageZones={openCityZoneEditor}
           onOpenConsumption={() => {
             if (selectedCity) void openCityConsumption(selectedCity);
+          }}
+          onApplyForMayor={() => void applyForMayor()}
+          onVoteForMayor={(candidateId) => void voteForMayor(candidateId)}
+          onEnterMunicipality={() => {
+            if (selectedCity && municipalGovernance?.canAccessMunicipalityAccount) {
+              changeMunicipalityAccess(selectedCity.id);
+            }
           }}
         />
       )}

@@ -385,6 +385,18 @@ button { color: inherit; }
 .city-details-form .auth-submit { width: 100%; }
 .city-modal>.auth-mode-toggle { margin-top: 8px; }
 .city-zone-manage-button { margin-top: 10px; }
+.municipal-governance { display: grid; gap: 9px; margin-top: 18px; padding-top: 16px; border-top: 1px solid rgba(219,201,158,.14); color: #bfc2b0; font-size: 11px; }
+.municipal-governance h3, .municipal-governance h4 { margin: 0; color: #ead9a6; font: 600 13px 'Manrope', sans-serif; }
+.municipal-governance h4 { margin-top: 5px; font-size: 11px; }
+.municipal-governance p { margin: 0; line-height: 1.5; }
+.municipal-candidates, .municipal-tax-history { display: grid; gap: 7px; padding: 10px; border: 1px solid rgba(219,201,158,.12); border-radius: 8px; background: rgba(255,255,255,.025); }
+.municipal-candidate, .municipal-tax-year { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #eee8d8; }
+.municipal-candidate button { padding: 5px 8px; border: 1px solid rgba(219,201,158,.2); border-radius: 6px; color: #ead9a6; background: transparent; cursor: pointer; }
+.municipal-candidate button:disabled { opacity: .5; cursor: wait; }
+.municipal-tax-year { flex-wrap: wrap; font-size: 10px; }
+.municipal-tax-year small { width: 100%; color: #9da392; }
+.municipality-session { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border: 1px solid rgba(203,183,127,.3); border-radius: 7px; color: #ead9a6; font-size: 10px; }
+.municipality-session button { padding: 4px 7px; border: 1px solid rgba(203,183,127,.3); border-radius: 5px; color: #eee8d8; background: transparent; cursor: pointer; }
 .city-zone-editor { position: absolute; z-index: 4; top: 112px; left: 22px; width: min(340px, calc(100% - 44px)); max-height: calc(100% - 135px); overflow-y: auto; padding: 15px; border: 1px solid rgba(219,201,158,.24); border-radius: 12px; color: #eee8d8; background: rgba(19,28,23,.94); box-shadow: 0 12px 35px rgba(0,0,0,.3); backdrop-filter: blur(14px); }
 .city-zone-editor-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .city-zone-editor-heading>div { display: grid; gap: 4px; }

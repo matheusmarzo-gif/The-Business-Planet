@@ -123,6 +123,13 @@ import {
   exceedsOwnedTileLimits,
 } from '../src/types/taxes.js';
 import {
+  canRunForMayor,
+  canVoteForMayor,
+  getMunicipalElectionCycle,
+  getMunicipalMandateStartYear,
+  selectMunicipalElectionWinner,
+} from '../src/types/municipality.js';
+import {
   advanceConstruction,
   allocateWorkers,
   getAverageWorkerTechnique,
@@ -1523,6 +1530,143 @@ async function getLatestAnnualTaxSettlement(
   };
 }
 
+async function ensureMunicipalityAccounts(): Promise<void> {
+  const { rows: missingCities } = await pool.query<{ has_missing_accounts: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1
+       FROM city_assemblies city
+       LEFT JOIN municipality_accounts account ON account.city_id = city.id
+       WHERE account.city_id IS NULL
+     ) AS has_missing_accounts`,
+  );
+  if (!missingCities[0]?.has_missing_accounts) return;
+
+  const masterEmail = process.env.MASTER_EMAIL?.trim().toLowerCase();
+  if (!masterEmail) throw new Error('MASTER_EMAIL não foi configurada para migrar as prefeituras.');
+  const { rows: masterRows } = await authPool.query<{ id: string }>(
+    `SELECT id::text AS id
+     FROM neon_auth."user"
+     WHERE lower(email) = $1
+     LIMIT 1`,
+    [masterEmail],
+  );
+  const masterUserId = masterRows[0]?.id;
+  if (!masterUserId) {
+    throw new Error('A conta Master não foi encontrada para migrar as prefeituras.');
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
+    await client.query(
+      `INSERT INTO municipality_accounts
+         (city_id, account_id, mayor_user_id, mandate_start_year, created_game_year)
+       SELECT city.id, 'municipality:' || city.id::text, $1, 1100, 1100
+       FROM city_assemblies city
+       ON CONFLICT (city_id) DO NOTHING`,
+      [masterUserId],
+    );
+    await client.query(
+      `INSERT INTO player_wallets (user_id, balance)
+       SELECT account.account_id, city.treasury_balance
+       FROM municipality_accounts account
+       JOIN city_assemblies city ON city.id = account.city_id
+       ON CONFLICT (user_id) DO NOTHING`,
+    );
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+      console.error('Não foi possível reverter a migração das contas municipais:', rollbackError);
+    });
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function advanceMunicipalMandatesThroughCurrentYear(): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
+    const { rows: worldRows } = await client.query<{ current_year: number }>(
+      `SELECT EXTRACT(YEAR FROM world_time AT TIME ZONE 'UTC')::int AS current_year
+       FROM world_state
+       WHERE id = 1
+       FOR UPDATE`,
+    );
+    const currentYear = worldRows[0]?.current_year;
+    if (currentYear === undefined) throw new Error('O relógio global não está inicializado.');
+    if (mayoralElectionProcessedYear !== null && currentYear <= mayoralElectionProcessedYear) {
+      await client.query('COMMIT');
+      return;
+    }
+
+    const targetMandateStart = getMunicipalMandateStartYear(currentYear);
+    const { rows: accounts } = await client.query<{
+      city_id: string;
+      mayor_user_id: string;
+      mandate_start_year: number;
+    }>(
+      `SELECT city_id, mayor_user_id, mandate_start_year
+       FROM municipality_accounts
+       FOR UPDATE`,
+    );
+    for (const account of accounts) {
+      let mandateStartYear = account.mandate_start_year;
+      let mayorUserId = account.mayor_user_id;
+      while (mandateStartYear < targetMandateStart) {
+        const { rows: candidateRows } = await client.query<{
+          candidate_user_id: string;
+          votes: number;
+          registered_order: string;
+        }>(
+          `SELECT candidate.candidate_user_id,
+                  COUNT(vote.voter_user_id)::int AS votes,
+                  candidate.registered_order::text AS registered_order
+           FROM municipal_candidates candidate
+           LEFT JOIN municipal_votes vote
+             ON vote.city_id = candidate.city_id
+            AND vote.mandate_start_year = candidate.mandate_start_year
+            AND vote.candidate_id = candidate.id
+           WHERE candidate.city_id = $1
+             AND candidate.mandate_start_year = $2
+           GROUP BY candidate.id, candidate.candidate_user_id, candidate.registered_order
+          `,
+          [account.city_id, mandateStartYear],
+        );
+        const winner = selectMunicipalElectionWinner(
+          candidateRows.map((candidate) => ({
+            candidateUserId: candidate.candidate_user_id,
+            votes: candidate.votes,
+            registeredOrder: candidate.registered_order,
+          })),
+        );
+        if (winner) mayorUserId = winner.candidateUserId;
+        mandateStartYear += 4;
+      }
+      if (mandateStartYear !== account.mandate_start_year) {
+        await client.query(
+          `UPDATE municipality_accounts
+           SET mayor_user_id = $2, mandate_start_year = $3
+           WHERE city_id = $1`,
+          [account.city_id, mayorUserId, mandateStartYear],
+        );
+      }
+    }
+    await client.query('COMMIT');
+    mayoralElectionProcessedYear = currentYear;
+  } catch (error) {
+    await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+      console.error('Não foi possível reverter a transição dos mandatos municipais:', rollbackError);
+    });
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 async function settleAnnualTaxesThroughYear(currentYear: number): Promise<void> {
   const client = await pool.connect();
   try {
@@ -1550,9 +1694,16 @@ async function settleAnnualTaxesThroughYear(currentYear: number): Promise<void> 
     }
 
     const { rows: ownerRows } = await client.query<{ user_id: string }>(
-      `SELECT created_by AS user_id FROM all_buildings
-       UNION
-       SELECT created_by AS user_id FROM road_tiles
+      `SELECT owner.user_id
+       FROM (
+         SELECT created_by AS user_id FROM all_buildings
+         UNION
+         SELECT created_by AS user_id FROM road_tiles
+       ) owner
+       WHERE NOT EXISTS (
+         SELECT 1 FROM municipality_accounts account
+         WHERE account.account_id = owner.user_id
+       )
        ORDER BY user_id`,
     );
     for (let taxYear = settledThrough + 1; taxYear <= currentYear; taxYear += 1) {
@@ -1645,6 +1796,17 @@ async function settleAnnualTaxesThroughYear(currentYear: number): Promise<void> 
           );
           if (rowCount !== 1) {
             throw new Error(`A cidade ${city.cityId} desapareceu durante a cobrança anual.`);
+          }
+          const { rowCount: walletRowCount } = await client.query(
+            `UPDATE player_wallets
+             SET balance = balance + $2::numeric
+             WHERE user_id = (
+               SELECT account_id FROM municipality_accounts WHERE city_id = $1
+             )`,
+            [city.cityId, cityTotalTax],
+          );
+          if (walletRowCount !== 1) {
+            throw new Error(`A carteira municipal de ${city.cityId} não foi encontrada.`);
           }
         }
         const { rowCount } = await client.query(
@@ -2062,6 +2224,10 @@ async function applyDailySpoilage(client: PoolClient, day: string): Promise<bool
 }
 
 const authenticatedUserIds = new WeakMap<express.Request, string>();
+const authenticatedActorIds = new WeakMap<express.Request, string>();
+const authenticatedMunicipalityCityIds = new WeakMap<express.Request, string>();
+let mayoralElectionProcessedYear: number | null = null;
+let mayoralElectionRetryAfter = 0;
 
 redis.on('error', (error) => console.error('Redis:', error));
 subscriber.on('error', (error) => console.error('Redis subscriber:', error));
@@ -6931,6 +7097,18 @@ async function advanceClock() {
   if (!clock) throw new Error('O relógio global ainda não foi inicializado.');
   const currentYear = Number(clock.day.slice(0, 4));
   if (
+    (mayoralElectionProcessedYear === null || currentYear > mayoralElectionProcessedYear) &&
+    Date.now() >= mayoralElectionRetryAfter
+  ) {
+    try {
+      await advanceMunicipalMandatesThroughCurrentYear();
+      mayoralElectionRetryAfter = 0;
+    } catch (error) {
+      mayoralElectionRetryAfter = Date.now() + 60_000;
+      console.error(`Não foi possível processar as eleições municipais de ${currentYear}:`, error);
+    }
+  }
+  if (
     (annualTaxProcessedYear === null || currentYear > annualTaxProcessedYear) &&
     Date.now() >= annualTaxRetryAfter
   ) {
@@ -7022,20 +7200,66 @@ function requireAuthentication(auth: AuthConfig): RequestHandler {
       return;
     }
 
-    void verifyAccessToken(token, auth)
-      .then((userId) => {
-        if (!userId) {
-          response.status(401).json({ error: 'unauthorized' });
+    void (async () => {
+      const userId = await verifyAccessToken(token, auth);
+      if (!userId) {
+        response.status(401).json({ error: 'unauthorized' });
+        return;
+      }
+      authenticatedActorIds.set(request, userId);
+      const municipalityCityId = request.get('x-active-municipality')?.trim();
+      if (municipalityCityId) {
+        if (
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+            municipalityCityId,
+          )
+        ) {
+          response.status(400).json({ error: 'invalid_municipality_context' });
           return;
         }
+        const accountId = await getMunicipalityAccountForMayor(municipalityCityId, userId);
+        if (!accountId) {
+          response.status(403).json({ error: 'mayor_required' });
+          return;
+        }
+        authenticatedMunicipalityCityIds.set(request, municipalityCityId);
+        authenticatedUserIds.set(request, accountId);
+      } else {
         authenticatedUserIds.set(request, userId);
-        next();
-      })
-      .catch((error: unknown) => {
-        console.error('Não foi possível validar a sessão Neon Auth:', error);
-        response.status(503).json({ error: 'auth_unavailable' });
-      });
+      }
+      next();
+    })().catch((error: unknown) => {
+      console.error('Não foi possível validar a sessão Neon Auth ou a conta municipal:', error);
+      response.status(503).json({ error: 'auth_unavailable' });
+    });
   };
+}
+
+async function getMunicipalityAccountForMayor(
+  cityId: string,
+  userId: string,
+): Promise<string | null> {
+  const { rows: worldRows } = await pool.query<{ current_year: number }>(
+    `SELECT EXTRACT(YEAR FROM world_time AT TIME ZONE 'UTC')::int AS current_year
+     FROM world_state
+     WHERE id = 1`,
+  );
+  const currentYear = worldRows[0]?.current_year;
+  if (currentYear === undefined) throw new Error('O relógio global não está inicializado.');
+  if (mayoralElectionProcessedYear === null || currentYear > mayoralElectionProcessedYear) {
+    await advanceMunicipalMandatesThroughCurrentYear();
+  }
+  const { rows } = await pool.query<{
+    account_id: string;
+    mandate_start_year: number;
+  }>(
+    `SELECT account_id, mandate_start_year
+     FROM municipality_accounts
+     WHERE city_id = $1 AND mayor_user_id = $2
+       AND $3 >= mandate_start_year AND $3 < mandate_start_year + 4`,
+    [cityId, userId, currentYear],
+  );
+  return rows[0]?.account_id ?? null;
 }
 
 async function isMasterUser(userId: string): Promise<boolean> {
@@ -7055,7 +7279,11 @@ async function isMasterUser(userId: string): Promise<boolean> {
 
 function requireMaster(): RequestHandler {
   return (request, response, next) => {
-    const userId = authenticatedUserIds.get(request);
+    if (authenticatedMunicipalityCityIds.has(request)) {
+      response.status(403).json({ error: 'master_required' });
+      return;
+    }
+    const userId = authenticatedActorIds.get(request);
     if (!userId) {
       response.status(401).json({ error: 'unauthorized' });
       return;
@@ -7071,6 +7299,37 @@ function requireMaster(): RequestHandler {
       })
       .catch((error: unknown) => {
         console.error('Não foi possível verificar a conta master:', error);
+        response.status(503).json({ error: 'authorization_unavailable' });
+      });
+  };
+}
+
+function requireCityAdministrator(): RequestHandler {
+  return (request, response, next) => {
+    const activeCityId = authenticatedMunicipalityCityIds.get(request);
+    if (activeCityId) {
+      if (activeCityId !== request.params.id) {
+        response.status(403).json({ error: 'city_administrator_required' });
+        return;
+      }
+      next();
+      return;
+    }
+    const actorId = authenticatedActorIds.get(request);
+    if (!actorId) {
+      response.status(401).json({ error: 'unauthorized' });
+      return;
+    }
+    void isMasterUser(actorId)
+      .then((isMaster) => {
+        if (!isMaster) {
+          response.status(403).json({ error: 'city_administrator_required' });
+          return;
+        }
+        next();
+      })
+      .catch((error: unknown) => {
+        console.error('Não foi possível verificar a permissão administrativa da cidade:', error);
         response.status(503).json({ error: 'authorization_unavailable' });
       });
   };
@@ -7217,6 +7476,7 @@ async function createRoadPath(
   path: RoadPosition[],
   userId: string,
   isMaster: boolean,
+  allowedCityId?: string,
 ): Promise<
   | {
       roads: RoadTile[];
@@ -7233,7 +7493,8 @@ async function createRoadPath(
         | 'insufficient_road_funds'
         | 'road_cost_exceeds_limit'
         | 'city_tile_limit'
-        | 'world_tile_limit';
+        | 'world_tile_limit'
+        | 'wrong_municipality';
     }
 > {
   const client = await pool.connect();
@@ -7282,6 +7543,10 @@ async function createRoadPath(
       if (!city) {
         await client.query('ROLLBACK');
         return { roads: null, error: 'outside_municipality' };
+      }
+      if (allowedCityId && city.id !== allowedCityId) {
+        await client.query('ROLLBACK');
+        return { roads: null, error: 'wrong_municipality' };
       }
       const { rows } = await client.query<{
         tile_x: number;
@@ -7424,6 +7689,30 @@ async function createCityAssembly(
                  wellbeing, economy, minimum_wage`,
       [randomUUID(), city.name, city.centerX, city.centerY, userId],
     );
+    const { rows: worldRows } = await client.query<{ current_year: number }>(
+      `SELECT EXTRACT(YEAR FROM world_time AT TIME ZONE 'UTC')::int AS current_year
+       FROM world_state
+       WHERE id = 1
+       FOR UPDATE`,
+    );
+    const currentYear = worldRows[0]?.current_year;
+    if (currentYear === undefined) throw new Error('O relógio global não está inicializado.');
+    await client.query(
+      `INSERT INTO municipality_accounts
+         (city_id, account_id, mayor_user_id, mandate_start_year, created_game_year)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [
+        rows[0].id,
+        `municipality:${rows[0].id}`,
+        userId,
+        getMunicipalMandateStartYear(currentYear),
+        currentYear,
+      ],
+    );
+    await client.query(
+      'INSERT INTO player_wallets (user_id, balance) VALUES ($1, 0)',
+      [`municipality:${rows[0].id}`],
+    );
     await client.query('COMMIT');
     const row = rows[0];
     return {
@@ -7548,6 +7837,7 @@ async function createResidentialBuilding(
   position: RoadPosition,
   userId: string,
   isMaster: boolean,
+  allowedCityId?: string,
 ): Promise<{
   building: ResidentialBuilding | null;
   error:
@@ -7555,6 +7845,7 @@ async function createResidentialBuilding(
     | 'insufficient_materials'
     | 'city_tile_limit'
     | 'world_tile_limit'
+    | 'wrong_municipality'
     | null;
 }> {
   const client = await pool.connect();
@@ -7649,6 +7940,10 @@ async function createResidentialBuilding(
     if (!city) {
       await client.query('ROLLBACK');
       return { building: null, error: 'outside_municipality' };
+    }
+    if (allowedCityId && city.id !== allowedCityId) {
+      await client.query('ROLLBACK');
+      return { building: null, error: 'wrong_municipality' };
     }
 
     const tileUsage = await getPlayerOwnedTileUsage(client, userId);
@@ -7974,6 +8269,8 @@ async function resetWorldState(): Promise<number> {
     await client.query('COMMIT');
     annualTaxProcessedYear = 1100;
     annualTaxRetryAfter = 0;
+    mayoralElectionProcessedYear = 1100;
+    mayoralElectionRetryAfter = 0;
     return playerIds.length;
   } catch (error) {
     await client.query('ROLLBACK').catch((rollbackError: unknown) => {
@@ -8114,6 +8411,8 @@ async function start() {
     last_annual_tax_year: number | null;
   }>('SELECT last_annual_tax_year FROM world_state WHERE id = 1');
   annualTaxProcessedYear = annualTaxStateRows[0]?.last_annual_tax_year ?? null;
+  await ensureMunicipalityAccounts();
+  await advanceMunicipalMandatesThroughCurrentYear();
   await synchronizeBuildingFootprintMetrics();
   await pool.query(
     `INSERT INTO leaderboard_history_metadata (id, investment_tracking_from_day)
@@ -9548,6 +9847,307 @@ async function start() {
         response.status(503).json({ error: 'cities_unavailable' });
       });
   });
+  app.get('/api/cities/:id/governance', requireAuth, (request, response) => {
+    const actorId = authenticatedActorIds.get(request);
+    if (!actorId || !residenceIdPattern.test(request.params.id)) {
+      response.status(actorId ? 400 : 401).json({ error: actorId ? 'invalid_city' : 'unauthorized' });
+      return;
+    }
+
+    void (async () => {
+      const { rows: worldRows } = await pool.query<{ current_year: number }>(
+        `SELECT EXTRACT(YEAR FROM world_time AT TIME ZONE 'UTC')::int AS current_year
+         FROM world_state
+         WHERE id = 1`,
+      );
+      const currentYear = worldRows[0]?.current_year;
+      if (currentYear === undefined) throw new Error('O relógio global não está inicializado.');
+      await advanceMunicipalMandatesThroughCurrentYear();
+
+      const { rows: accountRows } = await pool.query<{
+        mayor_user_id: string;
+        mandate_start_year: number;
+      }>(
+        `SELECT mayor_user_id, mandate_start_year
+         FROM municipality_accounts
+         WHERE city_id = $1`,
+        [request.params.id],
+      );
+      const account = accountRows[0];
+      if (!account) {
+        response.status(404).json({ error: 'city_not_found' });
+        return;
+      }
+
+      const cycle = getMunicipalElectionCycle(currentYear);
+      const isMaster = await isMasterUser(actorId);
+      const isMayor =
+        account.mayor_user_id === actorId &&
+        currentYear >= account.mandate_start_year &&
+        currentYear < account.mandate_start_year + 4;
+      const client = await pool.connect();
+      let property: PlayerPropertySnapshot;
+      try {
+        property = await getPlayerPropertySnapshot(client, actorId);
+      } finally {
+        client.release();
+      }
+      const cityPatrimony = property.cities.find(
+        (city) => city.cityId === request.params.id,
+      )?.patrimony ?? 0;
+      const cityPatrimonyShare =
+        property.totalPatrimony > 0 ? cityPatrimony / property.totalPatrimony : 0;
+
+      const { rows: candidateRows } = await pool.query<{
+        id: string;
+        candidate_user_id: string;
+        registered_at: string;
+        votes: number;
+      }>(
+        `SELECT candidate.id, candidate.candidate_user_id, candidate.registered_at,
+                COUNT(vote.voter_user_id)::int AS votes
+         FROM municipal_candidates candidate
+         LEFT JOIN municipal_votes vote
+           ON vote.city_id = candidate.city_id
+          AND vote.mandate_start_year = candidate.mandate_start_year
+          AND vote.candidate_id = candidate.id
+         WHERE candidate.city_id = $1 AND candidate.mandate_start_year = $2
+         GROUP BY candidate.id
+          ORDER BY candidate.registered_order ASC`,
+        [request.params.id, cycle.mandateStartYear],
+      );
+      const { rows: participationRows } = await pool.query<{
+        has_applied: boolean;
+        has_voted: boolean;
+      }>(
+        `SELECT
+           EXISTS (
+             SELECT 1 FROM municipal_candidates
+             WHERE city_id = $1 AND mandate_start_year = $2 AND candidate_user_id = $3
+           ) AS has_applied,
+           EXISTS (
+             SELECT 1 FROM municipal_votes
+             WHERE city_id = $1 AND mandate_start_year = $2 AND voter_user_id = $3
+           ) AS has_voted`,
+        [request.params.id, cycle.mandateStartYear, actorId],
+      );
+      const userIds = [...new Set([account.mayor_user_id, ...candidateRows.map((row) => row.candidate_user_id)])];
+      const { rows: userRows } = await authPool.query<{ id: string; name: string }>(
+        `SELECT id::text AS id, name
+         FROM neon_auth."user"
+         WHERE id::text = ANY($1::text[])`,
+        [userIds],
+      );
+      const namesByUserId = new Map(userRows.map((user) => [user.id, user.name]));
+      const { rows: taxRows } = await pool.query<{
+        tax_year: number;
+        total_tax: string;
+        taxpayer_count: number;
+      }>(
+        `SELECT tax_year, COALESCE(SUM(total_tax), 0)::text AS total_tax,
+                COUNT(DISTINCT user_id)::int AS taxpayer_count
+         FROM city_annual_tax_payments
+         WHERE city_id = $1
+         GROUP BY tax_year
+         ORDER BY tax_year DESC`,
+        [request.params.id],
+      );
+      const participation = participationRows[0];
+      const hasApplied = participation?.has_applied === true;
+      const hasVoted = participation?.has_voted === true;
+      const canRun = cycle.phase === 'candidacy' &&
+        !hasApplied &&
+        canRunForMayor(cityPatrimony, property.totalPatrimony, isMaster);
+      const canVote = cycle.phase === 'voting' &&
+        !hasVoted &&
+        candidateRows.length > 0 &&
+        canVoteForMayor(cityPatrimony, property.totalPatrimony);
+
+      response.json({
+        currentYear,
+        mandateStartYear: account.mandate_start_year,
+        mandateYear: currentYear - account.mandate_start_year + 1,
+        phase: cycle.phase,
+        mayorName: namesByUserId.get(account.mayor_user_id) ?? 'Jogador',
+        isMayor,
+        canAccessMunicipalityAccount: isMayor,
+        cityPatrimonyShare,
+        canRun,
+        hasApplied,
+        canVote,
+        hasVoted,
+        candidates: candidateRows.map((candidate) => ({
+          id: candidate.id,
+          name: namesByUserId.get(candidate.candidate_user_id) ?? 'Jogador',
+          votes: cycle.phase === 'voting' ? candidate.votes : null,
+          registeredAt: candidate.registered_at,
+        })),
+        taxHistory: taxRows.map((tax) => ({
+          year: tax.tax_year,
+          total: Number(tax.total_tax),
+          taxpayers: tax.taxpayer_count,
+        })),
+      });
+    })().catch((error: unknown) => {
+      console.error('Não foi possível consultar a governança municipal:', error);
+      response.status(503).json({ error: 'municipal_governance_unavailable' });
+    });
+  });
+  app.post('/api/cities/:id/candidates', requireAuth, (request, response) => {
+    const actorId = authenticatedActorIds.get(request);
+    if (!actorId || !residenceIdPattern.test(request.params.id)) {
+      response.status(actorId ? 400 : 401).json({ error: actorId ? 'invalid_city' : 'unauthorized' });
+      return;
+    }
+
+    void (async () => {
+      const isMaster = await isMasterUser(actorId);
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
+        const { rows: worldRows } = await client.query<{ current_year: number }>(
+          `SELECT EXTRACT(YEAR FROM world_time AT TIME ZONE 'UTC')::int AS current_year
+           FROM world_state
+           WHERE id = 1
+           FOR UPDATE`,
+        );
+        const currentYear = worldRows[0]?.current_year;
+        if (currentYear === undefined) throw new Error('O relógio global não está inicializado.');
+        const cycle = getMunicipalElectionCycle(currentYear);
+        if (cycle.phase !== 'candidacy') {
+          await client.query('ROLLBACK');
+          response.status(409).json({ error: 'candidacy_closed' });
+          return;
+        }
+        const { rows: cityRows } = await client.query<{ id: string }>(
+          'SELECT id FROM city_assemblies WHERE id = $1',
+          [request.params.id],
+        );
+        if (!cityRows[0]) {
+          await client.query('ROLLBACK');
+          response.status(404).json({ error: 'city_not_found' });
+          return;
+        }
+        const property = await getPlayerPropertySnapshot(client, actorId);
+        const cityPatrimony = property.cities.find(
+          (city) => city.cityId === request.params.id,
+        )?.patrimony ?? 0;
+        if (!canRunForMayor(cityPatrimony, property.totalPatrimony, isMaster)) {
+          await client.query('ROLLBACK');
+          response.status(403).json({ error: 'candidate_patrimony_required' });
+          return;
+        }
+        const { rows } = await client.query<{ id: string }>(
+          `INSERT INTO municipal_candidates
+             (id, city_id, mandate_start_year, candidate_user_id)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (city_id, mandate_start_year, candidate_user_id) DO NOTHING
+           RETURNING id`,
+          [randomUUID(), request.params.id, cycle.mandateStartYear, actorId],
+        );
+        if (!rows[0]) {
+          await client.query('ROLLBACK');
+          response.status(409).json({ error: 'already_a_candidate' });
+          return;
+        }
+        await client.query('COMMIT');
+        response.status(201).json({ id: rows[0].id });
+      } catch (error) {
+        await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+          console.error('Não foi possível reverter a candidatura municipal:', rollbackError);
+        });
+        throw error;
+      } finally {
+        client.release();
+      }
+    })().catch((error: unknown) => {
+      console.error('Não foi possível registrar a candidatura municipal:', error);
+      response.status(503).json({ error: 'municipal_candidacy_unavailable' });
+    });
+  });
+  app.post('/api/cities/:id/votes', requireAuth, (request, response) => {
+    const actorId = authenticatedActorIds.get(request);
+    const candidateId = request.body?.candidateId;
+    if (
+      !actorId ||
+      !residenceIdPattern.test(request.params.id) ||
+      typeof candidateId !== 'string' ||
+      !residenceIdPattern.test(candidateId)
+    ) {
+      response.status(!actorId ? 401 : 400).json({
+        error: !actorId ? 'unauthorized' : 'invalid_vote',
+      });
+      return;
+    }
+
+    void (async () => {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
+        const { rows: worldRows } = await client.query<{ current_year: number }>(
+          `SELECT EXTRACT(YEAR FROM world_time AT TIME ZONE 'UTC')::int AS current_year
+           FROM world_state
+           WHERE id = 1
+           FOR UPDATE`,
+        );
+        const currentYear = worldRows[0]?.current_year;
+        if (currentYear === undefined) throw new Error('O relógio global não está inicializado.');
+        const cycle = getMunicipalElectionCycle(currentYear);
+        if (cycle.phase !== 'voting') {
+          await client.query('ROLLBACK');
+          response.status(409).json({ error: 'voting_closed' });
+          return;
+        }
+        const property = await getPlayerPropertySnapshot(client, actorId);
+        const cityPatrimony = property.cities.find(
+          (city) => city.cityId === request.params.id,
+        )?.patrimony ?? 0;
+        if (!canVoteForMayor(cityPatrimony, property.totalPatrimony)) {
+          await client.query('ROLLBACK');
+          response.status(403).json({ error: 'voter_patrimony_required' });
+          return;
+        }
+        const { rows: votes } = await client.query<{ voter_user_id: string }>(
+          `INSERT INTO municipal_votes
+             (city_id, mandate_start_year, voter_user_id, candidate_id)
+           SELECT candidate.city_id, candidate.mandate_start_year, $4, candidate.id
+           FROM municipal_candidates candidate
+           WHERE candidate.city_id = $1
+             AND candidate.mandate_start_year = $2
+             AND candidate.id = $3
+           ON CONFLICT (city_id, mandate_start_year, voter_user_id) DO NOTHING
+           RETURNING voter_user_id`,
+          [request.params.id, cycle.mandateStartYear, candidateId, actorId],
+        );
+        if (!votes[0]) {
+          await client.query('ROLLBACK');
+          const { rows: candidateRows } = await client.query(
+            `SELECT id FROM municipal_candidates
+             WHERE id = $1 AND city_id = $2 AND mandate_start_year = $3`,
+            [candidateId, request.params.id, cycle.mandateStartYear],
+          );
+          response.status(candidateRows[0] ? 409 : 404).json({
+            error: candidateRows[0] ? 'already_voted' : 'candidate_not_found',
+          });
+          return;
+        }
+        await client.query('COMMIT');
+        response.status(201).json({ voted: true });
+      } catch (error) {
+        await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+          console.error('Não foi possível reverter o voto municipal:', rollbackError);
+        });
+        throw error;
+      } finally {
+        client.release();
+      }
+    })().catch((error: unknown) => {
+      console.error('Não foi possível registrar o voto municipal:', error);
+      response.status(503).json({ error: 'municipal_voting_unavailable' });
+    });
+  });
   app.get('/api/cities/:id/consumption', requireAuth, (request, response) => {
     if (!residenceIdPattern.test(request.params.id)) {
       response.status(400).json({ error: 'invalid_city' });
@@ -10034,10 +10634,16 @@ async function start() {
     const definition = RESIDENCES[type];
     void isMasterUser(userId)
       .then((isMaster) => {
-        void createResidentialBuilding(definition.type, { x, y }, userId, isMaster)
+        void createResidentialBuilding(
+          definition.type,
+          { x, y },
+          userId,
+          isMaster,
+          authenticatedMunicipalityCityIds.get(request),
+        )
           .then(({ building, error }) => {
             if (!building) {
-              response.status(409).json({ error });
+              response.status(error === 'wrong_municipality' ? 403 : 409).json({ error });
               return;
             }
             response.status(201).json(building);
@@ -12529,7 +13135,7 @@ async function start() {
         response.status(503).json({ error: 'city_creation_unavailable' });
       });
   });
-  app.put('/api/cities/:id/zones', requireAuth, requireMasterAuth, (request, response) => {
+  app.put('/api/cities/:id/zones', requireAuth, requireCityAdministrator(), (request, response) => {
     if (
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
         request.params.id,
@@ -12580,11 +13186,22 @@ async function start() {
     }
 
     void isMasterUser(userId)
-      .then((isMaster) => createRoadPath(path, userId, isMaster))
+      .then((isMaster) =>
+        createRoadPath(
+          path,
+          userId,
+          isMaster,
+          authenticatedMunicipalityCityIds.get(request),
+        ),
+      )
       .then((result) => {
         if (result.roads === null) {
           response.status(
-            result.error === 'insufficient_road_funds' ? 402 : 409,
+            result.error === 'insufficient_road_funds'
+              ? 402
+              : result.error === 'wrong_municipality'
+                ? 403
+                : 409,
           ).json({ error: result.error });
           return;
         }
@@ -12790,7 +13407,7 @@ async function start() {
         response.status(503).json({ error: 'city_update_unavailable' });
       });
   });
-  app.patch('/api/cities/:id/minimum-wage', requireAuth, requireMasterAuth, (request, response) => {
+  app.patch('/api/cities/:id/minimum-wage', requireAuth, requireCityAdministrator(), (request, response) => {
     const minimumWage = parseCityMinimumWage(request.body?.minimumWage);
     if (
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
@@ -12917,6 +13534,20 @@ async function start() {
             'construction',
             day,
           );
+        }
+        const { rows: municipalAccountRows } = await client.query<{ account_id: string }>(
+          'SELECT account_id FROM municipality_accounts WHERE city_id = $1',
+          [city.id],
+        );
+        const municipalAccountId = municipalAccountRows[0]?.account_id;
+        if (municipalAccountId) {
+          await client.query('DELETE FROM player_building_counters WHERE user_id = $1', [municipalAccountId]);
+          await client.query('DELETE FROM player_warehouse_claims WHERE user_id = $1', [municipalAccountId]);
+          await client.query('DELETE FROM player_rank_metrics WHERE user_id = $1', [municipalAccountId]);
+          await client.query('DELETE FROM player_investment_history WHERE user_id = $1', [municipalAccountId]);
+          await client.query('DELETE FROM product_cost_history WHERE user_id = $1', [municipalAccountId]);
+          await client.query('DELETE FROM player_product_costs WHERE user_id = $1', [municipalAccountId]);
+          await client.query('DELETE FROM player_wallets WHERE user_id = $1', [municipalAccountId]);
         }
         const { rows: deletedCities } = await client.query<{ id: string }>(
           `DELETE FROM city_assemblies
@@ -13047,7 +13678,7 @@ async function start() {
     })();
   });
   app.post('/api/account/reset', requireAuth, (request, response) => {
-    const userId = authenticatedUserIds.get(request);
+    const userId = authenticatedActorIds.get(request);
     if (!userId) {
       response.status(401).json({ error: 'unauthorized' });
       return;

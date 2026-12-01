@@ -25,8 +25,10 @@ lote, usada pela Porcelana e pela Joalheria.
 
 O mapa base é determinístico: não é persistido tile a tile. Cidades, estradas
 e residências são sobrepostas ao terreno gerado. Atualmente, a Prefeitura
-oferece Estrada de Terra a todos e Assembleia somente à conta master. A conta
-master pode dividir cada área municipal em regiões urbanas e rurais persistentes.
+oferece Estrada de Terra a todos e Assembleia somente à conta master. Cada
+cidade também tem uma conta municipal não autenticável, administrada pelo
+prefeito eleito durante o mandato; o prefeito pode ajustar salário mínimo e
+zonas urbana/rural da própria cidade.
 Todos os jogadores autenticados podem iniciar as construções do catálogo nas
 respectivas zonas e ao lado de estradas; o primeiro armazém de cada jogador é
 gratuito e instantâneo,
@@ -204,9 +206,10 @@ Os comandos de npm devem ser executados nessa pasta.
 | `src/game/worldClient.ts` | Autentica o WebSocket, valida mensagens recebidas e atualiza o estado compartilhado, incluindo estradas e construções da cidade atual. |
 | `src/components/BuildingSummaryPanel.tsx` | Exibe os dados públicos básicos de uma construção que pertence a outro jogador. |
 | `src/components/ConstructionBar.tsx` | Barra inferior de categorias; a seleção abre o catálogo de construções no painel lateral direito. |
-| `src/components/CityAssemblyModal.tsx` | Informações da cidade, inclusive salário mínimo; edição do piso restrita à conta master. |
+| `src/components/CityAssemblyModal.tsx` | Informações da cidade, arrecadação anual de impostos, mandato, candidaturas, votação e acesso do prefeito à conta municipal. |
 | `src/components/WarehousePanel.tsx` | Produtos e estoque de armazéns e silos; tooltip nos ícones mostra peso e volume unitários e totais. |
 | `src/types/city.ts` | Tipos, dimensões e regras geométricas de cidades/Assembleias. |
+| `src/types/municipality.ts` | Calendário eleitoral sincronizado, regras de elegibilidade e tipos da governança municipal. |
 | `src/types/road.ts` | Tipos, limites, validação, interpolação e escolha das peças de estrada. |
 | `src/types/residence.ts` | Tipos, validação compartilhada e regras geométricas das construções. |
 | `src/types/commerceDemand.ts` | Parsing e validação dos multiplicadores de demanda básica configurados no servidor. |
@@ -311,7 +314,10 @@ saúde bem-sucedida.
 2. `src/auth/authClient.ts` usa `@neon/auth` e obtém o JWT de acesso.
 3. O cliente consulta `/api/me` para descobrir se a sessão tem acesso master.
 4. O servidor obtém o token do cabeçalho `Authorization: Bearer ...`, valida
-   assinatura e issuer com o JWKS do Neon Auth e usa o `sub` como ID do usuário.
+   assinatura e issuer com o JWKS do Neon Auth e usa o `sub` como identidade
+   autenticada. Ao acessar uma prefeitura, `x-active-municipality` pode indicar
+   o contexto municipal; o servidor confirma que o usuário é o prefeito em
+   exercício e só então resolve a conta de jogo municipal.
 5. O servidor consulta `neon_auth."user"` por `AUTH_DATABASE_URL` para obter
    nomes e e-mails e verificar se o usuário corresponde ao e-mail configurado
    em `MASTER_EMAIL`. Se `AUTH_DATABASE_URL` não estiver definida, usa
@@ -322,9 +328,11 @@ com os dados do jogo, enquanto `AUTH_DATABASE_URL` aponta para o PostgreSQL do
 Neon que contém `neon_auth."user"`. O login, a validação do JWT e as consultas
 de identidade continuam dependendo do Neon e da internet.
 
-A aba Prefeitura é visível a todos, mas a permissão para criar ou editar
-Assembleias é validada pelo servidor. Nunca aceite `isMaster`, IDs de usuário
-ou validações de posicionamento fornecidas pelo browser como autoridade.
+A aba Prefeitura é visível a todos, mas a permissão para criar ou renomear
+Assembleias é validada pelo servidor. O acesso às contas municipais e à
+administração de salário mínimo/zonas é validado pelo mandato armazenado no
+PostgreSQL. Nunca aceite `isMaster`, IDs de usuário ou validações de
+posicionamento fornecidas pelo browser como autoridade.
 
 ## Mapa e coordenadas
 
@@ -371,10 +379,12 @@ das cidades legíveis em tamanho fixo na tela.
 - A prévia verde/vermelha é uma indicação rápida do cliente. O servidor repete
   as validações sob lock transacional antes de inserir.
 - A aba Prefeitura e a construção de estradas são acessíveis a todos os
-  jogadores autenticados; a criação/edição de Assembleias permanece restrita à
-  conta master.
-- A conta master pode abrir o editor de regiões ao clicar em uma Assembleia e
-  definir até 100 retângulos urbanos ou rurais por cidade, arrastando no mapa.
+  jogadores autenticados; a criação/renomeação de Assembleias permanece
+  restrita à conta master.
+- A conta master ou o prefeito em exercício pode abrir o editor de regiões ao
+  clicar em uma Assembleia e definir até 100 retângulos urbanos ou rurais por
+  cidade, arrastando no mapa. O prefeito precisa acessar a conta municipal para
+  editar a cidade.
   Cada retângulo deve ficar dentro dos limites municipais. Regiões do mesmo
   tipo podem se sobrepor; regiões urbanas e rurais não podem compartilhar
   tiles. O servidor repete a validação sob o lock transacional antes de
@@ -404,6 +414,31 @@ das cidades legíveis em tamanho fixo na tela.
   ponderados pelas unidades compradas. Esse total desejado por pessoa é distinto
   da meta operacional de cada loja, que pode exceder a necessidade. O painel
   reaproveita `ConsumptionPanel`.
+- Cada cidade tem uma conta técnica (`municipality:<city UUID>`) em
+  `player_wallets` e uma linha em `municipality_accounts`; essa identidade não
+  pode autenticar diretamente. Prefeitos existentes são inicializados como
+  Master, com mandato ancorado em 1100, e a carteira municipal recebe o saldo
+  histórico da tesouraria. Novas cidades começam com o Master criador como
+  prefeito e carteira municipal própria.
+- O calendário eleitoral é global e ancorado em 1100: anos 2 e 3 aceitam
+  candidaturas, ano 4 aceita votos e o mandato seguinte começa no próximo ano.
+  Candidatura exige 25% do patrimônio pessoal na cidade (exceto Master); voto
+  exige 10%. Um jogador só pode candidatar-se e votar uma vez por cidade e
+  mandato. A eleição escolhe o maior número de votos e desempata pela ordem de
+  registro; sem candidatos, o prefeito atual permanece. As transições são
+  idempotentes e atualizadas no avanço do relógio e na inicialização.
+- O painel da Assembleia consulta `GET /api/cities/:id/governance`, que agrega
+  a arrecadação anual de `city_annual_tax_payments` e expõe o estado eleitoral
+  sem revelar IDs de conta municipal. Candidaturas e votos são gravados em
+  `municipal_candidates` e `municipal_votes`, com uma candidatura por jogador e
+  mandato e um voto por eleitor/cidade/mandato.
+- `x-active-municipality` só é aceito quando o JWT pertence ao prefeito cujo
+  mandato está em vigor para aquela cidade. Nas rotas de economia, o servidor
+  mantém separadas a identidade humana autenticada e a conta efetiva: saldo,
+  construções, estoques e registros passam a pertencer à conta municipal. A
+  conta só pode construir estradas e edifícios dentro da cidade vinculada.
+  Salário mínimo e zonas aceitam Master em contexto pessoal ou prefeito no
+  contexto ativo; a conta municipal não pode renomear nem apagar a cidade.
 - Demolir uma Assembleia usa a propriedade `created_by`. Chaves estrangeiras
   removem estradas e residências municipais quando a respectiva cidade é
   apagada.
@@ -699,7 +734,8 @@ mapeamento e verificar todas as curvas.
   são residências têm `desired_workers` (0 até 100 durante a obra e 0 até
   `maxWorkers` após a conclusão; padrão 0), `wage` e `work_hours_per_day`.
   Cada cidade guarda `minimum_wage` (padrão C$ 1/dia), visível a todos e
-  editável apenas pela conta master. O servidor rejeita ofertas fixas abaixo do piso;
+  editável pela conta Master ou pelo prefeito em exercício da cidade. O servidor
+  rejeita ofertas fixas abaixo do piso;
   aumentá-lo reajusta na mesma transação os salários menores nas construções
   daquela cidade. Novas construções começam com salário de pelo menos C$ 10 ou
   o piso vigente, o que for maior. A inicialização do esquema também eleva
@@ -751,7 +787,9 @@ mapeamento e verificar todas as curvas.
   o saldo global é rateado entre cidades conforme o patrimônio local, usando
   tiles como fallback quando nenhuma cidade tem patrimônio positivo
   avaliado. Cada parcela é debitada da carteira e creditada à tesouraria da
-  cidade na mesma transação, mesmo que o saldo do jogador fique negativo.
+  cidade na mesma transação, mesmo que o saldo do jogador fique negativo. A
+  carteira da conta municipal recebe a parcela; as contas municipais são
+  excluídas do cálculo de impostos anuais.
   `world_state.last_annual_tax_year` e `annual_tax_settlements` evitam cobrança
   duplicada após reinícios; `city_annual_tax_payments` registra a divisão por
   cidade. Se o processo ficar indisponível durante a virada, a cobrança é
@@ -1175,6 +1213,9 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `GET /api/me` | Autenticado | Retorna se o usuário é master. |
 | `GET /api/performance-logs` | Autenticado | Retorna até 100 medições recentes de etapas globais, armazenadas no Redis por até sete dias. |
 | `GET /api/cities` | Autenticado | Retorna cidades com população, pessoas empregadas, vagas abertas e salário médio diário dos empregados. |
+| `GET /api/cities/:id/governance` | Autenticado | Retorna prefeito/mandato, fase eleitoral, elegibilidade e candidatos da cidade, além da arrecadação anual agregada por ano. |
+| `POST /api/cities/:id/candidates` | Jogador elegível | Registra candidatura durante os anos 2 ou 3 do mandato, validando no servidor a participação patrimonial de 25% (Master isento). |
+| `POST /api/cities/:id/votes` | Eleitor elegível | Registra um voto durante o ano 4 do mandato; unicidade e participação patrimonial de 10% são validadas no servidor. |
 | `GET /api/cities/:id/consumption` | Autenticado | Retorna consumo e desejo médios por consumidor da cidade, ponderados pelas residências, além do preço médio ponderado, no último dia e nos últimos 30 dias. |
 | `GET /api/residential-buildings/:id/local-demand` | Autenticado | Retorna totais agregados das residências concluídas e das vagas de trabalho próximas na mesma cidade, em até 60 tiles, mais demanda desejada, compras efetivas e preço médio ponderado por produto nos últimos 30 dias; não exige propriedade da construção. |
 | `GET /api/wallet` | Autenticado | Cria a carteira sem saldo prévio com C$ 25.000 (idempotente), preserva saldos existentes e retorna `{ balance }`. |
@@ -1200,7 +1241,8 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `POST /api/account/reset` | Jogador não-Master | Exige `{ confirmReset: true }`; apaga construções, estradas, históricos e progresso do jogador, redefine sua carteira para C$ 75.000 e publica as alterações. A API recusa a conta Master. |
 | `POST /api/cities` | Master | Valida e cria Assembleia/cidade. |
 | `PATCH /api/cities/:id` | Master | Altera o nome de uma cidade. |
-| `PUT /api/cities/:id/zones` | Master | Valida e substitui as regiões urbanas/rurais da cidade. |
+| `PUT /api/cities/:id/zones` | Master ou prefeito ativo da cidade | Valida e substitui as regiões urbanas/rurais da cidade. |
+| `PATCH /api/cities/:id/minimum-wage` | Master ou prefeito ativo da cidade | Atualiza o salário mínimo e reajusta salários inferiores na mesma transação. |
 | `DELETE /api/cities/:id` | Criador da cidade | Demole a Assembleia e remove as estradas da área. |
 | `POST /api/roads` | Autenticado | Valida e grava até 600 tiles, aplica também os limites de 15.000 tiles por cidade e 850.000 por jogador (construções + estradas), registra revisões por cidade e publica deltas aos sockets inscritos; tarifa progressiva de não-Masters é debitada atomicamente, Master é gratuito. |
 | `DELETE /api/roads/:x/:y` | Criador do tile | Demole um tile de estrada sem confirmação; grava a revisão da cidade e publica o delta aos jogadores que a visualizam. |
@@ -1227,6 +1269,12 @@ de sucesso.
   mínimo diário (NUMERIC(12,2), padrão C$ 1); a alteração do piso atualiza
   salários menores em `all_buildings` na mesma transação e acumula
   `treasury_balance` dos impostos destinados à prefeitura.
+- `municipality_accounts` liga cada cidade a uma carteira técnica, prefeito
+  atual e início de mandato; `municipal_candidates` e `municipal_votes` guardam
+  eleições por cidade e mandato. Ao iniciar, a migração cria contas para
+  cidades existentes, designa o Master como prefeito e transfere o saldo
+  histórico da tesouraria para a carteira municipal, sem apagar o registro de
+  arrecadação.
 - `city_zones` guarda os retângulos municipais, com cascata ao excluir a cidade.
 - `road_tiles` guarda uma linha por tile, referência à cidade e autoria.
   `road_city_revisions` e `road_tile_changes` preservam uma revisão por cidade

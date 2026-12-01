@@ -49,6 +49,45 @@ ALTER TABLE city_assemblies
   ADD COLUMN IF NOT EXISTS treasury_balance NUMERIC(20, 2) NOT NULL DEFAULT 0
     CHECK (treasury_balance >= 0);
 
+CREATE TABLE IF NOT EXISTS municipality_accounts (
+  city_id UUID PRIMARY KEY REFERENCES city_assemblies (id) ON DELETE CASCADE,
+  account_id TEXT NOT NULL UNIQUE,
+  mayor_user_id TEXT NOT NULL,
+  mandate_start_year INTEGER NOT NULL
+    CHECK (mandate_start_year >= 1100 AND (mandate_start_year - 1100) % 4 = 0),
+  created_game_year INTEGER NOT NULL CHECK (created_game_year >= 1100),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+
+CREATE TABLE IF NOT EXISTS municipal_candidates (
+  id UUID PRIMARY KEY,
+  registered_order BIGINT GENERATED ALWAYS AS IDENTITY UNIQUE,
+  city_id UUID NOT NULL REFERENCES municipality_accounts (city_id) ON DELETE CASCADE,
+  mandate_start_year INTEGER NOT NULL
+    CHECK (mandate_start_year >= 1100 AND (mandate_start_year - 1100) % 4 = 0),
+  candidate_user_id TEXT NOT NULL,
+  registered_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+  UNIQUE (city_id, mandate_start_year, candidate_user_id),
+  UNIQUE (city_id, mandate_start_year, id)
+);
+
+CREATE TABLE IF NOT EXISTS municipal_votes (
+  city_id UUID NOT NULL,
+  mandate_start_year INTEGER NOT NULL,
+  voter_user_id TEXT NOT NULL,
+  candidate_id UUID NOT NULL,
+  voted_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+  PRIMARY KEY (city_id, mandate_start_year, voter_user_id),
+  FOREIGN KEY (city_id, mandate_start_year, candidate_id)
+    REFERENCES municipal_candidates (city_id, mandate_start_year, id)
+    ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS municipal_candidates_election_order_idx
+  ON municipal_candidates (city_id, mandate_start_year, registered_order);
+CREATE INDEX IF NOT EXISTS municipal_votes_candidate_idx
+  ON municipal_votes (city_id, mandate_start_year, candidate_id);
+
 CREATE TABLE IF NOT EXISTS annual_tax_settlements (
   user_id TEXT NOT NULL,
   tax_year INTEGER NOT NULL,

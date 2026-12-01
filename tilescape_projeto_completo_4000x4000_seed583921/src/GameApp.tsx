@@ -268,7 +268,7 @@ async function cityRequest<T>(
         } else if (body.error === 'wage_below_minimum') {
           error = 'O salário ofertado não pode ser menor que o salário mínimo da cidade.';
         } else if (body.error === 'school_cycle_active') {
-          error = 'Interrompa o ciclo escolar para alterar o salário ou o número desejado de professores.';
+          error = 'Interrompa o ciclo escolar para alterar o tamanho das turmas ou o número desejado de professores.';
         } else if (body.error === 'invalid_zones') {
           error = 'As regiões enviadas são inválidas.';
         } else if (body.error === 'zone_outside_municipality') {

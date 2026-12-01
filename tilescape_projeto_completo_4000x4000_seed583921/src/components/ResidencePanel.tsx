@@ -1140,13 +1140,16 @@ export default function ResidencePanel({
                   max={MAX_WAGE}
                   step={0.01}
                   value={wage}
-                  disabled={!isOwner || isSaving || building.schoolCycleActive}
+                  disabled={!isOwner || isSaving}
                   onChange={(event) => setWage(event.target.value)}
                 />
               </label>
               <small>Salário mínimo da cidade: {formatMoney(cityMinimumWage)} por dia.</small>
               {building.schoolCycleActive && (
-                <small>O salário e o número de professores ficam bloqueados durante o ciclo.</small>
+                <small>
+                  Durante o ciclo, o número desejado de professores e o tamanho das turmas ficam
+                  bloqueados; salário, diária e qualificação mínima dos alunos podem ser alterados.
+                </small>
               )}
               <small>Carga horária por dia: 8 horas.</small>
               {isOwner && (
@@ -1440,7 +1443,7 @@ export default function ResidencePanel({
                 max={100000}
                 step={0.01}
                 value={price}
-                disabled={!isOwner || isSaving || building.schoolCycleActive}
+                disabled={!isOwner || isSaving}
                 onChange={(event) => {
                   setPrice(event.target.value);
                   setSchoolEnrollmentSimulation(null);
@@ -1448,7 +1451,7 @@ export default function ResidencePanel({
               />
             </label>
             {isOwner && (
-              <button type="submit" disabled={isSaving || building.schoolCycleActive}>
+              <button type="submit" disabled={isSaving}>
                 {isSaving ? 'Salvando…' : 'Salvar diária'}
               </button>
             )}

@@ -15,6 +15,8 @@ import {
   parseAccountingPeriodDays,
   parseAccountingWeekOffset,
   summarizeAccountingShops,
+  summarizeAccountingSchools,
+  type AccountingSchool,
   type AccountingShop,
 } from './accounting.js';
 
@@ -145,6 +147,48 @@ test('summarizes shop accounting totals and marks estimated net revenue unavaila
     )).estimatedNetRevenue,
     null,
   );
+});
+
+test('summarizes school enrollment, staffing, tuition, and payroll', () => {
+  const schools: AccountingSchool[] = [
+    {
+      id: 'school-1',
+      type: 'school_i',
+      buildingNumber: 1,
+      x: 0,
+      y: 0,
+      cycleActive: true,
+      students: 12,
+      teachers: 2,
+      averageStudentQualification: 4.5,
+      averageTeacherQualification: 17,
+      employeeExpense: 13.25,
+      tuitionRevenue: 40.1,
+    },
+    {
+      id: 'school-2',
+      type: 'school_ii',
+      buildingNumber: 1,
+      x: 1,
+      y: 1,
+      cycleActive: false,
+      students: 8,
+      teachers: 1,
+      averageStudentQualification: 6,
+      averageTeacherQualification: 22,
+      employeeExpense: 12.21,
+      tuitionRevenue: 8.5,
+    },
+  ];
+
+  assert.deepEqual(summarizeAccountingSchools(schools), {
+    schoolCount: 2,
+    students: 20,
+    teachers: 3,
+    employeeExpense: 25.46,
+    tuitionRevenue: 48.6,
+    netRevenue: 23.14,
+  });
 });
 
 test('returns no shop product cost when the product has no estimate', () => {

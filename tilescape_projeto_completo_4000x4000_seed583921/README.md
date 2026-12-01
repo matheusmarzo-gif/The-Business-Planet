@@ -136,9 +136,10 @@ estimado de alunos em relação às vagas disponíveis e indica se as turmas dev
 lotar; é uma prévia somente de leitura.
 
 O dono inicia o ciclo pelo botão **Iniciar ciclo de ensino**. Enquanto ele
-estiver ativo, não é possível alterar o número desejado de professores, o
-salário ofertado, o custo da diária ou o tamanho das turmas. O progresso avança
-no primeiro dia de cada mês do jogo; ao concluir o ciclo, a QA é calculada com
+estiver ativo, o número desejado de professores e o tamanho das turmas ficam
+bloqueados. O salário ofertado, o custo da diária e a qualificação mínima dos
+alunos podem continuar sendo ajustados durante o ciclo. O progresso avança no
+primeiro dia de cada mês do jogo; ao concluir o ciclo, a QA é calculada com
 base no professor e nos alunos de cada turma, que avançam de grupo escolar.
 Interromper o ciclo apaga o progresso em andamento e libera novamente essas
 configurações.
@@ -309,7 +310,7 @@ estradas; somente a conta Neon Auth configurada em `MASTER_EMAIL` pode criar ou
 renomear Assembleias. O prefeito eleito pode administrar a cidade durante o
 mandato. Cadastre o mesmo e-mail nas variáveis locais e no Render; crie essa
 conta pelo formulário do jogo para ativar a permissão. O
-botão **Contábil** abre os relatórios das lojas comerciais, dos armazéns, das residências e da
+botão **Contábil** abre os relatórios das lojas comerciais, dos armazéns, das residências, das escolas e da
 produção do jogador conectado, incluindo todas as construções industriais e
 artesanais produtivas. A lista de produção é ordenada alfabeticamente pelo nome
 da construção. Ao selecionar uma categoria de construção na
@@ -1298,7 +1299,7 @@ não podem ser reconstruídos.
 
 ## Contábil
 
-O botão **Contábil** na barra inferior tem uma aba **Resumo** e seis abas
+O botão **Contábil** na barra inferior tem uma aba **Resumo** e sete abas
 detalhadas. O resumo permite consultar a semana atual ou qualquer uma das quatro
 semanas anteriores. O lucro/prejuízo inclui receitas das lojas, aluguéis e
 vendas de armazéns, menos compras de armazéns, despesas de produtos e salários.
@@ -1346,7 +1347,11 @@ salários pagos e, por produto,
 quantidades e valores comprados/vendidos, além do resultado bruto (receita de
 vendas menos custo de compras). O resultado por produto não desconta salários.
 **Residências** lista moradores, capacidade e aluguel efetivamente gerado para
-cada casa no período selecionado, com o mesmo atalho **Visualizar**. **Produção**
+cada casa no período selecionado, com o mesmo atalho **Visualizar**. **Escolas**
+mostra alunos e professores atuais, QA média de cada grupo, salários pagos,
+diárias recebidas e saldo operacional por unidade de ensino no período
+selecionado. Os ganhos refletem as diárias registradas; os custos são salários
+pagos. **Produção**
 lista construções produtivas, seus salários e unidades produzidas no período
 selecionado. Use **+** para expandir funcionários atuais e desejados, carga
 horária, salário, técnica média atual e técnica mínima desejável.

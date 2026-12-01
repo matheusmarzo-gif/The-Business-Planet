@@ -29,10 +29,12 @@ import {
   parseAccountingWeekOffset,
   parseAccountingPeriodDays,
   summarizeAccountingShops,
+  summarizeAccountingSchools,
   type AccountingBuildingPosition,
   type AccountingFarm,
   type AccountingPeriodDays,
   type AccountingProductionBuilding,
+  type AccountingSchool,
   type AccountingShop,
   type AccountingWeekOffset,
   type AccountingSummary,
@@ -571,7 +573,7 @@ export default function AccountingPanel({
   onClose,
 }: AccountingPanelProps) {
   const [activeTab, setActiveTab] = useState<
-    'summary' | 'shops' | 'warehouses' | 'residences' | 'production' | 'farms' | 'products'
+    'summary' | 'shops' | 'warehouses' | 'residences' | 'schools' | 'production' | 'farms' | 'products'
   >('summary');
   const [productSearch, setProductSearch] = useState('');
   const [shopTypeFilter, setShopTypeFilter] = useState<ResidenceType | 'all'>('all');
@@ -594,6 +596,8 @@ export default function AccountingPanel({
     [latestTax],
   );
   const shops = summary?.shops ?? [];
+  const schools = summary?.schools ?? [];
+  const schoolTotals = useMemo(() => summarizeAccountingSchools(schools), [schools]);
   const farms = summary?.farms ?? [];
   const farmTypes = useMemo(
     () =>
@@ -729,6 +733,15 @@ export default function AccountingPanel({
           onClick={() => setActiveTab('residences')}
         >
           Residências
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'schools'}
+          className={activeTab === 'schools' ? 'active' : ''}
+          onClick={() => setActiveTab('schools')}
+        >
+          Escolas
         </button>
         <button
           type="button"
@@ -1109,6 +1122,108 @@ export default function AccountingPanel({
                 </button>
               </div>
             ))}
+          </div>
+        </>
+      ) : activeTab === 'schools' ? (
+        <>
+          <p className="accounting-history-note">
+            Alunos, professores e médias de QA são os valores atuais. Custos mostram salários pagos
+            e ganhos mostram as diárias recebidas no período selecionado; o saldo operacional subtrai
+            salários das diárias.
+          </p>
+          <div className="accounting-summary-grid">
+            <article>
+              <span>Unidades de ensino</span>
+              <strong>{integer.format(schoolTotals.schoolCount)}</strong>
+            </article>
+            <article>
+              <span>Alunos matriculados</span>
+              <strong>{integer.format(schoolTotals.students)}</strong>
+            </article>
+            <article>
+              <span>Professores atuais</span>
+              <strong>{integer.format(schoolTotals.teachers)}</strong>
+            </article>
+            <article>
+              <span>Salários no período</span>
+              <strong>{formatMoney(schoolTotals.employeeExpense)}</strong>
+            </article>
+            <article>
+              <span>Diárias recebidas</span>
+              <strong>{formatMoney(schoolTotals.tuitionRevenue)}</strong>
+            </article>
+            <article>
+              <span>Saldo operacional</span>
+              <strong className={schoolTotals.netRevenue < 0 ? 'commerce-loss' : 'commerce-profit'}>
+                {formatMoney(schoolTotals.netRevenue)}
+              </strong>
+            </article>
+          </div>
+          <div className="warehouse-list accounting-list">
+            <div className="accounting-school-row warehouse-head">
+              <span>Unidade de ensino</span>
+              <span>Alunos</span>
+              <span>Professores</span>
+              <span>QA média dos alunos</span>
+              <span>QA média dos professores</span>
+              <span>Salários pagos</span>
+              <span>Diárias recebidas</span>
+              <span>Saldo operacional</span>
+              <span />
+            </div>
+            {!isLoading && !error && schools.length === 0 && (
+              <p className="warehouse-summary">Você ainda não possui escolas.</p>
+            )}
+            {schools.map((school: AccountingSchool) => {
+              const netRevenue = school.tuitionRevenue - school.employeeExpense;
+              return (
+                <div className="accounting-school-row" key={school.id}>
+                  <span className="accounting-school-name">
+                    <strong>{getResidentialBuildingName(school.type, school.buildingNumber)}</strong>
+                    <small>{school.cycleActive ? 'Ciclo ativo' : 'Ciclo inativo'}</small>
+                  </span>
+                  <span>{integer.format(school.students)}</span>
+                  <span>{integer.format(school.teachers)}</span>
+                  <span>
+                    {school.averageStudentQualification === null
+                      ? '—'
+                      : technique.format(school.averageStudentQualification)}
+                  </span>
+                  <span>
+                    {school.averageTeacherQualification === null
+                      ? '—'
+                      : technique.format(school.averageTeacherQualification)}
+                  </span>
+                  <span>{formatMoney(school.employeeExpense)}</span>
+                  <span>{formatMoney(school.tuitionRevenue)}</span>
+                  <span className={netRevenue < 0 ? 'commerce-loss' : 'commerce-profit'}>
+                    {formatMoney(netRevenue)}
+                  </span>
+                  <button
+                    type="button"
+                    className="accounting-view-button"
+                    onClick={() => onViewBuilding(school)}
+                  >
+                    Visualizar
+                  </button>
+                </div>
+              );
+            })}
+            {schools.length > 0 && (
+              <div className="accounting-school-row accounting-school-total">
+                <strong>Total</strong>
+                <span>{integer.format(schoolTotals.students)}</span>
+                <span>{integer.format(schoolTotals.teachers)}</span>
+                <span>—</span>
+                <span>—</span>
+                <span>{formatMoney(schoolTotals.employeeExpense)}</span>
+                <span>{formatMoney(schoolTotals.tuitionRevenue)}</span>
+                <span className={schoolTotals.netRevenue < 0 ? 'commerce-loss' : 'commerce-profit'}>
+                  {formatMoney(schoolTotals.netRevenue)}
+                </span>
+                <span />
+              </div>
+            )}
           </div>
         </>
       ) : activeTab === 'production' ? (

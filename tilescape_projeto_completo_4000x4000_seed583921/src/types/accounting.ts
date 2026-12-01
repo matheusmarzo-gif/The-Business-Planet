@@ -102,6 +102,21 @@ export interface AccountingResidence {
   associatedBenefit: number | null;
 }
 
+export interface AccountingSchool {
+  id: string;
+  type: ResidenceType;
+  buildingNumber: number;
+  x: number;
+  y: number;
+  cycleActive: boolean;
+  students: number;
+  teachers: number;
+  averageStudentQualification: number | null;
+  averageTeacherQualification: number | null;
+  employeeExpense: number;
+  tuitionRevenue: number;
+}
+
 export interface AccountingProductionBuilding {
   id: string;
   type: ResidenceType;
@@ -294,6 +309,7 @@ export interface AccountingSummary {
   };
   shops: AccountingShop[];
   residences: AccountingResidence[];
+  schools: AccountingSchool[];
   production: AccountingProductionBuilding[];
   farms: AccountingFarm[];
   products: AccountingProduct[];
@@ -441,6 +457,36 @@ export interface AccountingShopTotals {
   unitsSold: number;
   unitsLost: number;
   estimatedNetRevenue: number | null;
+}
+
+export interface AccountingSchoolTotals {
+  schoolCount: number;
+  students: number;
+  teachers: number;
+  employeeExpense: number;
+  tuitionRevenue: number;
+  netRevenue: number;
+}
+
+export function summarizeAccountingSchools(
+  schools: readonly AccountingSchool[],
+): AccountingSchoolTotals {
+  const employeeExpense = schools.reduce(
+    (total, school) => total + school.employeeExpense,
+    0,
+  );
+  const tuitionRevenue = schools.reduce(
+    (total, school) => total + school.tuitionRevenue,
+    0,
+  );
+  return {
+    schoolCount: schools.length,
+    students: schools.reduce((total, school) => total + school.students, 0),
+    teachers: schools.reduce((total, school) => total + school.teachers, 0),
+    employeeExpense: roundCurrency(employeeExpense),
+    tuitionRevenue: roundCurrency(tuitionRevenue),
+    netRevenue: roundCurrency(tuitionRevenue - employeeExpense),
+  };
 }
 
 export function summarizeAccountingShops(

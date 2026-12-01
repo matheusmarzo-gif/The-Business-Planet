@@ -9319,6 +9319,7 @@ async function start() {
         inventoryWarehouseResult,
         inventoryInputResult,
         marketPriceResult,
+        schoolResult,
       ] = await Promise.all([
         pool.query<{
           id: string;
@@ -9820,6 +9821,59 @@ async function start() {
            GROUP BY settings.product_id`,
           [cityId],
         ),
+        pool.query<{
+          id: string;
+          building_type: ResidenceType;
+          building_number: number;
+          tile_x: number;
+          tile_y: number;
+          school_cycle_active: boolean;
+          students: number;
+          average_student_qualification: number | null;
+          teachers: number;
+          average_teacher_qualification: number | null;
+          employee_expense: string;
+          tuition_revenue: string;
+        }>(
+          `SELECT building.id, building.building_type, building.building_number,
+                  building.tile_x, building.tile_y, building.school_cycle_active,
+                  student_summary.students,
+                  student_summary.average_qualification AS average_student_qualification,
+                  COALESCE(teacher_summary.teachers, 0)::int AS teachers,
+                  ${AVERAGE_WORKER_TECHNIQUE_SQL('building.id')} AS average_teacher_qualification,
+                  COALESCE(payroll.employee_expense, 0)::text AS employee_expense,
+                  COALESCE(history.tuition_revenue, 0)::text AS tuition_revenue
+           FROM all_buildings building
+           LEFT JOIN LATERAL (
+             SELECT COALESCE(SUM(progress.students), 0)::int AS students,
+                    SUM(progress.students * progress.average_qualification)::float8 /
+                      NULLIF(SUM(progress.students), 0) AS average_qualification
+             FROM school_student_progress progress
+             WHERE progress.school_id = building.id
+           ) student_summary ON TRUE
+           LEFT JOIN LATERAL (
+             SELECT COALESCE(SUM(assignment.count), 0)::int AS teachers
+             FROM job_assignments assignment
+             WHERE assignment.workplace_id = building.id
+           ) teacher_summary ON TRUE
+           LEFT JOIN LATERAL (
+             SELECT SUM(payroll.employee_expense) AS employee_expense
+             FROM building_payroll_history payroll
+             WHERE payroll.building_id = building.id
+               AND payroll.day BETWEEN $3::date - ($4::integer - 1) AND $3::date
+           ) payroll ON TRUE
+           LEFT JOIN LATERAL (
+             SELECT SUM(history.fee_revenue) AS tuition_revenue
+             FROM school_daily_history history
+             WHERE history.school_id = building.id
+               AND history.day BETWEEN $3::date - ($4::integer - 1) AND $3::date
+           ) history ON TRUE
+           WHERE building.created_by = $1
+             AND building.building_type = ANY($2::text[])
+             AND ($5::uuid IS NULL OR building.city_id = $5)
+           ORDER BY building.building_type, building.building_number`,
+          [userId, SCHOOL_TYPES, day, periodDays, cityId],
+        ),
       ]);
 
       const completedResidenceRows = residenceResult.rows.filter(
@@ -10102,6 +10156,20 @@ async function start() {
           rentRevenue: Number(row.rent_revenue),
           rentPerPerson: Number(row.rent),
           associatedBenefit: residenceBenefits.get(row.id)?.associatedBenefit ?? null,
+        })),
+        schools: schoolResult.rows.map((row) => ({
+          id: row.id,
+          type: row.building_type,
+          buildingNumber: row.building_number,
+          x: row.tile_x,
+          y: row.tile_y,
+          cycleActive: row.school_cycle_active,
+          students: row.students,
+          teachers: row.teachers,
+          averageStudentQualification: row.average_student_qualification,
+          averageTeacherQualification: row.average_teacher_qualification,
+          employeeExpense: Number(row.employee_expense),
+          tuitionRevenue: Number(row.tuition_revenue),
         })),
         production: productionResult.rows.map((row) => ({
           id: row.id,
@@ -13094,8 +13162,7 @@ async function start() {
         if (
           isSchool &&
           building.school_cycle_active &&
-          (settings.desiredWorkers !== building.fixed_desired_workers ||
-            settings.wage !== Number(building.wage))
+          settings.desiredWorkers !== building.fixed_desired_workers
         ) {
           await client.query('ROLLBACK');
           response.status(409).json({ error: 'school_cycle_active' });
@@ -13889,11 +13956,6 @@ async function start() {
         if (![...SHOP_TYPES, ...SCHOOL_TYPES].some((type) => type === building.building_type)) {
           await client.query('ROLLBACK');
           response.status(400).json({ error: 'invalid_price' });
-          return;
-        }
-        if (isSchoolType(building.building_type) && building.school_cycle_active) {
-          await client.query('ROLLBACK');
-          response.status(409).json({ error: 'school_cycle_active' });
           return;
         }
         const { rows: updatedRows } = await client.query<ResidentialBuildingRow>(

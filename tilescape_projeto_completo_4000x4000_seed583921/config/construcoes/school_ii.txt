@@ -1,0 +1,19 @@
+{
+  "type": "school_ii",
+  "kind": "school",
+  "requiredZone": "urban",
+  "requiresRoad": true,
+  "name": "Escola II",
+  "asset": "/buildings/municipal/escola2.jxl",
+  "width": 3,
+  "height": 3,
+  "capacity": 0,
+  "localAppeal": 0,
+  "cost": {
+    "wood": 500,
+    "stone": 150
+  },
+  "workPoints": 350000,
+  "maxWorkers": 8,
+  "defaultPrice": 0.01
+}

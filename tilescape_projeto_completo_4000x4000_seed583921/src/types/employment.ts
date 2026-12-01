@@ -24,6 +24,9 @@ export interface EmploymentResidence {
   wellbeing: number;
   internalAppeal: number;
   technique: number;
+  qualification?: number;
+  assignmentResidenceId?: string;
+  workerId?: string;
 }
 
 export interface EmploymentWorkplace {
@@ -36,6 +39,7 @@ export interface EmploymentWorkplace {
   workHoursPerDay: number;
   desiredWorkers: number;
   minimumWorkerTechnique?: number;
+  minimumWorkerQualification?: number;
   status?: ResidentialBuildingStatus;
 }
 
@@ -57,6 +61,7 @@ export interface JobAssignment {
   workplaceId: string;
   residenceId: string;
   count: number;
+  workerId?: string;
 }
 
 export function getHoursFactor(hours: number): number {
@@ -264,6 +269,11 @@ export function allocateWorkers(
         residence.technique <
         (workplace.minimumWorkerTechnique ?? DEFAULT_MIN_WORKER_TECHNIQUE)
       ) return [];
+      if (
+        workplace.minimumWorkerQualification !== undefined &&
+        (residence.qualification ?? Number.NEGATIVE_INFINITY) <
+          workplace.minimumWorkerQualification
+      ) return [];
       const workplaceDefinition = getResidenceDefinition(workplace.type);
       const residenceDefinition = getResidenceDefinition(residence.type);
       if (!workplaceDefinition || !residenceDefinition) return [];
@@ -343,8 +353,9 @@ export function allocateWorkers(
       openJobs.set(offer.workplace.id, offer.vacancies - hired);
       assignments.push({
         workplaceId: offer.workplace.id,
-        residenceId: residence.id,
+        residenceId: residence.assignmentResidenceId ?? residence.id,
         count: hired,
+        ...(residence.workerId ? { workerId: residence.workerId } : {}),
       });
     }
   }

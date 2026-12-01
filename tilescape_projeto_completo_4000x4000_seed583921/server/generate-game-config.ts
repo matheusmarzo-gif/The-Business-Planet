@@ -13,6 +13,10 @@ const expectedBuildingIds = [
   'bread_factory',
   'cheese_factory',
   'chocolate_factory',
+  'school_i',
+  'school_ii',
+  'school_iii',
+  'school_iv',
   'farm_cotton',
   'farm_sheep',
   'furniture_factory',
@@ -214,6 +218,7 @@ function validateBuilding(value: JsonRecord, buildingId: string): void {
     'storageCapacityM3',
     'allowedStorageProductIds',
     'dairyEfficiencyByQuarter',
+    'defaultPrice',
   ]);
   if (value.type !== buildingId) fail(path, `o campo type precisa ser "${buildingId}".`);
   if (
@@ -225,7 +230,7 @@ function validateBuilding(value: JsonRecord, buildingId: string): void {
     fail(path, 'nome ou URL pública da imagem inválidos.');
   }
   if (
-    !['residence', 'farm', 'shop', 'warehouse', 'fishery', 'resource', 'workshop', 'industry'].includes(
+    !['residence', 'farm', 'shop', 'warehouse', 'fishery', 'resource', 'workshop', 'industry', 'school'].includes(
       String(value.kind),
     ) ||
     !['urban', 'rural'].includes(String(value.requiredZone)) ||
@@ -244,6 +249,15 @@ function validateBuilding(value: JsonRecord, buildingId: string): void {
   }
   for (const field of ['capacity', 'localAppeal', 'maxWorkers']) {
     if (readNumber(value, field) < 0) fail(path, `"${field}" não pode ser negativo.`);
+  }
+  if (
+    'defaultPrice' in value &&
+    (typeof value.defaultPrice !== 'number' ||
+      !Number.isFinite(value.defaultPrice) ||
+      value.defaultPrice < 0.01 ||
+      value.defaultPrice > 100000)
+  ) {
+    fail(path, '"defaultPrice" precisa estar entre 0,01 e 100000.');
   }
   validateKeys(value.cost, `${path}:cost`, ['wood', 'stone'], ['iron', 'steel']);
   for (const material of ['wood', 'stone', 'iron', 'steel']) {

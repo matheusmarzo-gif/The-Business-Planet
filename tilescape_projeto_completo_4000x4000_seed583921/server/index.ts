@@ -167,6 +167,12 @@ import {
   type ShopResidenceTransaction,
 } from '../src/types/commerce.js';
 import {
+  isSchoolType,
+  parseSchoolSettings,
+  SCHOOL_TYPES,
+} from '../src/types/schools.js';
+import { runSchoolSystem } from './school-system.js';
+import {
   nextEfficiencyPenalty,
   planProduction,
   rollToolDemand,
@@ -926,6 +932,9 @@ type ResidentialBuildingRow = {
   minimum_worker_technique: number;
   work_points_done: number;
   price: number;
+  school_class_size: number;
+  school_min_student_qa: number;
+  school_min_teacher_qa: number;
   stock: number;
   stock_levels: StockLevels;
   warehouse_ids: string[];
@@ -1024,7 +1033,8 @@ const ALL_BUILDING_COLUMNS = `id, building_type, building_number, tile_x, tile_y
   (SELECT minimum_wage FROM city_assemblies WHERE id = all_buildings.city_id) AS city_minimum_wage,
   work_hours_per_day, minimum_worker_technique, rent, occupants, wellbeing, desired_workers,
   fixed_desired_workers, desired_workers_by_work_points, desired_work_points_per_day,
-  work_points_done, price, stock, stock_levels, tool_stock, wood_stock, iron_stock, charcoal_stock, sugarcane_stock, selected_input_product_id,
+  work_points_done, price, school_class_size, school_min_student_qa, school_min_teacher_qa,
+  stock, stock_levels, tool_stock, wood_stock, iron_stock, charcoal_stock, sugarcane_stock, selected_input_product_id,
   COALESCE((SELECT array_agg(link.warehouse_id::text ORDER BY link.warehouse_id)
             FROM building_warehouse_links link
             WHERE link.building_id = all_buildings.id), ARRAY[]::text[]) AS warehouse_ids,
@@ -1131,6 +1141,9 @@ function mapResidentialBuilding(
     desiredWorkPointsPerDay: row.desired_work_points_per_day,
     workPointsDone: row.work_points_done,
     price: row.price,
+    schoolClassSize: row.school_class_size,
+    schoolMinimumStudentQualification: row.school_min_student_qa,
+    schoolMinimumTeacherQualification: row.school_min_teacher_qa,
     stock: row.stock,
     stockLevels: row.stock_levels,
     warehouseIds: row.warehouse_ids,
@@ -5218,9 +5231,13 @@ async function runDailyEmployment(): Promise<boolean> {
         occupants: number;
         wellbeing: number;
         rent: number;
+        school_class_size: number;
+        school_min_student_qa: number;
+        school_min_teacher_qa: number;
       }>(
         `SELECT id, created_by, city_id, desired_workers, wage, status, building_type, work_hours_per_day, work_points_done,
-                tile_x, tile_y, price, stock, occupants, wellbeing, rent
+                tile_x, tile_y, price, stock, occupants, wellbeing, rent,
+                school_class_size, school_min_student_qa, school_min_teacher_qa
          FROM all_buildings`,
       );
       Object.assign(payrollCounts, getPerformanceEntityCounts(workplaces));
@@ -5819,6 +5836,50 @@ async function runDailyEmployment(): Promise<boolean> {
         'DELETE FROM commerce_history WHERE day < $1::date - $2::integer',
         [state.day, Math.max(LEADERBOARD_HISTORY_DAYS - 1, GAME_RULES.consumption.averagePriceWindowDays)],
       );
+      await runStage('ensino', async () => {
+        const workplaceById = new Map(workplaces.map((building) => [building.id, building]));
+        const schoolBuildings = workplaces.flatMap((building) =>
+          building.status === 'completed' && isSchoolType(building.building_type)
+            ? [{
+                id: building.id,
+                cityId: building.city_id,
+                ownerId: building.created_by,
+                type: building.building_type,
+                x: building.tile_x,
+                y: building.tile_y,
+                price: building.price,
+                classSize: building.school_class_size,
+                minimumStudentQualification: building.school_min_student_qa,
+              }]
+            : [],
+        );
+        if (schoolBuildings.length === 0) return;
+        const schoolResidences = homes.flatMap((home) => {
+          const building = workplaceById.get(home.id);
+          if (!building || getResidenceDefinition(building.building_type)?.kind !== 'residence') {
+            return [];
+          }
+          return [{
+            id: building.id,
+            cityId: building.city_id,
+            type: building.building_type,
+            x: building.tile_x,
+            y: building.tile_y,
+            averageIncome: home.averageIncome,
+          }];
+        });
+        const schoolResult = await runSchoolSystem(client, {
+          day: state.day,
+          schools: schoolBuildings,
+          residences: schoolResidences,
+          demandByProduct: demandBasicByProduct,
+          averagePrices,
+          shops,
+          history: monthlySales,
+        });
+        await applyWalletBatch(client, schoolResult.revenueByOwner, 'credit');
+        if (schoolResult.changed) changed = true;
+      });
       });
       await runStage('produção', async () => {
       // Construções produtivas: demanda de Ferramentas, penalidade de eficiência e produção diária.
@@ -7030,6 +7091,20 @@ async function runDailyEmployment(): Promise<boolean> {
         workers.push(worker);
         extraordinaryWorkersByResidence.set(worker.residence_id, workers);
       }
+      const { rows: activeQualificationRows } = await client.query<{
+        residence_id: string;
+        average_qualification: number;
+      }>(
+        `SELECT residence_id,
+                (SUM(people * average_qualification) / NULLIF(SUM(people), 0))::float8
+                  AS average_qualification
+         FROM resident_population_groups
+         WHERE status = 'active'
+         GROUP BY residence_id`,
+      );
+      const activeQualificationByResidence = new Map(
+        activeQualificationRows.map((row) => [row.residence_id, row.average_qualification]),
+      );
       const employmentOffers: ResidenceEmploymentOffer[] = buildings.flatMap((building) => {
         if (
           getResidenceDefinition(building.type)?.kind === 'residence' &&
@@ -7050,6 +7125,9 @@ async function runDailyEmployment(): Promise<boolean> {
               y: building.y,
               wage: building.wage,
               vacancies,
+              ...(isSchoolType(building.type)
+                ? { minimumWorkerQualification: building.schoolMinimumTeacherQualification }
+                : {}),
             }]
           : [];
       });
@@ -7089,25 +7167,45 @@ async function runDailyEmployment(): Promise<boolean> {
             wellbeing: building.wellbeing,
             internalAppeal: appeal.internalAppeal,
             technique: getWorkerTechnique(building.wellbeing),
+            qualification: activeQualificationByResidence.get(building.id) ?? 0,
           };
         });
-      const workplaces = buildings.filter(
-        (building) =>
-          building.desiredWorkers > 0 &&
-          (getResidenceDefinition(building.type)?.kind !== 'residence' ||
-            building.status === 'under_construction'),
-      );
+      const workplaces = buildings
+        .filter(
+          (building) =>
+            building.desiredWorkers > 0 &&
+            (getResidenceDefinition(building.type)?.kind !== 'residence' ||
+              building.status === 'under_construction'),
+        )
+        .map((building) => ({
+          ...building,
+          ...(isSchoolType(building.type)
+            ? { minimumWorkerQualification: building.schoolMinimumTeacherQualification ?? 0 }
+            : {}),
+        }));
       const extraordinaryCountByResidence = new Map(
         [...extraordinaryWorkersByResidence].map(([residenceId, workers]) => [
             residenceId,
             workers.length,
         ]),
       );
+      const residencesById = new Map(residences.map((residence) => [residence.id, residence]));
+      const extraordinaryEmploymentResidences = extraordinaryWorkers.flatMap((worker) => {
+        const home = residencesById.get(worker.residence_id);
+        return home
+          ? [{
+              ...home,
+              id: `${home.id}:${worker.id}`,
+              assignmentResidenceId: home.id,
+              workerId: worker.id,
+              occupants: 1,
+              availableWorkers: 1,
+              qualification: worker.qualification,
+            }]
+          : [];
+      });
       const extraordinaryAssignments = allocateWorkers(
-        residences.map((residence) => ({
-            ...residence,
-            availableWorkers: extraordinaryCountByResidence.get(residence.id) ?? 0,
-        })),
+        extraordinaryEmploymentResidences,
         workplaces,
       );
       const extraordinaryHiresByWorkplace = new Map<string, number>();
@@ -7148,17 +7246,8 @@ async function runDailyEmployment(): Promise<boolean> {
       const assignments = [...combinedAssignments.values()];
       const extraordinaryWorkplaceById = new Map<string, string>();
       for (const assignment of extraordinaryAssignments) {
-        let remaining = assignment.count;
-        const workers = extraordinaryWorkersByResidence.get(assignment.residenceId) ?? [];
-        while (remaining > 0) {
-            const worker = workers.shift();
-            if (!worker) {
-              throw new Error(
-                `Não foi possível vincular o funcionário extraordinário da residência ${assignment.residenceId}.`,
-              );
-            }
-            extraordinaryWorkplaceById.set(worker.id, assignment.workplaceId);
-            remaining -= 1;
+        if (assignment.workerId) {
+          extraordinaryWorkplaceById.set(assignment.workerId, assignment.workplaceId);
         }
       }
       const { rowCount: clearedExtraordinaryWorkplaces } = await client.query(
@@ -8356,8 +8445,8 @@ async function createResidentialBuilding(
     const { rows } = await client.query<ResidentialBuildingRow>(
       `INSERT INTO all_buildings
          (id, building_type, building_number, tile_x, tile_y, city_id, status, completed_at, created_by,
-          selected_input_product_id, wage)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $7 = 'completed' THEN clock_timestamp() ELSE NULL END, $8, $9, GREATEST(10, $10))
+          selected_input_product_id, wage, price)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $7 = 'completed' THEN clock_timestamp() ELSE NULL END, $8, $9, GREATEST(10, $10), $11)
        RETURNING ${ALL_BUILDING_COLUMNS}`,
       [
         randomUUID(),
@@ -8370,6 +8459,7 @@ async function createResidentialBuilding(
         userId,
         definition.defaultInputProductId ?? null,
         city.minimumWage,
+        definition.defaultPrice ?? 10,
       ],
     );
     await recordPlayerInvestment(client, userId, constructionInvestment, 'construction');
@@ -13189,6 +13279,138 @@ async function start() {
       }
     });
   });
+  app.patch('/api/residential-buildings/:id/school-settings', requireAuth, (request, response) => {
+    const userId = authenticatedUserIds.get(request);
+    const settings = parseSchoolSettings(request.body);
+    if (!residenceIdPattern.test(request.params.id) || !settings) {
+      response.status(400).json({ error: 'invalid_school_settings' });
+      return;
+    }
+    if (!userId) {
+      response.status(401).json({ error: 'unauthorized' });
+      return;
+    }
+
+    void (async () => {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
+        const { rows } = await client.query<ResidentialBuildingRow & { created_by: string }>(
+          `SELECT ${ALL_BUILDING_COLUMNS}, created_by
+           FROM all_buildings
+           WHERE id = $1
+           FOR UPDATE`,
+          [request.params.id],
+        );
+        const building = rows[0];
+        if (!building) {
+          await client.query('ROLLBACK');
+          response.status(404).json({ error: 'school_not_found' });
+          return;
+        }
+        if (!isSchoolType(building.building_type)) {
+          await client.query('ROLLBACK');
+          response.status(400).json({ error: 'not_a_school' });
+          return;
+        }
+        if (building.created_by !== userId) {
+          await client.query('ROLLBACK');
+          response.status(403).json({ error: 'school_not_owned' });
+          return;
+        }
+        const { rows: updatedRows } = await client.query<ResidentialBuildingRow>(
+          `UPDATE all_buildings
+           SET school_class_size = $2,
+               school_min_student_qa = $3,
+               school_min_teacher_qa = $4
+           WHERE id = $1
+           RETURNING ${ALL_BUILDING_COLUMNS}`,
+          [
+            request.params.id,
+            settings.classSize,
+            settings.minimumStudentQualification,
+            settings.minimumTeacherQualification,
+          ],
+        );
+        await client.query('COMMIT');
+        response.json(mapResidentialBuilding(updatedRows[0]));
+      } catch (error) {
+        await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+          console.error('Não foi possível reverter as configurações da escola:', rollbackError);
+        });
+        throw error;
+      } finally {
+        client.release();
+      }
+    })().catch((error: unknown) => {
+      console.error('Não foi possível atualizar as configurações da escola:', error);
+      if (!response.headersSent) {
+        response.status(503).json({ error: 'school_settings_unavailable' });
+      }
+    });
+  });
+  app.get('/api/residential-buildings/:id/school-summary', requireAuth, (request, response) => {
+    if (!residenceIdPattern.test(request.params.id)) {
+      response.status(400).json({ error: 'invalid_school' });
+      return;
+    }
+    void (async () => {
+      const { rows: buildingRows } = await pool.query<{ building_type: ResidenceType }>(
+        'SELECT building_type FROM all_buildings WHERE id = $1',
+        [request.params.id],
+      );
+      if (!buildingRows[0]) {
+        response.status(404).json({ error: 'school_not_found' });
+        return;
+      }
+      if (!isSchoolType(buildingRows[0].building_type)) {
+        response.status(400).json({ error: 'not_a_school' });
+        return;
+      }
+      const [progressResult, historyResult] = await Promise.all([
+        pool.query<{
+          students: number;
+          average_progress_months: number;
+        }>(
+          `SELECT COALESCE(SUM(students), 0)::int AS students,
+                  COALESCE(
+                    SUM(students * progress_months)::float8 / NULLIF(SUM(students), 0),
+                    0
+                  )::float8 AS average_progress_months
+           FROM school_student_progress
+           WHERE school_id = $1`,
+          [request.params.id],
+        ),
+        pool.query<{
+          day: string;
+          teacher_count: number;
+          fee_revenue: number;
+        }>(
+          `SELECT to_char(day, 'YYYY-MM-DD') AS day, teacher_count, fee_revenue
+           FROM school_daily_history
+           WHERE school_id = $1
+           ORDER BY day DESC
+           LIMIT 1`,
+          [request.params.id],
+        ),
+      ]);
+      const progress = progressResult.rows[0];
+      const history = historyResult.rows[0];
+      response.json({
+        students: progress?.students ?? 0,
+        teacherCount: history?.teacher_count ?? 0,
+        dailyRevenue: Number(history?.fee_revenue ?? 0),
+        averageProgressMonths: progress?.average_progress_months ?? 0,
+        lastProcessedDay: history?.day ?? null,
+      });
+    })().catch((error: unknown) => {
+      console.error('Não foi possível consultar a frequência escolar:', error);
+      if (!response.headersSent) {
+        response.status(503).json({ error: 'school_summary_unavailable' });
+      }
+    });
+  });
   app.patch('/api/residential-buildings/:id/price', requireAuth, (request, response) => {
     const userId = authenticatedUserIds.get(request);
     const price = parsePrice(request.body);
@@ -13207,7 +13429,7 @@ async function start() {
          SET price = $3
          WHERE id = $1 AND created_by = $2 AND building_type = ANY($4::text[])
          RETURNING ${ALL_BUILDING_COLUMNS}`,
-        [request.params.id, userId, price, SHOP_TYPES],
+        [request.params.id, userId, price, [...SHOP_TYPES, ...SCHOOL_TYPES]],
       )
       .then(async ({ rows }) => {
         if (!rows[0]) {

@@ -114,6 +114,25 @@ O servidor cria a tabela necessária (`world_state`) automaticamente ao iniciar.
 5. Publique o serviço. O Render fornecerá um endereço público; abra-o para
    acessar o jogo.
 
+### Escolas
+
+Escola I, II, III e IV estão disponíveis na categoria **Prefeitura**. O dono
+define o tamanho das turmas e a qualificação mínima de alunos e professores;
+professores são moradores ativos contratados pelo sistema normal de empregos.
+Moradores dependentes podem frequentar escolas do nível correspondente, e a
+matrícula diária considera vagas, custo da escola, renda, cesta de consumo,
+distância e benefício associado. O progresso é salvo entre dias e continua ao
+trocar de escola do mesmo nível. Ao completar o ciclo de ensino, os alunos
+recebem o aumento de qualificação previsto para o nível e avançam de grupo
+escolar.
+
+O painel da escola mostra alunos matriculados, progresso médio, receita da
+última diária e a data do último processamento; **Atualizar frequência**
+consulta novamente esses dados. Como os moradores não possuem carteiras
+individuais, a receita diária é creditada ao dono da escola, sem débito separado
+dos alunos. As escolas têm capacidades, custos de construção, ciclos e fórmulas
+de ensino próprios.
+
 ### Benefício associado das residências
 
 Ao selecionar uma residência concluída, o painel mostra, logo abaixo de

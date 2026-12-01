@@ -99,6 +99,18 @@ municipal também oferece **Ver moradores**, agregando os dez grupos para toda a
 cidade e listando seus moradores extraordinários. **Visualizar** abre os dados
 completos de um morador extraordinário em uma nova janela. A rota autenticada
 `GET /api/cities/:id/residents` fornece esse resumo municipal.
+As escolas I–IV ficam na categoria **Prefeitura**. Apenas dependentes podem
+estudar; a alocação diária considera nível escolar, qualificação mínima, vagas
+dos professores, custo da cesta aplicável, renda, preço, apreço e distância.
+Professores são trabalhadores normais e estão sujeitos ao QA mínimo configurado
+pelo dono. As turmas avançam um mês de estudo no primeiro dia de cada mês do
+jogo; ao completar o ciclo, a fórmula do nível aumenta a QA e o nível escolar.
+O progresso é persistido por grupo residencial ou morador extraordinário e pode
+continuar ao trocar de escola do mesmo nível. A rota
+`GET /api/residential-buildings/:id/school-summary` fornece alunos, professores,
+progresso médio, receita da última diária e data do último processamento. Como
+NPCs não têm carteiras individuais, a receita da escola é creditada ao dono sem
+débito separado dos alunos.
 Na alocação diária de empregos, as residências concluídas com moradores são
 processadas por apreço interno decrescente; em empate, por bem-estar decrescente
 e, persistindo o empate, por ID crescente.
@@ -1261,6 +1273,7 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `GET /api/cities/:id/consumption` | Autenticado | Retorna consumo e desejo médios por consumidor da cidade, ponderados pelas residências, além do preço médio ponderado, no último dia e nos últimos 30 dias. |
 | `GET /api/residential-buildings/:id/local-demand` | Autenticado | Retorna totais agregados das residências concluídas e das vagas de trabalho próximas na mesma cidade, em até 60 tiles, mais demanda desejada, compras efetivas e preço médio ponderado por produto nos últimos 30 dias; não exige propriedade da construção. |
 | `GET /api/residential-buildings/:id/residents` | Autenticado | Retorna os dez grupos de população da residência e seus moradores extraordinários, com status, escolaridade, QA, idade e local de trabalho; aceita somente residências concluídas. |
+| `GET /api/residential-buildings/:id/school-summary` | Autenticado | Para escolas, retorna alunos matriculados, contagem de professores, progresso médio em meses, receita da última diária e data do último processamento. |
 | `GET /api/wallet` | Autenticado | Cria a carteira sem saldo prévio com C$ 25.000 (idempotente), preserva saldos existentes e retorna `{ balance }`. |
 | `GET /api/accounting?days=1\|7\|30&week=0\|1\|2\|3\|4&city=<uuid>` | Autenticado | Retorna relatórios detalhados no período selecionado e o resumo financeiro da semana indicada (0 = atual, 4 = quatro semanas antes), além de funcionários empregados e estimativas atuais do valor da empresa e do estoque. `city` filtra todos os relatórios detalhados; omitido, retorna o geral. O resumo patrimonial permanece global e inclui valor total e distribuição por cidade, percentuais, tiles e a cobrança anual mais recente. Lojas e construções produtivas incluem funcionários atuais/desejados, jornada, salário e técnica atual/mínima para edição na interface; lojas incluem o preço atual de venda. A aba comercial calcula receita líquida com custos médios diários persistidos; a aba Residências retorna benefício associado para residências concluídas e aluguel atual por pessoa; a aba Produto agrega estoque, produção, comércio entre jogadores e consumo residencial/industrial, além do custo unitário estimado. |
 | `GET /api/rankings?days=30\|365` | Autenticado | Retorna rankings globais com os 30 primeiros e a posição do jogador atual, se estiver fora do top 30: valor estimado da empresa, área total das construções, quantidade de tiles de estrada, vendas/produção por produto, lucro e investimentos no período selecionado. |
@@ -1368,6 +1381,10 @@ de sucesso.
   demolições e reset de conta realocam moradores a casas concluídas com vagas.
   A demolição é recusada se não houver espaço suficiente; o reset de conta
   também é recusado nesse caso para não apagar habitantes.
+- `school_student_progress` persiste coortes de alunos, escola atual, QA e
+  meses de progresso; `school_daily_history` guarda matrícula, professores e
+  receita por escola e dia. As configurações de turma e QA ficam em colunas
+  migradas com `ADD COLUMN IF NOT EXISTS` em `all_buildings`.
 - `residence_rent_history` registra, por residência e dia, moradores, aluguel
   por pessoa e receita gerada. `building_payroll_history` guarda despesas
   salariais diárias para todas as construções; o esquema migra salários

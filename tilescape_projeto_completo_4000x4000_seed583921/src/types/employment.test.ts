@@ -61,3 +61,45 @@ test('limits hiring to active residents while preserving the previous default', 
     10,
   );
 });
+
+test('enforces a workplace qualification minimum for individual residents', () => {
+  const workplace: EmploymentWorkplace = {
+    id: 'school',
+    cityId: 'city',
+    type: 'school_i',
+    x: 1,
+    y: 0,
+    wage: 10,
+    workHoursPerDay: 8,
+    desiredWorkers: 2,
+    minimumWorkerQualification: 250,
+  };
+  const resident = (workerId: string, qualification: number): EmploymentResidence => ({
+    id: `home:${workerId}`,
+    assignmentResidenceId: 'home',
+    workerId,
+    cityId: 'city',
+    type: 'house_poor1',
+    x: 0,
+    y: 0,
+    occupants: 1,
+    availableWorkers: 1,
+    wellbeing: 100,
+    internalAppeal: 10,
+    technique: 10,
+    qualification,
+  });
+
+  assert.deepEqual(
+    allocateWorkers([
+      resident('unqualified', 249),
+      resident('qualified', 250),
+    ], [workplace]),
+    [{
+      workplaceId: 'school',
+      residenceId: 'home',
+      count: 1,
+      workerId: 'qualified',
+    }],
+  );
+});

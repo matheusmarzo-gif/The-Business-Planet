@@ -318,6 +318,13 @@ ALTER TABLE all_buildings
 ALTER TABLE all_buildings
   ADD COLUMN IF NOT EXISTS price NUMERIC(12, 2) NOT NULL DEFAULT 10 CHECK (price BETWEEN 0.01 AND 100000);
 ALTER TABLE all_buildings
+  ADD COLUMN IF NOT EXISTS school_class_size SMALLINT NOT NULL DEFAULT 40
+    CHECK (school_class_size BETWEEN 1 AND 80),
+  ADD COLUMN IF NOT EXISTS school_min_student_qa DOUBLE PRECISION NOT NULL DEFAULT 0
+    CHECK (school_min_student_qa >= 0),
+  ADD COLUMN IF NOT EXISTS school_min_teacher_qa DOUBLE PRECISION NOT NULL DEFAULT 0
+    CHECK (school_min_teacher_qa >= 0);
+ALTER TABLE all_buildings
   DROP CONSTRAINT IF EXISTS all_buildings_price_check,
   DROP CONSTRAINT IF EXISTS residential_buildings_price_check,
   ALTER COLUMN price TYPE NUMERIC(12, 2) USING price::numeric(12, 2);
@@ -416,12 +423,39 @@ ALTER TABLE all_buildings
       'glass_factory', 'sand_pit', 'tincture_factory', 'carpet_factory',
       'porcelain_factory', 'olive_oil_factory', 'tobacco_factory',
       'alcohol_distillery', 'wine_factory', 'artist_workshop',
-      'jeweler_workshop', 'craftsman_workshop'
+      'jeweler_workshop', 'craftsman_workshop',
+      'school_i', 'school_ii', 'school_iii', 'school_iv'
     ));
 
 CREATE TABLE IF NOT EXISTS building_footprint_catalog (
   building_type TEXT PRIMARY KEY,
   tile_count SMALLINT NOT NULL CHECK (tile_count > 0)
+);
+
+CREATE TABLE IF NOT EXISTS school_student_progress (
+  id UUID PRIMARY KEY,
+  source_key TEXT NOT NULL,
+  residence_id UUID NOT NULL REFERENCES all_buildings (id) ON DELETE CASCADE,
+  school_id UUID REFERENCES all_buildings (id) ON DELETE SET NULL,
+  education_level SMALLINT NOT NULL CHECK (education_level BETWEEN 0 AND 3),
+  students INTEGER NOT NULL CHECK (students > 0),
+  average_qualification DOUBLE PRECISION NOT NULL CHECK (average_qualification >= 0),
+  progress_months INTEGER NOT NULL DEFAULT 0 CHECK (progress_months >= 0),
+  last_studied_month DATE
+);
+
+CREATE INDEX IF NOT EXISTS school_student_progress_source_idx
+  ON school_student_progress (source_key, progress_months DESC, id);
+CREATE INDEX IF NOT EXISTS school_student_progress_school_idx
+  ON school_student_progress (school_id, education_level);
+
+CREATE TABLE IF NOT EXISTS school_daily_history (
+  school_id UUID NOT NULL REFERENCES all_buildings (id) ON DELETE CASCADE,
+  day DATE NOT NULL,
+  students INTEGER NOT NULL CHECK (students >= 0),
+  fee_revenue NUMERIC(20, 2) NOT NULL CHECK (fee_revenue >= 0),
+  teacher_count INTEGER NOT NULL CHECK (teacher_count >= 0),
+  PRIMARY KEY (school_id, day)
 );
 
 CREATE TABLE IF NOT EXISTS player_rank_metrics (

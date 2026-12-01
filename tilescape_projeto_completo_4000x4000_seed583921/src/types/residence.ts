@@ -57,7 +57,8 @@ export type BuildingKind =
   | 'fishery'
   | 'resource'
   | 'workshop'
-  | 'industry';
+  | 'industry'
+  | 'school';
 
 // Categoria da barra de construção em que cada tipo aparece.
 export const KIND_CATEGORY: Record<BuildingKind, ConstructionCategory> = {
@@ -66,6 +67,7 @@ export const KIND_CATEGORY: Record<BuildingKind, ConstructionCategory> = {
   shop: 'comerciais',
   warehouse: 'industrias',
   industry: 'industrias',
+  school: 'prefeitura',
   fishery: 'artesanais',
   workshop: 'artesanais',
   resource: 'recursos',
@@ -160,6 +162,7 @@ export interface ResidenceDefinition {
   storageCapacityM3?: number;
   allowedStorageProductIds?: readonly string[];
   dairyEfficiencyByQuarter?: readonly [number, number, number, number];
+  defaultPrice?: number;
 }
 
 export const DEFAULT_WAGE = GAME_RULES.work.wage.default;
@@ -402,6 +405,7 @@ const CONSTRUCTION_MENU_ORDER: Partial<Record<ConstructionCategory, readonly Res
     'alcohol_distillery',
     'wine_factory',
   ],
+  prefeitura: ['school_i', 'school_ii', 'school_iii', 'school_iv'],
 };
 
 export function getConstructionMenuDefinitions(
@@ -473,6 +477,9 @@ export interface ResidentialBuilding {
   employed: number;
   averageIncome: number;
   averageWorkerTechnique: number | null;
+  schoolClassSize?: number;
+  schoolMinimumStudentQualification?: number;
+  schoolMinimumTeacherQualification?: number;
 }
 
 export interface ResidentialBuildingSummary {

@@ -1,0 +1,21 @@
+{
+  "type": "school_iv",
+  "kind": "school",
+  "requiredZone": "urban",
+  "requiresRoad": true,
+  "name": "Escola IV",
+  "asset": "/buildings/municipal/escola4.jxl",
+  "width": 5,
+  "height": 5,
+  "capacity": 0,
+  "localAppeal": 0,
+  "cost": {
+    "wood": 9000,
+    "stone": 2000,
+    "iron": 1000,
+    "steel": 2000
+  },
+  "workPoints": 8000000,
+  "maxWorkers": 24,
+  "defaultPrice": 0.01
+}

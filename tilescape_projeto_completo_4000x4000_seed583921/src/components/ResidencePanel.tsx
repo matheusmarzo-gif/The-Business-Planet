@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useRef, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import {
   MAX_CITY_MINIMUM_WAGE,
   MIN_CITY_MINIMUM_WAGE,
@@ -35,6 +35,7 @@ import { getDairyFarmEfficiency } from '../types/dairy';
 import { GAME_RULES } from '../generated/gameConfig';
 import type { ResidenceBenefitCalculation } from '../types/residence-relocation';
 import { getWorkerTechnique } from '../types/wellbeing';
+import { SCHOOL_RULES, isSchoolType, type SchoolSummary } from '../types/schools';
 import {
   getStockCapacity,
   getStockCapacitySlots,
@@ -65,6 +66,12 @@ interface ResidencePanelProps {
   residenceBenefit: ResidenceBenefitCalculation | null;
   onSimulateRent: (rent: number) => Promise<ResidenceBenefitCalculation>;
   onSavePrice: (price: number) => void;
+  onSaveSchoolSettings: (settings: {
+    classSize: number;
+    minimumStudentQualification: number;
+    minimumTeacherQualification: number;
+  }) => void;
+  onLoadSchoolSummary: (buildingId: string) => Promise<SchoolSummary>;
   onSimulateSale: (
     settings: {
       price: number;
@@ -222,6 +229,8 @@ export default function ResidencePanel({
   residenceBenefit,
   onSimulateRent,
   onSavePrice,
+  onSaveSchoolSettings,
+  onLoadSchoolSummary,
   onSimulateSale,
   onSimulateHiring,
   onSaveInputProduct,
@@ -270,6 +279,16 @@ export default function ResidencePanel({
     String(building.minimumWorkerTechnique),
   );
   const [price, setPrice] = useState(String(building.price));
+  const [schoolClassSize, setSchoolClassSize] = useState(String(building.schoolClassSize ?? 40));
+  const [schoolMinimumStudentQualification, setSchoolMinimumStudentQualification] = useState(
+    String(building.schoolMinimumStudentQualification ?? 0),
+  );
+  const [schoolMinimumTeacherQualification, setSchoolMinimumTeacherQualification] = useState(
+    String(building.schoolMinimumTeacherQualification ?? 0),
+  );
+  const [schoolSummary, setSchoolSummary] = useState<SchoolSummary | null>(null);
+  const [isLoadingSchoolSummary, setIsLoadingSchoolSummary] = useState(false);
+  const [schoolSummaryError, setSchoolSummaryError] = useState('');
   const [saleSimulationMessage, setSaleSimulationMessage] = useState('');
   const [isSimulatingSale, setIsSimulatingSale] = useState(false);
   const saleSimulationRequestId = useRef(0);
@@ -294,6 +313,38 @@ export default function ResidencePanel({
   useEffect(() => {
     setPrice(String(building.price));
   }, [building.id, building.price]);
+  useEffect(() => {
+    setSchoolClassSize(String(building.schoolClassSize ?? 40));
+    setSchoolMinimumStudentQualification(String(building.schoolMinimumStudentQualification ?? 0));
+    setSchoolMinimumTeacherQualification(String(building.schoolMinimumTeacherQualification ?? 0));
+  }, [
+    building.id,
+    building.schoolClassSize,
+    building.schoolMinimumStudentQualification,
+    building.schoolMinimumTeacherQualification,
+  ]);
+  const refreshSchoolSummary = useCallback(async () => {
+    setIsLoadingSchoolSummary(true);
+    setSchoolSummaryError('');
+    try {
+      setSchoolSummary(await onLoadSchoolSummary(building.id));
+    } catch (loadError) {
+      setSchoolSummaryError(
+        loadError instanceof Error
+          ? loadError.message
+          : 'Não foi possível carregar a frequência desta escola.',
+      );
+    } finally {
+      setIsLoadingSchoolSummary(false);
+    }
+  }, [building.id, onLoadSchoolSummary]);
+  useEffect(() => {
+    if (!isSchoolType(building.type) || building.status !== 'completed') {
+      setSchoolSummary(null);
+      return;
+    }
+    void refreshSchoolSummary();
+  }, [building.status, building.type, refreshSchoolSummary]);
 
   useEffect(() => {
     setInputProductId(building.selectedInputProductId ?? definition.defaultInputProductId ?? '');
@@ -419,7 +470,9 @@ export default function ResidencePanel({
   };
 
   const isResidence = definition.kind === 'residence';
-  const isFarm = !isResidence;
+  const schoolRule = isSchoolType(building.type) ? SCHOOL_RULES[building.type] : undefined;
+  const isSchool = definition.kind === 'school' && schoolRule !== undefined;
+  const isFarm = !isResidence && !isSchool;
   const cropRule = definition.cropRule;
   const cropProduct = definition.stockProduct ?? 'produto';
   const cropAction =
@@ -519,6 +572,40 @@ export default function ResidencePanel({
                 ]
               : []),
           ]
+        : isSchool
+          ? [
+              ...jobRows,
+              detailRow(
+                'Alunos atualmente',
+                schoolSummary
+                  ? number.format(schoolSummary.students)
+                  : building.status !== 'completed'
+                    ? 'Aguardando conclusão'
+                    : isLoadingSchoolSummary
+                      ? 'Carregando…'
+                      : schoolSummaryError
+                        ? 'Indisponível'
+                        : '—',
+              ),
+              detailRow(
+                'Progresso médio',
+                schoolSummary
+                  ? `${wellbeingNumber.format(schoolSummary.averageProgressMonths)} meses`
+                  : '—',
+              ),
+              detailRow(
+                'Receita da última diária',
+                schoolSummary ? formatMoney(schoolSummary.dailyRevenue) : '—',
+              ),
+              detailRow(
+                'Último processamento',
+                schoolSummary?.lastProcessedDay
+                  ? formatDay(schoolSummary.lastProcessedDay)
+                  : 'Ainda não processada',
+              ),
+              detailRow('Nível escolar', `Nível ${(schoolRule?.educationLevel ?? 0) + 1}`),
+              detailRow('Duração do ciclo', `${schoolRule?.cycleYears ?? 0} anos de jogo`),
+            ]
         : [
             detailRow('Ocupantes atuais', number.format(building.occupants)),
             detailRow('Máximo de ocupantes', number.format(definition.capacity)),
@@ -557,6 +644,8 @@ export default function ResidencePanel({
                 ? 'COMÉRCIO'
                 : definition.kind === 'warehouse'
                   ? 'INDÚSTRIA'
+                  : isSchool
+                    ? 'ESCOLA'
                   : 'RESIDÊNCIA'}
         </div>
         <h1>{getResidentialBuildingName(building.type, building.buildingNumber)}</h1>
@@ -970,7 +1059,7 @@ export default function ResidencePanel({
           )}
         </div>
       )}
-      {(building.status === 'under_construction' || isFarm) && (
+      {(building.status === 'under_construction' || isFarm || isSchool) && (
         <form className="work-settings" onSubmit={submit}>
           <label className="farm-automation-toggle">
             <input
@@ -1180,6 +1269,97 @@ export default function ResidencePanel({
                 {isSimulatingSale ? 'Simulando…' : 'Simular venda'}
               </button>
               {saleSimulationMessage && <small role="status">{saleSimulationMessage}</small>}
+            </>
+          )}
+          {isSchool && (
+            <>
+              {building.status === 'completed' && (
+                <div className="work-settings">
+                  <button
+                    type="button"
+                    disabled={isLoadingSchoolSummary}
+                    onClick={() => void refreshSchoolSummary()}
+                  >
+                    {isLoadingSchoolSummary ? 'Atualizando frequência…' : 'Atualizar frequência'}
+                  </button>
+                  {schoolSummaryError && <p role="alert">{schoolSummaryError}</p>}
+                </div>
+              )}
+              <form
+                className="work-settings"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  onSavePrice(Number(price));
+                }}
+              >
+                <label>
+                  Diária por aluno (C$)
+                  <input
+                    type="number"
+                    min={0.01}
+                    max={100000}
+                    step={0.01}
+                    value={price}
+                    disabled={!isOwner || isSaving}
+                    onChange={(event) => setPrice(event.target.value)}
+                  />
+                </label>
+                {isOwner && <button type="submit" disabled={isSaving}>Salvar diária</button>}
+              </form>
+              <form
+                className="work-settings"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  onSaveSchoolSettings({
+                    classSize: Number(schoolClassSize),
+                    minimumStudentQualification: Number(schoolMinimumStudentQualification),
+                    minimumTeacherQualification: Number(schoolMinimumTeacherQualification),
+                  });
+                }}
+              >
+                <label>
+                  Tamanho desejado da turma (1 a 80)
+                  <input
+                    type="number"
+                    min={1}
+                    max={80}
+                    step={1}
+                    value={schoolClassSize}
+                    disabled={!isOwner || isSaving}
+                    onChange={(event) => setSchoolClassSize(event.target.value)}
+                  />
+                </label>
+                <label>
+                  Qualificação mínima dos alunos
+                  <input
+                    type="number"
+                    min={0}
+                    step={0.01}
+                    value={schoolMinimumStudentQualification}
+                    disabled={!isOwner || isSaving}
+                    onChange={(event) => setSchoolMinimumStudentQualification(event.target.value)}
+                  />
+                </label>
+                <label>
+                  Qualificação mínima dos professores
+                  <input
+                    type="number"
+                    min={0}
+                    step={0.01}
+                    value={schoolMinimumTeacherQualification}
+                    disabled={!isOwner || isSaving}
+                    onChange={(event) => setSchoolMinimumTeacherQualification(event.target.value)}
+                  />
+                </label>
+                {isOwner ? (
+                  <button type="submit" disabled={isSaving}>
+                    {isSaving ? 'Salvando…' : 'Salvar configurações da escola'}
+                  </button>
+                ) : (
+                  <small>Somente o dono da construção pode editar.</small>
+                )}
+                {error && <p role="alert">{error}</p>}
+              </form>
             </>
           )}
           {isOwner ? (

@@ -1,0 +1,20 @@
+{
+  "type": "school_iii",
+  "kind": "school",
+  "requiredZone": "urban",
+  "requiresRoad": true,
+  "name": "Escola III",
+  "asset": "/buildings/municipal/escola3.jxl",
+  "width": 4,
+  "height": 4,
+  "capacity": 0,
+  "localAppeal": 0,
+  "cost": {
+    "wood": 1000,
+    "stone": 600,
+    "iron": 400
+  },
+  "workPoints": 1000000,
+  "maxWorkers": 12,
+  "defaultPrice": 0.01
+}

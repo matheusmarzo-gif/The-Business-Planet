@@ -43,6 +43,7 @@ import {
   type StockCapacityUpgradeQuote,
 } from '../types/stockCapacity';
 import type { ShopSalesSimulation } from '../types/commerce';
+import type { ResidenceResidentDetails } from '../types/resident-qualification';
 
 interface ResidencePanelProps {
   building: ResidentialBuilding;
@@ -88,6 +89,7 @@ interface ResidencePanelProps {
   warehouseStock: ReadonlyMap<string, number>;
   warehouseStockLoaded: boolean;
   onOpenConsumption: () => void;
+  onLoadResidents: () => Promise<ResidenceResidentDetails>;
   onOpenLocalDemand: () => void;
   onOpenProductionHistory: () => void;
   onOpenCommerceHistory: () => void;
@@ -124,6 +126,13 @@ const monthNames = [
   'Outubro',
   'Novembro',
   'Dezembro',
+];
+const educationNames = [
+  'Sem estudo',
+  'Escolaridade nível 1',
+  'Escolaridade nível 2',
+  'Escolaridade nível 3',
+  'Escolaridade nível 4',
 ];
 
 type PanelDetailRow =
@@ -220,6 +229,7 @@ export default function ResidencePanel({
   warehouseStock,
   warehouseStockLoaded,
   onOpenConsumption,
+  onLoadResidents,
   onOpenLocalDemand,
   onOpenProductionHistory,
   onOpenCommerceHistory,
@@ -275,6 +285,11 @@ export default function ResidencePanel({
   );
   const [isFarmAdvancedOpen, setIsFarmAdvancedOpen] = useState(false);
   const [farmAutomation, setFarmAutomation] = useState<FarmAutomationSettings>(building.farmAutomation);
+  const [isResidentsOpen, setIsResidentsOpen] = useState(false);
+  const [residentDetails, setResidentDetails] = useState<ResidenceResidentDetails | null>(null);
+  const [isLoadingResidents, setIsLoadingResidents] = useState(false);
+  const [residentDetailsError, setResidentDetailsError] = useState('');
+  const residentRequestId = useRef(0);
 
   useEffect(() => {
     setPrice(String(building.price));
@@ -283,6 +298,14 @@ export default function ResidencePanel({
   useEffect(() => {
     setInputProductId(building.selectedInputProductId ?? definition.defaultInputProductId ?? '');
   }, [building.id, building.selectedInputProductId, definition.defaultInputProductId]);
+
+  useEffect(() => {
+    residentRequestId.current += 1;
+    setIsResidentsOpen(false);
+    setResidentDetails(null);
+    setIsLoadingResidents(false);
+    setResidentDetailsError('');
+  }, [building.id]);
 
   useEffect(() => {
     saleSimulationRequestId.current += 1;
@@ -367,6 +390,32 @@ export default function ResidencePanel({
         ? current.plantingMonths.filter((value) => value !== month)
         : [...current.plantingMonths, month].sort((a, b) => a - b),
     }));
+  };
+  const toggleResidents = async () => {
+    if (isResidentsOpen) {
+      setIsResidentsOpen(false);
+      return;
+    }
+    setIsResidentsOpen(true);
+    setResidentDetailsError('');
+    if (residentDetails) return;
+    const requestId = residentRequestId.current + 1;
+    residentRequestId.current = requestId;
+    setIsLoadingResidents(true);
+    try {
+      const details = await onLoadResidents();
+      if (residentRequestId.current === requestId) setResidentDetails(details);
+    } catch (loadError) {
+      if (residentRequestId.current === requestId) {
+        setResidentDetailsError(
+          loadError instanceof Error
+            ? loadError.message
+            : 'Não foi possível carregar os moradores desta residência.',
+        );
+      }
+    } finally {
+      if (residentRequestId.current === requestId) setIsLoadingResidents(false);
+    }
   };
 
   const isResidence = definition.kind === 'residence';
@@ -588,9 +637,73 @@ export default function ResidencePanel({
         </button>
       </div>
       {definition.kind === 'residence' && building.status === 'completed' && (
-        <button type="button" className="warehouse-open" onClick={onOpenConsumption}>
-          Ver consumo da casa
-        </button>
+        <>
+          <button type="button" className="warehouse-open" onClick={toggleResidents}>
+            {isResidentsOpen ? 'Fechar moradores' : 'Ver Moradores'}
+          </button>
+          {isResidentsOpen && (
+            <section className="resident-details" aria-live="polite">
+              <h2>Moradores</h2>
+              {isLoadingResidents && <p>Carregando moradores…</p>}
+              {residentDetailsError && <p role="alert">{residentDetailsError}</p>}
+              {residentDetails && (
+                <>
+                  <h3>Grupos de população</h3>
+                  <div className="resident-groups-table-wrap">
+                    <table className="resident-groups-table">
+                      <thead>
+                        <tr>
+                          <th>Grupo</th>
+                          <th>Pessoas</th>
+                          <th>QA média</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {residentDetails.groups.map((group) => (
+                          <tr key={`${group.status}-${group.educationLevel}`}>
+                            <th scope="row">
+                              {group.status === 'active' ? 'Ativos' : 'Dependentes'} ·{' '}
+                              {educationNames[group.educationLevel]}
+                            </th>
+                            <td>{number.format(group.people)}</td>
+                            <td>
+                              {group.people > 0
+                                ? wellbeingNumber.format(group.averageQualification)
+                                : '—'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <h3>Lista dos extraordinários</h3>
+                  {residentDetails.extraordinaryResidents.length === 0 ? (
+                    <p>Nenhum morador extraordinário nesta residência.</p>
+                  ) : (
+                    <dl className="detail-list resident-extraordinary-list">
+                      {residentDetails.extraordinaryResidents.map((person) => (
+                        <div key={person.id}>
+                          <dt>
+                            {person.name}, {number.format(person.age)} anos ·{' '}
+                            {person.status === 'active' ? 'Ativo' : 'Dependente'} ·{' '}
+                            {educationNames[person.educationLevel]}
+                          </dt>
+                          <dd>
+                            QA {wellbeingNumber.format(person.qualification)} ·{' '}
+                            {person.workplace ?? 'Sem emprego'}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
+                </>
+              )}
+            </section>
+          )}
+          <button type="button" className="warehouse-open" onClick={onOpenConsumption}>
+            Ver consumo da casa
+          </button>
+        </>
       )}
       {building.status === 'completed' && supportsLocalDemand(definition.kind) && (
         <button type="button" className="warehouse-open" onClick={onOpenLocalDemand}>

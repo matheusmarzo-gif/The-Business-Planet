@@ -35,6 +35,7 @@ import {
   type WarehouseProductSetting,
 } from './types/warehouse';
 import { GameMap } from './game/GameMap';
+import type { ResidenceResidentDetails } from './types/resident-qualification';
 import { getAccessToken } from './auth/authClient';
 import type { LocalDemandSummary } from './types/localDemand';
 import { connectToWorld, WorldSnapshot } from './game/worldClient';
@@ -235,6 +236,12 @@ async function cityRequest<T>(
           error = 'Não foi possível resetar o servidor. Nenhum dado foi alterado.';
         } else if (body.error === 'account_reset_unavailable') {
           error = 'Não foi possível resetar sua conta. Nenhum dado foi alterado.';
+        } else if (body.error === 'residents_need_housing') {
+          error = 'Sua conta possui residências ocupadas. Libere vagas em outras casas para realocar os moradores antes de resetar.';
+        } else if (body.error === 'residence_occupied') {
+          error = 'Não há vagas suficientes em outras residências da cidade para realocar os moradores.';
+        } else if (body.error === 'city_population_remains') {
+          error = 'A cidade ainda tem moradores. Ela só pode ser removida quando estiver vazia.';
         } else if (body.error === 'reset_applied_sync_failed') {
           error = 'O reset foi aplicado, mas a atualização do mundo falhou. Recarregue a página.';
         } else if (body.error === 'city_not_owned') {
@@ -3007,6 +3014,11 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
             warehouseStock={warehouseStock}
             warehouseStockLoaded={warehouseStockLoaded}
             onOpenConsumption={() => void openConsumption(selectedResidence.id)}
+            onLoadResidents={() =>
+              cityRequest<ResidenceResidentDetails>(
+                `/api/residential-buildings/${selectedResidence.id}/residents`,
+              )
+            }
             onOpenLocalDemand={() => void openLocalDemand(selectedResidence.id)}
             onOpenProductionHistory={() => void openProductionHistory(selectedResidence.id)}
             onOpenCommerceHistory={() => void openCommerceHistory(selectedResidence.id)}

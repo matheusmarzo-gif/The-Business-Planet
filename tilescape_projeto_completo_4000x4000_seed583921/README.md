@@ -8,6 +8,10 @@ capacidades de trabalhadores, estoques e insumos atualizados. Consumos
 fracionários de aço, ouro e prata usam probabilidade por lote. Porcelana e
 jóias também podem produzir uma unidade bônus probabilística.
 
+Ao selecionar uma residência concluída, use **Ver Moradores** para consultar
+os grupos de população por atividade e escolaridade e a lista de moradores
+extraordinários. Apenas moradores ativos podem ocupar vagas de trabalho.
+
 Para um guia passo a passo de execução no Docker, publicação do PC pelo
 Cloudflare Tunnel e migração segura dos dados, consulte
 [TUTORIAL_DOCKER_PC.txt](./TUTORIAL_DOCKER_PC.txt). O guia também explica a

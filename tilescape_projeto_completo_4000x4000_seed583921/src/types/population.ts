@@ -11,6 +11,7 @@ export interface PopulationCity {
   centerY: number;
   employed: number;
   jobOffers: number;
+  activePopulation?: number;
 }
 
 export interface PopulationResidence {
@@ -144,7 +145,8 @@ export function planMonthlyPopulationChange(
           const population = populationByCity.get(city.id) ?? 0;
           return (
             population >= CITY_MIN_POPULATION_FOR_DECLINE &&
-            getUnemploymentRate(population, city.employed) > CITY_UNEMPLOYMENT_THRESHOLD
+            getUnemploymentRate(city.activePopulation ?? population, city.employed) >
+              CITY_UNEMPLOYMENT_THRESHOLD
           );
         },
       )
@@ -237,7 +239,7 @@ export function planMonthlyPopulationChange(
     );
     for (const home of cityHomes) {
       if (
-        getUnemploymentRate(populationByCity.get(city.id) ?? 0, city.employed) >
+        getUnemploymentRate(city.activePopulation ?? populationByCity.get(city.id) ?? 0, city.employed) >
         CITY_UNEMPLOYMENT_THRESHOLD
       ) {
         break;
@@ -257,7 +259,7 @@ export function planMonthlyPopulationChange(
     }
 
     if (
-      getUnemploymentRate(populationByCity.get(city.id) ?? 0, city.employed) >
+      getUnemploymentRate(city.activePopulation ?? populationByCity.get(city.id) ?? 0, city.employed) >
       CITY_UNEMPLOYMENT_THRESHOLD
     ) {
       continue;

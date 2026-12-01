@@ -20,6 +20,7 @@ export interface EmploymentResidence {
   x: number;
   y: number;
   occupants: number;
+  availableWorkers?: number;
   wellbeing: number;
   internalAppeal: number;
   technique: number;
@@ -286,7 +287,10 @@ export function allocateWorkers(
       }];
     });
     const seats = Math.min(
-      Math.max(0, Math.floor(residence.occupants)),
+      Math.max(
+        0,
+        Math.floor(residence.availableWorkers ?? residence.occupants),
+      ),
       offers.reduce((total, offer) => total + offer.vacancies, 0),
     );
     if (seats === 0 || offers.length === 0) continue;

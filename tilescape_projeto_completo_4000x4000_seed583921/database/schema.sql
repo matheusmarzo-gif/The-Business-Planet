@@ -11,6 +11,8 @@ ALTER TABLE world_state
   ADD COLUMN IF NOT EXISTS last_population_change_day DATE;
 ALTER TABLE world_state
   ADD COLUMN IF NOT EXISTS last_annual_tax_year INTEGER;
+ALTER TABLE world_state
+  ADD COLUMN IF NOT EXISTS last_resident_qualification_year INTEGER;
 
 CREATE TABLE IF NOT EXISTS player_wallets (
   user_id TEXT PRIMARY KEY,
@@ -48,6 +50,8 @@ ALTER TABLE city_assemblies
 ALTER TABLE city_assemblies
   ADD COLUMN IF NOT EXISTS treasury_balance NUMERIC(20, 2) NOT NULL DEFAULT 0
     CHECK (treasury_balance >= 0);
+ALTER TABLE city_assemblies
+  ADD COLUMN IF NOT EXISTS initial_extraordinary_created BOOLEAN NOT NULL DEFAULT false;
 
 CREATE TABLE IF NOT EXISTS municipality_accounts (
   city_id UUID PRIMARY KEY REFERENCES city_assemblies (id) ON DELETE CASCADE,
@@ -562,6 +566,34 @@ CREATE TABLE IF NOT EXISTS job_assignments (
 );
 
 CREATE INDEX IF NOT EXISTS job_assignments_residence_id_idx ON job_assignments (residence_id);
+
+CREATE TABLE IF NOT EXISTS resident_population_groups (
+  residence_id UUID NOT NULL REFERENCES all_buildings (id) ON DELETE CASCADE,
+  status TEXT NOT NULL CHECK (status IN ('active', 'dependent')),
+  education_level SMALLINT NOT NULL CHECK (education_level BETWEEN 0 AND 4),
+  people INTEGER NOT NULL CHECK (people > 0),
+  average_qualification DOUBLE PRECISION NOT NULL CHECK (average_qualification >= 0),
+  PRIMARY KEY (residence_id, status, education_level)
+);
+
+CREATE TABLE IF NOT EXISTS extraordinary_residents (
+  id UUID PRIMARY KEY,
+  city_id UUID NOT NULL REFERENCES city_assemblies (id) ON DELETE CASCADE,
+  residence_id UUID NOT NULL REFERENCES all_buildings (id) ON DELETE CASCADE,
+  name VARCHAR(120) NOT NULL CHECK (char_length(btrim(name)) BETWEEN 1 AND 120),
+  age SMALLINT NOT NULL CHECK (age >= 0),
+  status TEXT NOT NULL CHECK (status IN ('active', 'dependent')),
+  education_level SMALLINT NOT NULL CHECK (education_level BETWEEN 0 AND 4),
+  qualification DOUBLE PRECISION NOT NULL CHECK (qualification >= 0),
+  workplace_id UUID REFERENCES all_buildings (id) ON DELETE SET NULL,
+  is_founder BOOLEAN NOT NULL DEFAULT false,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+
+CREATE INDEX IF NOT EXISTS extraordinary_residents_city_status_idx
+  ON extraordinary_residents (city_id, status, education_level);
+CREATE INDEX IF NOT EXISTS extraordinary_residents_residence_id_idx
+  ON extraordinary_residents (residence_id);
 
 CREATE TABLE IF NOT EXISTS warehouse_stock (
   building_id UUID NOT NULL REFERENCES all_buildings (id) ON DELETE CASCADE,

@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getTechniqueAdjustedWage, getWorkersForWorkPoints } from './employment.js';
+import {
+  allocateWorkers,
+  getTechniqueAdjustedWage,
+  getWorkersForWorkPoints,
+  type EmploymentResidence,
+  type EmploymentWorkplace,
+} from './employment.js';
 import { getWorkerTechnique } from './wellbeing.js';
 
 test('calculates the workforce needed for a daily Work Points target', () => {
@@ -14,4 +20,44 @@ test('converts city wellbeing into a minimum-technique wage fallback', () => {
   assert.equal(technique, 10);
   assert.equal(getTechniqueAdjustedWage(1.5, technique, 1), 15);
   assert.equal(getTechniqueAdjustedWage(0.5, technique, 8), 8);
+});
+
+test('limits hiring to active residents while preserving the previous default', () => {
+  const residence: EmploymentResidence = {
+    id: 'home',
+    cityId: 'city',
+    type: 'house_poor1',
+    x: 0,
+    y: 0,
+    occupants: 10,
+    availableWorkers: 3,
+    wellbeing: 100,
+    internalAppeal: 10,
+    technique: 10,
+  };
+  const workplace: EmploymentWorkplace = {
+    id: 'shop',
+    cityId: 'city',
+    type: 'furniture_factory',
+    x: 1,
+    y: 0,
+    wage: 10,
+    workHoursPerDay: 8,
+    desiredWorkers: 10,
+  };
+
+  assert.deepEqual(allocateWorkers([residence], [workplace]), [
+    { workplaceId: 'shop', residenceId: 'home', count: 3 },
+  ]);
+  const legacyResidence: EmploymentResidence = {
+    ...residence,
+    availableWorkers: undefined,
+  };
+  assert.equal(
+    allocateWorkers([legacyResidence], [workplace]).reduce(
+      (total, assignment) => total + assignment.count,
+      0,
+    ),
+    10,
+  );
 });

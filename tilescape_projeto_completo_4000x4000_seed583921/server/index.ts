@@ -51,6 +51,7 @@ import {
   parseInputProductSelection,
   parseRent,
   parseWorkSettings,
+  getResidentialBuildingName,
   RESIDENCES,
   RESIDENCE_STATS,
   SHOP_TYPES,
@@ -62,6 +63,12 @@ import {
   type WorldBuilding,
   type ResidencePlacementError,
 } from '../src/types/residence.js';
+import type {
+  EducationLevel,
+  ResidentGroup,
+  ResidenceResidentDetails,
+  ResidentStatus,
+} from '../src/types/resident-qualification.js';
 import type {
   WebSocketTrafficHour,
   WebSocketTrafficSnapshot,
@@ -222,6 +229,7 @@ import {
   calculateResidenceAppeals,
   calculateResidenceBenefit,
   calculateResidenceBenefits,
+  getAssociatedResidenceBenefit,
   getResidenceBenefitIncome,
   planResidenceRelocations,
   type ResidenceBenefitTarget,
@@ -229,6 +237,16 @@ import {
   type ResidenceIncomeAppealCandidate,
   type ResidenceRelocation,
 } from '../src/types/residence-relocation.js';
+import {
+  addNewDependentsToResidence,
+  evacuateResidentsFromResidence,
+  ensureInitialExtraordinaryResidents,
+  getActiveResidentCounts,
+  initializeResidentPopulation,
+  reallocateResidentQualifications,
+  removeOrdinaryResidentsFromCity,
+  transitionResidentPopulationForYear,
+} from './resident-qualifications.js';
 import { DEFAULT_TILE_LIST } from '../src/utils/tileAssets.js';
 import { createMapGenerator } from '../src/utils/mapGenerator.js';
 import { WORLD_CONFIG } from '../src/utils/worldConfig.js';
@@ -3712,11 +3730,20 @@ async function runDailyImmigration(): Promise<boolean> {
     const lastDay = state.last_day ? Date.parse(`${state.last_day}T00:00:00Z`) : currentDay;
     const missedDays = Math.min(30, Math.round((currentDay - lastDay) / 86_400_000));
     if (missedDays <= 0) {
+      const founderCities = await ensureInitialExtraordinaryResidents(client);
+      if (founderCities.length > 0) {
+        await reallocateResidentQualificationsForCities(
+          client,
+          state.day,
+          emptyPerformanceCounts(),
+          founderCities,
+        );
+      }
       if (!state.last_day) {
         await client.query('UPDATE world_state SET last_immigration_day = $1 WHERE id = 1', [state.day]);
       }
       await client.query('COMMIT');
-      return false;
+      return founderCities.length > 0;
     }
 
     const immigrationCounts = emptyPerformanceCounts();
@@ -3737,6 +3764,7 @@ async function runDailyImmigration(): Promise<boolean> {
     }
 
     let changed = false;
+    const affectedCities = new Set<string>();
     for (const homes of byCity.values()) {
       for (let day = 0; day < missedDays; day += 1) {
         if (getCityPopulation(homes) >= IMMIGRATION_POPULATION_LIMIT) break;
@@ -3746,12 +3774,25 @@ async function runDailyImmigration(): Promise<boolean> {
           if (!added) continue;
           home.occupants += added;
           changed = true;
+          affectedCities.add(home.cityId);
+          await addNewDependentsToResidence(client, home.id, added);
           await client.query('UPDATE all_buildings SET occupants = $2 WHERE id = $1', [
             home.id,
             home.occupants,
           ]);
         }
       }
+    }
+    const founderCities = await ensureInitialExtraordinaryResidents(client);
+    for (const cityId of founderCities) affectedCities.add(cityId);
+    if (affectedCities.size > 0) {
+      await reallocateResidentQualificationsForCities(
+        client,
+        state.day,
+        immigrationCounts,
+        [...affectedCities],
+      );
+      changed = true;
     }
     await client.query('UPDATE world_state SET last_immigration_day = $1 WHERE id = 1', [state.day]);
     await client.query('COMMIT');
@@ -3776,6 +3817,7 @@ async function applyResidenceRelocations(
   day: string,
   counts: PerformanceEntityCounts,
   sourceResidenceId?: string,
+  reallocateOnly = false,
 ): Promise<ResidenceRelocation[]> {
   const { rows: residences } = await client.query<{
     id: string;
@@ -3936,7 +3978,20 @@ async function applyResidenceRelocations(
       internalAppeal: appeal.internalAppeal,
     };
   });
-  const relocations = planResidenceRelocations(candidates, sourceResidenceId);
+  const associatedBenefits = new Map(
+    candidates.map((candidate) => [
+      candidate.id,
+      getAssociatedResidenceBenefit({
+        rent: candidate.rent,
+        monthlyCost: candidate.monthlyCost,
+        dailyIncome: candidate.dailyIncome,
+        internalAppeal: candidate.internalAppeal,
+      }),
+    ]),
+  );
+  const relocations = reallocateOnly
+    ? []
+    : planResidenceRelocations(candidates, sourceResidenceId);
   const occupantsByResidence = new Map(candidates.map((row) => [row.id, row.occupants]));
   const affectedResidenceIds = new Set<string>();
   for (const relocation of relocations) {
@@ -3989,7 +4044,39 @@ async function applyResidenceRelocations(
       ],
     );
   }
+  const affectedCityIds = sourceResidenceId
+    ? [...new Set(
+        candidates
+          .filter((candidate) => candidate.id === sourceResidenceId)
+          .map(({ cityId }) => cityId),
+      )]
+    : [...new Set(candidates.map(({ cityId }) => cityId))];
+  if (affectedCityIds.length > 0) {
+    await reallocateResidentQualifications(client, affectedCityIds, associatedBenefits);
+  }
   return relocations;
+}
+
+async function reallocateResidentQualificationsForCities(
+  client: PoolClient,
+  day: string,
+  counts: PerformanceEntityCounts,
+  cityIds: readonly string[],
+): Promise<void> {
+  for (const cityId of [...new Set(cityIds)]) {
+    const { rows } = await client.query<{ id: string }>(
+      `SELECT id
+       FROM all_buildings
+       WHERE city_id = $1 AND status = 'completed'
+         AND building_type = ANY($2::text[])
+       ORDER BY id
+       LIMIT 1`,
+      [cityId, CITY_RESIDENCE_TYPES],
+    );
+    if (rows[0]) {
+      await applyResidenceRelocations(client, day, counts, rows[0].id, true);
+    }
+  }
 }
 
 async function runMonthlyResidenceRelocation(): Promise<boolean> {
@@ -4127,6 +4214,7 @@ async function runMonthlyPopulationChange(): Promise<boolean> {
            WHERE building_type = ANY($1::text[])`,
           [CITY_RESIDENCE_TYPES],
         );
+        const activeResidentsByResidence = await getActiveResidentCounts(client);
         const { rows: workplaceRows } = await client.query<{
           city_id: string;
           building_type: ResidenceType;
@@ -4159,6 +4247,14 @@ async function runMonthlyPopulationChange(): Promise<boolean> {
           });
           workplacesByCity.set(row.city_id, workplaces);
         }
+        const activePopulationByCity = new Map<string, number>();
+        for (const residence of residenceRows) {
+          activePopulationByCity.set(
+            residence.city_id,
+            (activePopulationByCity.get(residence.city_id) ?? 0) +
+              (activeResidentsByResidence.get(residence.id) ?? 0),
+          );
+        }
         const cities: PopulationCity[] = cityRows.map((city) => {
           const employment = getEmploymentSummary(workplacesByCity.get(city.id) ?? []);
           return {
@@ -4167,6 +4263,7 @@ async function runMonthlyPopulationChange(): Promise<boolean> {
             centerY: city.center_y,
             employed: employment.employed,
             jobOffers: employment.jobOffers,
+            activePopulation: activePopulationByCity.get(city.id) ?? 0,
           };
         });
         const residences: PopulationResidence[] = residenceRows.map((residence) => ({
@@ -4193,14 +4290,33 @@ async function runMonthlyPopulationChange(): Promise<boolean> {
              WHERE building.id = changes.id`,
             [updates.map(([id]) => id), updates.map(([, occupants]) => occupants)],
           );
+          const cityIdsByResidence = new Map(
+            residenceRows.map((residence) => [residence.id, residence.city_id]),
+          );
+          const departuresByCity = new Map<string, number>();
           for (const [residenceId, occupants] of updates) {
-            if (occupants < (previousOccupantsByResidence.get(residenceId) ?? occupants)) {
+            const previousOccupants = previousOccupantsByResidence.get(residenceId) ?? occupants;
+            const change = occupants - previousOccupants;
+            if (change > 0) {
+              await addNewDependentsToResidence(client, residenceId, change);
+            } else if (change < 0) {
+              const cityId = cityIdsByResidence.get(residenceId);
+              if (!cityId) throw new Error(`Não foi possível localizar a cidade da residência ${residenceId}.`);
+              departuresByCity.set(
+                cityId,
+                (departuresByCity.get(cityId) ?? 0) - change,
+              );
               await limitResidenceJobAssignments(client, residenceId, occupants);
             }
+          }
+          for (const [cityId, departures] of departuresByCity) {
+            await removeOrdinaryResidentsFromCity(client, cityId, departures);
           }
           changed = true;
         }
 
+        const founderCities = await ensureInitialExtraordinaryResidents(client);
+        if (founderCities.length > 0) changed = true;
         const { rowCount: updatedCityCount } = await client.query(
           `UPDATE city_assemblies AS city
            SET population_change_last_month = changes.amount
@@ -4209,7 +4325,10 @@ async function runMonthlyPopulationChange(): Promise<boolean> {
              AND city.population_change_last_month IS DISTINCT FROM changes.amount`,
           [
             cityRows.map((city) => city.id),
-            cityRows.map((city) => plan.populationChangeByCity.get(city.id) ?? 0),
+            cityRows.map((city) =>
+              (plan.populationChangeByCity.get(city.id) ?? 0) +
+              (founderCities.includes(city.id) ? 1 : 0),
+            ),
           ],
         );
         if ((updatedCityCount ?? 0) > 0) changed = true;
@@ -6893,6 +7012,23 @@ async function runDailyEmployment(): Promise<boolean> {
           building.status === 'completed' &&
           getResidenceDefinition(building.type)?.kind === 'residence',
       );
+      const activeResidentsByResidence = await getActiveResidentCounts(client);
+      const { rows: extraordinaryWorkers } = await client.query<{
+        id: string;
+        residence_id: string;
+        qualification: number;
+      }>(
+        `SELECT id, residence_id, qualification::float8 AS qualification
+         FROM extraordinary_residents
+         WHERE status = 'active'
+         ORDER BY residence_id, qualification DESC, id`,
+      );
+      const extraordinaryWorkersByResidence = new Map<string, typeof extraordinaryWorkers>();
+      for (const worker of extraordinaryWorkers) {
+        const workers = extraordinaryWorkersByResidence.get(worker.residence_id) ?? [];
+        workers.push(worker);
+        extraordinaryWorkersByResidence.set(worker.residence_id, workers);
+      }
       const employmentOffers: ResidenceEmploymentOffer[] = buildings.flatMap((building) => {
         if (
           getResidenceDefinition(building.type)?.kind === 'residence' &&
@@ -6948,6 +7084,7 @@ async function runDailyEmployment(): Promise<boolean> {
             x: building.x,
             y: building.y,
             occupants: building.occupants,
+            availableWorkers: activeResidentsByResidence.get(building.id) ?? 0,
             wellbeing: building.wellbeing,
             internalAppeal: appeal.internalAppeal,
             technique: getWorkerTechnique(building.wellbeing),
@@ -6959,7 +7096,90 @@ async function runDailyEmployment(): Promise<boolean> {
           (getResidenceDefinition(building.type)?.kind !== 'residence' ||
             building.status === 'under_construction'),
       );
-      const assignments: JobAssignment[] = allocateWorkers(residences, workplaces);
+      const extraordinaryCountByResidence = new Map(
+        [...extraordinaryWorkersByResidence].map(([residenceId, workers]) => [
+            residenceId,
+            workers.length,
+        ]),
+      );
+      const extraordinaryAssignments = allocateWorkers(
+        residences.map((residence) => ({
+            ...residence,
+            availableWorkers: extraordinaryCountByResidence.get(residence.id) ?? 0,
+        })),
+        workplaces,
+      );
+      const extraordinaryHiresByWorkplace = new Map<string, number>();
+      for (const assignment of extraordinaryAssignments) {
+        extraordinaryHiresByWorkplace.set(
+            assignment.workplaceId,
+            (extraordinaryHiresByWorkplace.get(assignment.workplaceId) ?? 0) +
+              assignment.count,
+        );
+      }
+      const ordinaryAssignments = allocateWorkers(
+        residences.map((residence) => ({
+            ...residence,
+            availableWorkers: Math.max(
+              0,
+              (activeResidentsByResidence.get(residence.id) ?? 0) -
+                (extraordinaryCountByResidence.get(residence.id) ?? 0),
+            ),
+        })),
+        workplaces.map((workplace) => ({
+            ...workplace,
+            desiredWorkers: Math.max(
+              0,
+              workplace.desiredWorkers -
+                (extraordinaryHiresByWorkplace.get(workplace.id) ?? 0),
+            ),
+        })),
+      );
+      const combinedAssignments = new Map<string, JobAssignment>();
+      for (const assignment of [...extraordinaryAssignments, ...ordinaryAssignments]) {
+        const key = `${assignment.workplaceId}:${assignment.residenceId}`;
+        const current = combinedAssignments.get(key);
+        combinedAssignments.set(key, {
+            ...assignment,
+            count: (current?.count ?? 0) + assignment.count,
+        });
+      }
+      const assignments = [...combinedAssignments.values()];
+      const extraordinaryWorkplaceById = new Map<string, string>();
+      for (const assignment of extraordinaryAssignments) {
+        let remaining = assignment.count;
+        const workers = extraordinaryWorkersByResidence.get(assignment.residenceId) ?? [];
+        while (remaining > 0) {
+            const worker = workers.shift();
+            if (!worker) {
+              throw new Error(
+                `Não foi possível vincular o funcionário extraordinário da residência ${assignment.residenceId}.`,
+              );
+            }
+            extraordinaryWorkplaceById.set(worker.id, assignment.workplaceId);
+            remaining -= 1;
+        }
+      }
+      const { rowCount: clearedExtraordinaryWorkplaces } = await client.query(
+        `UPDATE extraordinary_residents
+         SET workplace_id = NULL
+         WHERE workplace_id IS NOT NULL`,
+      );
+      if ((clearedExtraordinaryWorkplaces ?? 0) > 0) changed = true;
+      if (extraordinaryWorkplaceById.size > 0) {
+        const { rowCount } = await client.query(
+            `UPDATE extraordinary_residents AS person
+             SET workplace_id = assignments.workplace_id
+             FROM UNNEST($1::uuid[], $2::uuid[])
+               AS assignments(person_id, workplace_id)
+             WHERE person.id = assignments.person_id`,
+            [
+              [...extraordinaryWorkplaceById.keys()],
+              [...extraordinaryWorkplaceById.values()],
+            ],
+        );
+        if ((rowCount ?? 0) > 0) changed = true;
+      }
       await client.query('DELETE FROM job_assignments');
       if (assignments.length > 0) {
         await client.query(
@@ -7091,6 +7311,70 @@ async function runDailyEmployment(): Promise<boolean> {
 
 let annualTaxProcessedYear: number | null = null;
 let annualTaxRetryAfter = 0;
+let residentQualificationProcessedYear: number | null = null;
+let residentQualificationRetryAfter = 0;
+
+async function settleResidentQualificationsThroughYear(
+  currentYear: number,
+): Promise<boolean> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
+    const { rows } = await client.query<{
+      last_resident_qualification_year: number | null;
+      day: string;
+    }>(
+      `SELECT last_resident_qualification_year,
+              to_char(world_time AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day
+       FROM world_state
+       WHERE id = 1
+       FOR UPDATE`,
+    );
+    const state = rows[0];
+    if (!state) throw new Error('O estado do relógio global não foi encontrado.');
+    if (state.last_resident_qualification_year === null) {
+      await client.query(
+        'UPDATE world_state SET last_resident_qualification_year = $1 WHERE id = 1',
+        [currentYear],
+      );
+      await client.query('COMMIT');
+      return false;
+    }
+    if (currentYear <= state.last_resident_qualification_year) {
+      await client.query('COMMIT');
+      return false;
+    }
+
+    for (
+      let year = state.last_resident_qualification_year + 1;
+      year <= currentYear;
+      year += 1
+    ) {
+      await transitionResidentPopulationForYear(client);
+      await client.query(
+        'UPDATE world_state SET last_resident_qualification_year = $1 WHERE id = 1',
+        [year],
+      );
+    }
+    await applyResidenceRelocations(
+      client,
+      state.day,
+      emptyPerformanceCounts(),
+      undefined,
+      true,
+    );
+    await client.query('COMMIT');
+    return true;
+  } catch (error) {
+    await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+      console.error('Não foi possível reverter a transição anual de qualificação:', rollbackError);
+    });
+    throw error;
+  } finally {
+    client.release();
+  }
+}
 
 async function advanceClock() {
   const { rows: clockRows } = await pool.query<{ day: string; hour: number }>(
@@ -7106,6 +7390,7 @@ async function advanceClock() {
   const clock = clockRows[0];
   if (!clock) throw new Error('O relógio global ainda não foi inicializado.');
   const currentYear = Number(clock.day.slice(0, 4));
+  let residentQualificationChanged = false;
   if (
     (mayoralElectionProcessedYear === null || currentYear > mayoralElectionProcessedYear) &&
     Date.now() >= mayoralElectionRetryAfter
@@ -7116,6 +7401,24 @@ async function advanceClock() {
     } catch (error) {
       mayoralElectionRetryAfter = Date.now() + 60_000;
       console.error(`Não foi possível processar as eleições municipais de ${currentYear}:`, error);
+    }
+  }
+  if (
+    (residentQualificationProcessedYear === null ||
+      currentYear > residentQualificationProcessedYear) &&
+    Date.now() >= residentQualificationRetryAfter
+  ) {
+    try {
+      residentQualificationChanged =
+        await settleResidentQualificationsThroughYear(currentYear);
+      residentQualificationProcessedYear = currentYear;
+      residentQualificationRetryAfter = 0;
+    } catch (error) {
+      residentQualificationRetryAfter = Date.now() + 60_000;
+      console.error(
+        `Não foi possível processar as qualificações dos moradores de ${currentYear}:`,
+        error,
+      );
     }
   }
   if (
@@ -7135,7 +7438,13 @@ async function advanceClock() {
   const immigrationChanged = await runDailyImmigration();
   const populationChanged = await runMonthlyPopulationChange();
   const residenceRelocationChanged = await runMonthlyResidenceRelocation();
-  if (immigrationChanged || employmentChanged || residenceRelocationChanged || populationChanged) {
+  if (
+    immigrationChanged ||
+    employmentChanged ||
+    residenceRelocationChanged ||
+    populationChanged ||
+    residentQualificationChanged
+  ) {
     const publicationCounts = emptyPerformanceCounts();
     await measurePerformanceStage(
       'publicação de cidades e snapshot',
@@ -8265,6 +8574,7 @@ async function resetWorldState(): Promise<number> {
            last_job_allocation_day = NULL,
            last_payroll_day = NULL,
            last_annual_tax_year = 1100,
+           last_resident_qualification_year = 1100,
            last_warehouse_trade_slot = NULL,
            last_spoilage_day = NULL,
            last_full_world_sync_day = NULL,
@@ -8279,6 +8589,8 @@ async function resetWorldState(): Promise<number> {
     await client.query('COMMIT');
     annualTaxProcessedYear = 1100;
     annualTaxRetryAfter = 0;
+    residentQualificationProcessedYear = 1100;
+    residentQualificationRetryAfter = 0;
     mayoralElectionProcessedYear = 1100;
     mayoralElectionRetryAfter = 0;
     return playerIds.length;
@@ -8301,6 +8613,20 @@ async function resetPlayerState(userId: string): Promise<{
   try {
     await client.query('BEGIN');
     await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
+    const { rows: occupiedHomes } = await client.query<{ id: string }>(
+      `SELECT id FROM all_buildings
+       WHERE created_by = $1 AND status = 'completed'
+         AND building_type = ANY($2::text[]) AND occupants > 0
+       ORDER BY id
+       FOR UPDATE`,
+      [userId, RESIDENCE_BUILDING_TYPES],
+    );
+    for (const home of occupiedHomes) {
+      const evacuation = await evacuateResidentsFromResidence(client, home.id, userId);
+      if (evacuation.status === 'insufficient_capacity') {
+        throw new Error('residents_need_housing');
+      }
+    }
     const { rowCount: buildingsRemoved } = await client.query(
       'DELETE FROM all_buildings WHERE created_by = $1',
       [userId],
@@ -8421,6 +8747,31 @@ async function start() {
     last_annual_tax_year: number | null;
   }>('SELECT last_annual_tax_year FROM world_state WHERE id = 1');
   annualTaxProcessedYear = annualTaxStateRows[0]?.last_annual_tax_year ?? null;
+  await pool.query(
+    `UPDATE world_state
+     SET last_resident_qualification_year =
+           EXTRACT(YEAR FROM world_time AT TIME ZONE 'UTC')::int
+     WHERE id = 1 AND last_resident_qualification_year IS NULL`,
+  );
+  const { rows: residentQualificationStateRows } = await pool.query<{
+    last_resident_qualification_year: number | null;
+  }>('SELECT last_resident_qualification_year FROM world_state WHERE id = 1');
+  residentQualificationProcessedYear =
+    residentQualificationStateRows[0]?.last_resident_qualification_year ?? null;
+  const residentClient = await pool.connect();
+  try {
+    await residentClient.query('BEGIN');
+    await residentClient.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
+    await initializeResidentPopulation(residentClient);
+    await residentClient.query('COMMIT');
+  } catch (error) {
+    await residentClient.query('ROLLBACK').catch((rollbackError: unknown) => {
+      console.error('Não foi possível reverter a inicialização dos moradores:', rollbackError);
+    });
+    throw error;
+  } finally {
+    residentClient.release();
+  }
   await ensureMunicipalityAccounts();
   await advanceMunicipalMandatesThroughCurrentYear();
   await synchronizeBuildingFootprintMetrics();
@@ -10732,6 +11083,110 @@ async function start() {
         response.status(503).json({ error: 'residence_unavailable' });
       });
   });
+  app.get('/api/residential-buildings/:id/residents', requireAuth, (request, response) => {
+    if (!residenceIdPattern.test(request.params.id)) {
+      response.status(400).json({ error: 'invalid_residence' });
+      return;
+    }
+
+    void (async () => {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+        const { rows: buildingRows } = await client.query<{
+          building_type: ResidenceType;
+        }>(
+          'SELECT building_type FROM all_buildings WHERE id = $1',
+          [request.params.id],
+        );
+        const building = buildingRows[0];
+        if (!building) {
+          await client.query('ROLLBACK');
+          response.status(404).json({ error: 'residence_not_found' });
+          return;
+        }
+        if (RESIDENCES[building.building_type]?.kind !== 'residence') {
+          await client.query('ROLLBACK');
+          response.status(400).json({ error: 'not_a_residence' });
+          return;
+        }
+        const { rows: groupRows } = await client.query<{
+          status: ResidentStatus;
+          education_level: number;
+          people: number;
+          average_qualification: number;
+        }>(
+          `SELECT status, education_level, people,
+                  average_qualification::float8 AS average_qualification
+           FROM resident_population_groups
+           WHERE residence_id = $1`,
+          [request.params.id],
+        );
+        const groups: ResidentGroup[] = [];
+        for (const status of ['active', 'dependent'] as const) {
+          for (let educationLevel = 4; educationLevel >= 0; educationLevel -= 1) {
+            const group = groupRows.find(
+              (row) =>
+                row.status === status &&
+                row.education_level === educationLevel,
+            );
+            groups.push({
+              status,
+              educationLevel: educationLevel as EducationLevel,
+              people: group?.people ?? 0,
+              averageQualification: group?.average_qualification ?? 0,
+            });
+          }
+        }
+        const { rows: extraordinaryRows } = await client.query<{
+          id: string;
+          name: string;
+          age: number;
+          status: ResidentStatus;
+          education_level: number;
+          qualification: number;
+          workplace_type: ResidenceType | null;
+          workplace_number: number | null;
+        }>(
+          `SELECT person.id, person.name, person.age, person.status,
+                  person.education_level, person.qualification::float8 AS qualification,
+                  workplace.building_type AS workplace_type,
+                  workplace.building_number AS workplace_number
+           FROM extraordinary_residents AS person
+           LEFT JOIN all_buildings AS workplace ON workplace.id = person.workplace_id
+           WHERE person.residence_id = $1
+           ORDER BY person.qualification DESC, person.name, person.id`,
+          [request.params.id],
+        );
+        const details: ResidenceResidentDetails = {
+          groups,
+          extraordinaryResidents: extraordinaryRows.map((person) => ({
+            id: person.id,
+            name: person.name,
+            age: person.age,
+            status: person.status,
+            educationLevel: person.education_level as EducationLevel,
+            qualification: person.qualification,
+            workplace: person.workplace_type && person.workplace_number !== null
+              ? getResidentialBuildingName(
+                  person.workplace_type,
+                  person.workplace_number,
+                )
+              : null,
+          })),
+        };
+        await client.query('COMMIT');
+        response.json(details);
+      } finally {
+        client.release();
+      }
+    })().catch((error: unknown) => {
+      console.error('Não foi possível consultar os moradores da residência:', error);
+      if (!response.headersSent) {
+        response.status(503).json({ error: 'residents_unavailable' });
+      }
+    });
+  });
   app.get('/api/residential-buildings/:id/warehouse-log', requireAuth, (request, response) => {
     if (!residenceIdPattern.test(request.params.id)) {
       response.status(400).json({ error: 'invalid_residence' });
@@ -12211,6 +12666,10 @@ async function start() {
              WHERE city_id = $1`,
             [selected.city_id],
           );
+          const activeResidentsByResidence = await getActiveResidentCounts(
+            client,
+            selected.city_id,
+          );
           await client.query('COMMIT');
 
           const selectedBuilding = rows.find((row) => row.id === request.params.id);
@@ -12296,6 +12755,7 @@ async function start() {
                 x: building.x,
                 y: building.y,
                 occupants: building.occupants,
+                availableWorkers: activeResidentsByResidence.get(building.id) ?? 0,
                 wellbeing: building.wellbeing,
                 internalAppeal: appeal.internalAppeal,
                 technique: getWorkerTechnique(building.wellbeing),
@@ -13063,8 +13523,9 @@ async function start() {
           id: string;
           building_type: ResidenceType;
           created_by: string;
+          status: ResidentialBuilding['status'];
         }>(
-          `SELECT id, building_type, created_by
+          `SELECT id, building_type, created_by, status
            FROM all_buildings WHERE id = $1 FOR UPDATE`,
           [request.params.id],
         );
@@ -13081,6 +13542,14 @@ async function start() {
         }
         const definition = getResidenceDefinition(building.building_type);
         if (!definition) throw new Error(`Tipo de construção inválido: ${building.building_type}`);
+        if (definition.kind === 'residence' && building.status === 'completed') {
+          const evacuation = await evacuateResidentsFromResidence(client, building.id);
+          if (evacuation.status === 'insufficient_capacity') {
+            await client.query('ROLLBACK');
+            response.status(409).json({ error: 'residence_occupied' });
+            return;
+          }
+        }
         const unitCosts = await getEstimatedMaterialUnitCosts(client, userId);
         const demolitionValue = estimateConstructionMaterialValue(
           definition.cost,
@@ -13575,6 +14044,29 @@ async function start() {
           response.status(403).json({ error: 'city_not_owned' });
           return;
         }
+        const { rows: populationRows } = await client.query<{
+          occupants: number;
+          recorded_population: number;
+        }>(
+          `SELECT
+             COALESCE((SELECT SUM(occupants)::int FROM all_buildings WHERE city_id = $1), 0)
+               AS occupants,
+             COALESCE((SELECT SUM(people)::int
+                       FROM resident_population_groups population
+                       JOIN all_buildings home ON home.id = population.residence_id
+                       WHERE home.city_id = $1), 0)
+               + (SELECT COUNT(*)::int FROM extraordinary_residents WHERE city_id = $1)
+               AS recorded_population`,
+          [city.id],
+        );
+        if (
+          (populationRows[0]?.occupants ?? 0) > 0 ||
+          (populationRows[0]?.recorded_population ?? 0) > 0
+        ) {
+          await client.query('ROLLBACK');
+          response.status(409).json({ error: 'city_population_remains' });
+          return;
+        }
         const { rows: buildings } = await client.query<{
           building_type: ResidenceType;
           created_by: string;
@@ -13791,6 +14283,14 @@ async function start() {
           roadsRemoved: result.roadsRemoved,
         });
       } catch (error) {
+        if (error instanceof Error && error.message === 'residents_need_housing') {
+          response.status(409).json({ error: 'residents_need_housing' });
+          return;
+        }
+        if (error instanceof Error && error.message === 'residents_need_housing') {
+          response.status(409).json({ error: 'residents_need_housing' });
+          return;
+        }
         console.error('Não foi possível resetar a conta do jogador:', error);
         response.status(503).json({ error: 'account_reset_unavailable' });
       }

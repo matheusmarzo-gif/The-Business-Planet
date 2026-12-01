@@ -78,6 +78,23 @@ servidor: se o aluguel atual for igual ou
 superior à média dos aluguéis das residências concluídas da cidade, um aumento
 não pode exceder duas vezes o aluguel atual. A gravação do aluguel, da nova
 ocupação e do histórico `residence_relocation_log` é atômica.
+As qualificações da população são persistidas por residência em
+`resident_population_groups`, agrupadas por status ativo/dependente e nível
+escolar (0–4), com QA média. A inicialização cria os grupos existentes com 90%
+de ativos, 10% de dependentes, escolaridade 0 e QA 5. Segmentos de QA seguem a
+distribuição exponencial de média 5 (`Λ = 0,2`); segmentos de pelo menos 100
+pessoas podem gerar moradores extraordinários individuais, persistidos em
+`extraordinary_residents`. O cidadão fundador de cada cidade surge como ativo,
+nível 4, idade 28 e QA de 100 a 150 quando houver vaga residencial concluída.
+No início de cada ano, 9% dos dependentes tornam-se ativos e 1,5% dos ativos
+tornam-se dependentes, reiniciando estes últimos na escolaridade 0 e QA 5.
+Moradores extraordinários mantêm identidade ao mudar de status e só são
+removidos quando morrem; a morte os substitui por um dependente agregado.
+A ocupação e os grupos individuais/agregados são redistribuídos juntos quando
+a população muda de residência. O painel de uma residência concluída permite
+consultar os dez grupos e os moradores extraordinários, incluindo idade, status,
+escolaridade, QA e local de trabalho. A rota autenticada
+`GET /api/residential-buildings/:id/residents` retorna esses dados.
 Na alocação diária de empregos, as residências concluídas com moradores são
 processadas por apreço interno decrescente; em empate, por bem-estar decrescente
 e, persistindo o empate, por ID crescente.
@@ -94,6 +111,9 @@ O fator de distância do benefício da oferta de trabalho é `60 / (60 + d)`,
 onde `d` é a distância entre os centros da residência e do local de trabalho.
 Movimentar uma construção entre cidades remove imediatamente as atribuições
 incompatíveis, e as existentes são reconciliadas na inicialização do servidor.
+Somente moradores ativos podem trabalhar; dependentes não entram na alocação,
+e personagens extraordinários ativos são alocados individualmente antes dos
+trabalhadores agregados.
 O painel mostra a técnica média dos trabalhadores atualmente alocados a cada
 construção. Nas vendas, uma loja só atende residências da mesma cidade e ainda
 respeita o raio de alcance de 60 tiles. **Simular venda** consulta o servidor e
@@ -1235,6 +1255,7 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `POST /api/cities/:id/votes` | Eleitor elegível | Registra um voto durante o ano 4 do mandato; unicidade e participação patrimonial de 10% são validadas no servidor. |
 | `GET /api/cities/:id/consumption` | Autenticado | Retorna consumo e desejo médios por consumidor da cidade, ponderados pelas residências, além do preço médio ponderado, no último dia e nos últimos 30 dias. |
 | `GET /api/residential-buildings/:id/local-demand` | Autenticado | Retorna totais agregados das residências concluídas e das vagas de trabalho próximas na mesma cidade, em até 60 tiles, mais demanda desejada, compras efetivas e preço médio ponderado por produto nos últimos 30 dias; não exige propriedade da construção. |
+| `GET /api/residential-buildings/:id/residents` | Autenticado | Retorna os dez grupos de população da residência e seus moradores extraordinários, com status, escolaridade, QA, idade e local de trabalho; aceita somente residências concluídas. |
 | `GET /api/wallet` | Autenticado | Cria a carteira sem saldo prévio com C$ 25.000 (idempotente), preserva saldos existentes e retorna `{ balance }`. |
 | `GET /api/accounting?days=1\|7\|30&week=0\|1\|2\|3\|4&city=<uuid>` | Autenticado | Retorna relatórios detalhados no período selecionado e o resumo financeiro da semana indicada (0 = atual, 4 = quatro semanas antes), além de funcionários empregados e estimativas atuais do valor da empresa e do estoque. `city` filtra todos os relatórios detalhados; omitido, retorna o geral. O resumo patrimonial permanece global e inclui valor total e distribuição por cidade, percentuais, tiles e a cobrança anual mais recente. Lojas e construções produtivas incluem funcionários atuais/desejados, jornada, salário e técnica atual/mínima para edição na interface; lojas incluem o preço atual de venda. A aba comercial calcula receita líquida com custos médios diários persistidos; a aba Residências retorna benefício associado para residências concluídas e aluguel atual por pessoa; a aba Produto agrega estoque, produção, comércio entre jogadores e consumo residencial/industrial, além do custo unitário estimado. |
 | `GET /api/rankings?days=30\|365` | Autenticado | Retorna rankings globais com os 30 primeiros e a posição do jogador atual, se estiver fora do top 30: valor estimado da empresa, área total das construções, quantidade de tiles de estrada, vendas/produção por produto, lucro e investimentos no período selecionado. |
@@ -1255,19 +1276,19 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `POST /api/master/time-scale` | Master | `{ timeScale }` validado por `isValidTimeScale` (`src/types/worldClock.ts`: 15, 30, 60, 240); avança o relógio com a velocidade antiga, grava `world_state.time_scale` e republica o snapshot. |
 | `POST /api/master/grant-money` | Master | `{ amount }` (C$ 0,01 a C$ 1.000.000.000, com até duas casas decimais, `parseMasterGrant`) creditado na carteira do próprio Master; retorna `{ balance }`. |
 | `POST /api/master/reset` | Master | Exige `{ confirmReset: true }`; limpa os dados persistentes do mundo, reinicia o relógio, redefine as carteiras de todas as contas para C$ 75.000 e publica o novo estado. As contas/perfis de login permanecem. |
-| `POST /api/account/reset` | Jogador não-Master | Exige `{ confirmReset: true }`; apaga construções, estradas, históricos e progresso do jogador, redefine sua carteira para C$ 75.000 e publica as alterações. A API recusa a conta Master. |
+| `POST /api/account/reset` | Jogador não-Master | Exige `{ confirmReset: true }`; apaga construções, estradas, históricos e progresso do jogador, redefine sua carteira para C$ 75.000 e publica as alterações. Residências ocupadas só são removidas se os moradores puderem ser realocados a casas concluídas de outros jogadores; sem capacidade livre, retorna `409 residents_need_housing`. A API recusa a conta Master. |
 | `POST /api/cities` | Master | Valida e cria Assembleia/cidade. |
 | `PATCH /api/cities/:id` | Master | Altera o nome de uma cidade. |
 | `PUT /api/cities/:id/zones` | Master ou prefeito ativo da cidade | Valida e substitui as regiões urbanas/rurais da cidade. |
 | `PATCH /api/cities/:id/minimum-wage` | Master ou prefeito ativo da cidade | Atualiza o salário mínimo e reajusta salários inferiores na mesma transação. |
-| `DELETE /api/cities/:id` | Criador da cidade | Demole a Assembleia e remove as estradas da área. |
+| `DELETE /api/cities/:id` | Criador da cidade | Demole a Assembleia e remove as estradas da área somente quando não há ocupantes, grupos populacionais ou moradores extraordinários na cidade. |
 | `POST /api/roads` | Autenticado | Valida e grava até 600 tiles, aplica também os limites de 15.000 tiles por cidade e 850.000 por jogador (construções + estradas), registra revisões por cidade e publica deltas aos sockets inscritos; tarifa progressiva de não-Masters é debitada atomicamente, Master é gratuito. |
 | `GET /api/roads/owned[?cityId=<uuid>]` | Autenticado | Sem `cityId`, retorna a contagem de estradas próprias e uma coordenada de referência por cidade; com `cityId`, retorna as coordenadas dos tiles próprios da cidade para destacar e selecionar demolições. |
 | `DELETE /api/roads/:x/:y` | Criador do tile | Demole um tile de estrada sem confirmação; grava a revisão da cidade e publica o delta aos jogadores que a visualizam. |
 | `DELETE /api/roads` | Autenticado | Demole os tiles próprios de um caminho de até 600 tiles e publica deltas por cidade. |
 | `POST /api/residential-buildings` | Autenticado | Valida os limites de tiles, o estoque e desconta atomicamente Madeira, Pedra e Ferro quando exigido pela configuração (exceto para Master); o primeiro armazém do jogador é concluído e gratuito. |
 | `POST /api/residential-buildings/:id/complete` | Master | Conclui uma residência instantaneamente. |
-| `DELETE /api/residential-buildings/:id` | Criador da residência | Demole a residência sem confirmação e publica o novo estado. |
+| `DELETE /api/residential-buildings/:id` | Criador da residência | Demole a residência sem confirmação; moradores são transferidos para outras casas concluídas com espaço. Sem capacidade livre, retorna `409 residence_occupied`. |
 | `GET /api/residential-buildings/:id/ownership` | Autenticado | Informa se o usuário é o criador da construção. |
 | `PATCH /api/residential-buildings/:id/work-settings` | Criador; obras e construções não residenciais concluídas | Valida o número fixo de funcionários (0–100 em obras ou 0–máximo após concluídas) ou a meta de Work Points/dia, salário fixo ou C$ por ponto de técnica, jornada (4–14 h) e técnica mínima (10–80); estima a equipe com técnica média atual ou técnica municipal na ausência de empregados e reduz empregados excedentes. |
 | `POST /api/residential-buildings/:id/simulate-hiring` | Dono da construção | Calcula uma prévia de contratação com funcionários fixos ou meta diária de Work Points e salário fixo ou por técnica, usando os dados da cidade no servidor sem expor ao navegador informações privadas de outras construções. |
@@ -1335,6 +1356,13 @@ de sucesso.
   adicionadas com `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`, assim como
   `world_state.last_immigration_day`); excluir a cidade
   remove suas residências por cascata.
+- `resident_population_groups` guarda os totais por residência, status e
+  escolaridade, enquanto `extraordinary_residents` persiste pessoas
+  individualizadas, seus locais de moradia/trabalho e o marcador do fundador.
+  A migração inicial é idempotente por cidade e ano de jogo, respectivamente;
+  demolições e reset de conta realocam moradores a casas concluídas com vagas.
+  A demolição é recusada se não houver espaço suficiente; o reset de conta
+  também é recusado nesse caso para não apagar habitantes.
 - `residence_rent_history` registra, por residência e dia, moradores, aluguel
   por pessoa e receita gerada. `building_payroll_history` guarda despesas
   salariais diárias para todas as construções; o esquema migra salários

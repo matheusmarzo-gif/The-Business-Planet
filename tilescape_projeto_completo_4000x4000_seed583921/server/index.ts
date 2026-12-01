@@ -5860,6 +5860,7 @@ async function runDailyEmployment(): Promise<boolean> {
                 classSize: building.school_class_size,
                 minimumStudentQualification: building.school_min_student_qa,
                 cycleActive: building.school_cycle_active,
+                classCount: building.desired_workers,
               }]
             : [],
         );
@@ -13404,7 +13405,7 @@ async function start() {
         response.status(400).json({ error: 'not_a_school' });
         return;
       }
-      const [progressResult, historyResult] = await Promise.all([
+      const [progressResult, historyResult, efficiencyResult] = await Promise.all([
         pool.query<{
           students: number;
           average_progress_months: number;
@@ -13430,6 +13431,12 @@ async function start() {
            LIMIT 1`,
           [request.params.id],
         ),
+        pool.query<{ efficiency_percent: number }>(
+          `SELECT COALESCE(AVG(efficiency_ratio), 0)::float8 * 100 AS efficiency_percent
+           FROM school_cycle_class_efficiency
+           WHERE school_id = $1`,
+          [request.params.id],
+        ),
       ]);
       const progress = progressResult.rows[0];
       const history = historyResult.rows[0];
@@ -13438,6 +13445,7 @@ async function start() {
         teacherCount: history?.teacher_count ?? 0,
         dailyRevenue: Number(history?.fee_revenue ?? 0),
         averageProgressMonths: progress?.average_progress_months ?? 0,
+        efficiencyPercent: efficiencyResult.rows[0]?.efficiency_percent ?? 0,
         lastProcessedDay: history?.day ?? null,
       });
     })().catch((error: unknown) => {
@@ -13472,24 +13480,29 @@ async function start() {
       const schoolType: SchoolType = building.building_type;
       const { rows } = await pool.query<{
         class_index: number;
-        teacher_qualification: number;
+        teacher_qualification: number | null;
         students: number;
         average_student_qualification: number;
+        efficiency_percent: number;
       }>(
-        `SELECT teacher.class_index, teacher.qualification::float8 AS teacher_qualification,
+        `SELECT metric.class_index, teacher.qualification::float8 AS teacher_qualification,
                 COALESCE(SUM(progress.students), 0)::int AS students,
                 COALESCE(
                   SUM(progress.students * progress.average_qualification) /
                     NULLIF(SUM(progress.students), 0),
                   0
-                )::float8 AS average_student_qualification
-         FROM school_cycle_teachers teacher
+                )::float8 AS average_student_qualification,
+                (metric.efficiency_ratio * 100)::float8 AS efficiency_percent
+         FROM school_cycle_class_efficiency metric
+         LEFT JOIN school_cycle_teachers teacher
+           ON teacher.school_id = metric.school_id
+          AND teacher.class_index = metric.class_index
          LEFT JOIN school_student_progress progress
-           ON progress.school_id = teacher.school_id
-          AND progress.class_index = teacher.class_index
-         WHERE teacher.school_id = $1
-         GROUP BY teacher.class_index, teacher.qualification
-         ORDER BY teacher.class_index`,
+           ON progress.school_id = metric.school_id
+          AND progress.class_index = metric.class_index
+         WHERE metric.school_id = $1
+         GROUP BY metric.class_index, teacher.qualification, metric.efficiency_ratio
+         ORDER BY metric.class_index`,
         [request.params.id],
       );
       response.json({
@@ -13498,12 +13511,15 @@ async function start() {
           teacherQualification: row.teacher_qualification,
           students: row.students,
           averageStudentQualification: row.average_student_qualification,
-          expectedFinalQualification: getExpectedFinalSchoolQualification(
-            schoolType,
-            row.teacher_qualification,
-            row.average_student_qualification,
-            building.school_class_size,
-          ),
+          expectedFinalQualification: row.teacher_qualification === null
+            ? null
+            : getExpectedFinalSchoolQualification(
+                schoolType,
+                row.teacher_qualification,
+                row.average_student_qualification,
+                building.school_class_size,
+              ),
+          efficiencyPercent: row.efficiency_percent,
         })),
       });
     })().catch((error: unknown) => {
@@ -13567,7 +13583,15 @@ async function start() {
           await client.query('DELETE FROM school_cycle_teachers WHERE school_id = $1', [
             building.id,
           ]);
+          await client.query(
+            'DELETE FROM school_cycle_class_efficiency WHERE school_id = $1',
+            [building.id],
+          );
         } else if (!building.school_cycle_active) {
+          await client.query(
+            'DELETE FROM school_cycle_class_efficiency WHERE school_id = $1',
+            [building.id],
+          );
           const desiredTeachers = Math.min(
             building.fixed_desired_workers,
             getMaxDesiredWorkers(building.building_type, building.status),

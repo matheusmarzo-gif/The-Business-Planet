@@ -10,6 +10,7 @@ import {
   allocateSchoolEnrollmentShares,
   getExpectedFinalSchoolQualification,
   getSchoolAssociatedBenefit,
+  getSchoolEfficiencyIncrement,
   SCHOOL_RULES,
   type SchoolBasketCosts,
   type SchoolEducationLevel,
@@ -36,6 +37,7 @@ export interface SchoolSystemBuilding {
   classSize: number;
   minimumStudentQualification: number;
   cycleActive: boolean;
+  classCount: number;
 }
 
 interface StudentSource {
@@ -407,7 +409,7 @@ async function graduateStudents(
     }
     const source = sourcesByKey.get(cohort.sourceKey);
     if (!source) continue;
-    const newQualification =     getExpectedFinalSchoolQualification(
+    const newQualification = getExpectedFinalSchoolQualification(
       school.type,
       cohort.teacherQualification ?? workforce.averageTeacherQualification,
       cohort.averageQualification,
@@ -845,8 +847,14 @@ export async function runSchoolSystem(
       'DELETE FROM school_cycle_teachers WHERE school_id = ANY($1::uuid[])',
       [inactiveSchoolIds],
     );
+    const efficiencyReset = await client.query(
+      'DELETE FROM school_cycle_class_efficiency WHERE school_id = ANY($1::uuid[])',
+      [inactiveSchoolIds],
+    );
     resetProgress =
-      (progressReset.rowCount ?? 0) > 0 || (teacherReset.rowCount ?? 0) > 0;
+      (progressReset.rowCount ?? 0) > 0 ||
+      (teacherReset.rowCount ?? 0) > 0 ||
+      (efficiencyReset.rowCount ?? 0) > 0;
   }
   const schools = input.schools.filter((school) => school.cycleActive);
   const cityIds = [...new Set(schools.map((school) => school.cityId))];
@@ -911,10 +919,54 @@ export async function runSchoolSystem(
   await persistCohorts(client, residenceIds, balancedCohorts);
 
   const studentCountBySchool = new Map<string, number>();
+  const studentsByClass = new Map<string, number>();
   for (const enrollment of enrollments) {
     studentCountBySchool.set(
       enrollment.schoolId,
       (studentCountBySchool.get(enrollment.schoolId) ?? 0) + enrollment.students,
+    );
+  }
+  for (const cohort of balancedCohorts) {
+    if (!cohort.schoolId) continue;
+    const key = `${cohort.schoolId}:${cohort.classIndex}`;
+    studentsByClass.set(key, (studentsByClass.get(key) ?? 0) + cohort.students);
+  }
+  const efficiencyEntries = schools.flatMap((school) => {
+    const teachers = workforceBySchool.get(school.id)?.teachers ?? [];
+    return Array.from({ length: school.classCount }, (_, classIndex) => ({
+      schoolId: school.id,
+      classIndex,
+      increment: getSchoolEfficiencyIncrement(
+        school.type,
+        teachers[classIndex]
+          ? studentsByClass.get(`${school.id}:${classIndex}`) ?? 0
+          : 0,
+        school.classSize,
+      ),
+    }));
+  });
+  if (efficiencyEntries.length > 0) {
+    await client.query(
+      `INSERT INTO school_cycle_class_efficiency
+         (school_id, class_index, efficiency_ratio, last_processed_day)
+       SELECT batch.school_id, batch.class_index, batch.increment, $4::date
+       FROM UNNEST($1::uuid[], $2::smallint[], $3::double precision[])
+         AS batch(school_id, class_index, increment)
+       ON CONFLICT (school_id, class_index)
+       DO UPDATE SET
+         efficiency_ratio = LEAST(
+           1,
+           school_cycle_class_efficiency.efficiency_ratio + EXCLUDED.efficiency_ratio
+         ),
+         last_processed_day = EXCLUDED.last_processed_day
+       WHERE school_cycle_class_efficiency.last_processed_day IS NULL
+          OR school_cycle_class_efficiency.last_processed_day < EXCLUDED.last_processed_day`,
+      [
+        efficiencyEntries.map((entry) => entry.schoolId),
+        efficiencyEntries.map((entry) => entry.classIndex),
+        efficiencyEntries.map((entry) => entry.increment),
+        day,
+      ],
     );
   }
   const revenueByOwner = new Map<string, number>();

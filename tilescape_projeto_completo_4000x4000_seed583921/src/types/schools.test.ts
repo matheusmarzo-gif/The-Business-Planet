@@ -5,6 +5,7 @@ import {
   getExpectedFinalSchoolQualification,
   getPredictedSchoolGain,
   getSchoolRoomInfluence,
+  getSchoolEfficiencyIncrement,
   parseSchoolCycleAction,
   parseSchoolSettings,
 } from './schools.js';
@@ -40,6 +41,14 @@ test('expected class qualification uses that class teacher and its average stude
       classSize,
     ) - (studentQualification + expectedGain * roomInfluence),
   ) < 1e-12);
+});
+
+test('school efficiency accumulates the daily class occupancy fraction over its cycle', () => {
+  const fullClassIncrement = getSchoolEfficiencyIncrement('school_i', 10, 10);
+  const halfClassIncrement = getSchoolEfficiencyIncrement('school_i', 5, 10);
+  assert.equal(fullClassIncrement * (4 * 365), 1);
+  assert.equal(halfClassIncrement * (4 * 365), 0.5);
+  assert.throws(() => getSchoolEfficiencyIncrement('school_i', 11, 0), RangeError);
 });
 
 test('school settings reject out-of-range class sizes and invalid qualification values', () => {

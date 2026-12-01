@@ -133,12 +133,16 @@ Escolas que já tinham alunos em progresso antes desta atualização mantêm ess
 ciclos ativos.
 
 **Ver turmas** abre a lista de turmas com QA do professor, quantidade e QA média
-dos alunos e expectativa de QA final. O painel da escola também mostra alunos
+dos alunos, expectativa de QA final e eficiência. A eficiência de cada turma
+acumula diariamente a fração de ocupação em relação ao tamanho máximo da turma,
+dividida pela duração do ciclo em dias; 100% significa lotação máxima durante
+todo o ciclo. O painel da escola mostra a eficiência média das turmas, alunos
 matriculados, progresso médio, receita da última diária e a data do último
-processamento; **Atualizar frequência** consulta novamente esses dados. Como os
-moradores não possuem carteiras individuais, a receita diária é creditada ao
-dono da escola, sem débito separado dos alunos. As escolas têm capacidades,
-custos de construção, ciclos e fórmulas de ensino próprios.
+processamento; **Atualizar frequência** consulta novamente esses dados. Escolas
+cobram a diária dos alunos e não têm aluguel residencial. Como os moradores não
+possuem carteiras individuais, a receita diária é creditada ao dono da escola,
+sem débito separado dos alunos. As escolas têm capacidades, custos de
+construção, ciclos e fórmulas de ensino próprios.
 
 ### Benefício associado das residências
 

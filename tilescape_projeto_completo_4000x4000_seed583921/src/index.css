@@ -393,7 +393,14 @@ button { color: inherit; }
 .demolition-banner button { border-color: rgba(210,154,134,.35); color: #f0ad93; }
 .city-modal-backdrop { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; overflow-y: auto; padding: 20px; background: rgba(5,9,7,.68); backdrop-filter: blur(5px); }
 .city-modal { position: relative; width: min(100%, 440px); max-height: min(90dvh, 680px); overflow-y: auto; padding: 30px; border: 1px solid rgba(213,194,149,.22); border-radius: 15px; background: #131c17; box-shadow: 0 24px 80px rgba(0,0,0,.4); }
-.school-classes-modal { width: min(100%, 760px); }
+.school-classes-overlay { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 16px; background: rgba(5,9,7,.68); backdrop-filter: blur(5px); }
+.school-classes-panel { position: relative; top: auto; left: auto; width: min(1180px, calc(100vw - 32px)); max-height: min(82vh, 820px); transform: none; }
+.school-classes-table-wrap { min-height: 0; overflow: auto; }
+.school-classes-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 12px; }
+.school-classes-table th, .school-classes-table td { padding: 12px 10px; border-bottom: 1px solid rgba(213,194,149,.12); white-space: nowrap; }
+.school-classes-table thead th { position: sticky; top: 0; color: #bca976; background: #131c17; font-weight: 600; }
+.school-classes-table tbody th { color: #ead9a6; font-weight: 600; }
+.school-classes-table tbody td { color: #eee8d8; }
 .city-modal-close { position: absolute; top: 16px; right: 16px; }
 .city-modal h2 { max-width: calc(100% - 28px); margin: 0; color: #f0e9d8; font: 600 20px 'Manrope', sans-serif; }
 .city-modal .auth-description { margin: 9px 0 18px; }
@@ -506,6 +513,8 @@ button { color: inherit; }
   .time-copy strong { font-size: 10px; }
   .time-copy small { font-size: 8px; }
   .warehouse-panel { width: calc(100vw - 20px); max-height: 82vh; padding: 13px; }
+  .school-classes-overlay { padding: 10px; }
+  .school-classes-panel { width: calc(100vw - 20px); }
   .ranking-tabs { flex-wrap: nowrap; overflow-x: auto; }
   .ranking-tabs button { flex: 0 0 auto; }
   .ranking-result-heading { align-items: flex-start; flex-direction: column; }

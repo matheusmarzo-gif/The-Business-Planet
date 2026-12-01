@@ -1,4 +1,5 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   MAX_CITY_MINIMUM_WAGE,
   MIN_CITY_MINIMUM_WAGE,
@@ -125,6 +126,7 @@ interface ResidencePanelProps {
 const number = new Intl.NumberFormat('pt-BR');
 const benefitNumber = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 6 });
 const wellbeingNumber = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
+const percentNumber = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
 const formatDay = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}/${day.slice(0, 4)}`;
 const detailRow = (label: string, value: string): [string, string] => [label, value];
 const monthNames = [
@@ -629,6 +631,12 @@ export default function ResidencePanel({
                 'Progresso médio',
                 schoolSummary
                   ? `${wellbeingNumber.format(schoolSummary.averageProgressMonths)} meses`
+                  : '—',
+              ),
+              detailRow(
+                'Eficiência',
+                schoolSummary
+                  ? `${percentNumber.format(schoolSummary.efficiencyPercent)}%`
                   : '—',
               ),
               detailRow(
@@ -1510,40 +1518,43 @@ export default function ResidencePanel({
           )}
         </>
       )}
-      {isSchoolClassesOpen && (
+      {isSchoolClassesOpen && createPortal(
         <div
-          className="city-modal-backdrop"
+          className="school-classes-overlay"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) setIsSchoolClassesOpen(false);
           }}
         >
           <section
-            className="city-modal school-classes-modal"
+            className="warehouse-panel school-classes-panel"
             role="dialog"
             aria-modal="true"
             aria-labelledby="school-classes-title"
           >
-            <button
-              type="button"
-              className="city-modal-close"
-              aria-label="Fechar turmas"
-              onClick={() => setIsSchoolClassesOpen(false)}
-            >
-              ×
-            </button>
-            <h2 id="school-classes-title">Turmas da escola</h2>
-            <p className="auth-description">
-              Professores, alunos e expectativa de qualificação ao concluir o ciclo.
+            <div className="panel-title">
+              <div className="eyebrow">ENSINO · {definition.name.toLocaleUpperCase('pt-BR')}</div>
+              <h1 id="school-classes-title">Turmas</h1>
+              <button
+                type="button"
+                className="panel-close"
+                aria-label="Fechar turmas"
+                onClick={() => setIsSchoolClassesOpen(false)}
+              >
+                ×
+              </button>
+            </div>
+            <p className="warehouse-summary">
+              Professor, lotação, eficiência acumulada e expectativa de qualificação ao concluir o ciclo.
             </p>
             {isLoadingSchoolClasses ? (
               <p>Carregando turmas…</p>
             ) : schoolClassesError ? (
               <p role="alert">{schoolClassesError}</p>
             ) : schoolClasses.length === 0 ? (
-              <p>Nenhuma turma com professor está disponível no momento.</p>
+              <p>Nenhuma turma registrada. Inicie o ciclo de ensino para começar.</p>
             ) : (
-              <div className="resident-groups-table-wrap">
-                <table className="resident-groups-table">
+              <div className="school-classes-table-wrap">
+                <table className="school-classes-table">
                   <thead>
                     <tr>
                       <th>Turma</th>
@@ -1551,16 +1562,26 @@ export default function ResidencePanel({
                       <th>Alunos</th>
                       <th>QA média dos alunos</th>
                       <th>QA final esperada</th>
+                      <th>Eficiência</th>
                     </tr>
                   </thead>
                   <tbody>
                     {schoolClasses.map((schoolClass) => (
                       <tr key={schoolClass.classNumber}>
                         <th scope="row">{schoolClass.classNumber}</th>
-                        <td>{wellbeingNumber.format(schoolClass.teacherQualification)}</td>
+                        <td>
+                          {schoolClass.teacherQualification === null
+                            ? 'Sem professor'
+                            : wellbeingNumber.format(schoolClass.teacherQualification)}
+                        </td>
                         <td>{number.format(schoolClass.students)}</td>
                         <td>{wellbeingNumber.format(schoolClass.averageStudentQualification)}</td>
-                        <td>{wellbeingNumber.format(schoolClass.expectedFinalQualification)}</td>
+                        <td>
+                          {schoolClass.expectedFinalQualification === null
+                            ? '—'
+                            : wellbeingNumber.format(schoolClass.expectedFinalQualification)}
+                        </td>
+                        <td>{percentNumber.format(schoolClass.efficiencyPercent)}%</td>
                       </tr>
                     ))}
                   </tbody>
@@ -1568,7 +1589,8 @@ export default function ResidencePanel({
               </div>
             )}
           </section>
-        </div>
+        </div>,
+        document.body,
       )}
       {definition.selectableInputProductIds && (
         <form
@@ -1616,7 +1638,7 @@ export default function ResidencePanel({
           )}
         </form>
       )}
-      {!isFarm && (
+      {isResidence && (
       <form className="work-settings" onSubmit={submitRent}>
         <label>
           Aluguel (C$ por pessoa, cobrado às 00:00)

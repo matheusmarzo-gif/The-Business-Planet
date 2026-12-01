@@ -91,15 +91,17 @@ export interface SchoolSummary {
   teacherCount: number;
   dailyRevenue: number;
   averageProgressMonths: number;
+  efficiencyPercent: number;
   lastProcessedDay: string | null;
 }
 
 export interface SchoolClassSummary {
   classNumber: number;
-  teacherQualification: number;
+  teacherQualification: number | null;
   students: number;
   averageStudentQualification: number;
-  expectedFinalQualification: number;
+  expectedFinalQualification: number | null;
+  efficiencyPercent: number;
 }
 
 export interface SchoolBasketCosts {
@@ -231,6 +233,20 @@ export function getExpectedFinalSchoolQualification(
 ): number {
   return studentQualification +
     getPredictedSchoolGain(type, teacherQualification, studentQualification, classSize);
+}
+
+export function getSchoolEfficiencyIncrement(
+  type: SchoolType,
+  students: number,
+  classSize: number,
+): number {
+  if (!Number.isInteger(students) || students < 0) {
+    throw new RangeError('O número de alunos precisa ser um inteiro não negativo.');
+  }
+  if (!Number.isInteger(classSize) || classSize < 1 || classSize > 80) {
+    throw new RangeError('O tamanho da turma precisa estar entre 1 e 80 alunos.');
+  }
+  return Math.min(1, students / classSize) / (SCHOOL_RULES[type].cycleYears * 365);
 }
 
 export function getSchoolAssociatedBenefit(input: SchoolBenefitInput): number {

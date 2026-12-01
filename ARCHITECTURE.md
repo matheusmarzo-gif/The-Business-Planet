@@ -112,8 +112,13 @@ QA do professor que a conduz, usada na fórmula de graduação. Ao concluir o
 ciclo, os alunos aumentam a QA e avançam de nível. Interromper o ciclo apaga as
 coortes em andamento, liberando os alunos para nova matrícula sem reverter
 graduações já concluídas. `school_cycle_teachers` registra a QA do professor por
-turma para a consulta e a expectativa de QA final. O progresso pode continuar
-ao trocar de escola do mesmo nível. A rota
+turma para a consulta e a expectativa de QA final. `school_cycle_class_efficiency`
+acumula por turma a ocupação diária dividida pela capacidade e pela duração
+nominal do ciclo (`365 * anos` dias), limitado a 100%; a média das turmas é
+exibida no painel escolar. A cobrança da escola usa a diária dos alunos, sem
+aluguel residencial. **Ver turmas** abre um painel centralizado fora do painel
+lateral da construção. O progresso pode continuar ao trocar de escola do mesmo
+nível. A rota
 `GET /api/residential-buildings/:id/school-summary` fornece alunos, professores,
 progresso médio, receita da última diária e data do último processamento;
 `GET /api/residential-buildings/:id/school-classes` retorna os dados de cada
@@ -1281,8 +1286,8 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `GET /api/cities/:id/consumption` | Autenticado | Retorna consumo e desejo médios por consumidor da cidade, ponderados pelas residências, além do preço médio ponderado, no último dia e nos últimos 30 dias. |
 | `GET /api/residential-buildings/:id/local-demand` | Autenticado | Retorna totais agregados das residências concluídas e das vagas de trabalho próximas na mesma cidade, em até 60 tiles, mais demanda desejada, compras efetivas e preço médio ponderado por produto nos últimos 30 dias; não exige propriedade da construção. |
 | `GET /api/residential-buildings/:id/residents` | Autenticado | Retorna os dez grupos de população da residência e seus moradores extraordinários, com status, escolaridade, QA, idade e local de trabalho; aceita somente residências concluídas. |
-| `GET /api/residential-buildings/:id/school-summary` | Autenticado | Para escolas, retorna alunos matriculados, contagem de professores, progresso médio em meses, receita da última diária e data do último processamento. |
-| `GET /api/residential-buildings/:id/school-classes` | Autenticado | Retorna por turma o professor (QA), número e QA média dos alunos e a QA final estimada pela fórmula escolar. |
+| `GET /api/residential-buildings/:id/school-summary` | Autenticado | Para escolas, retorna alunos matriculados, contagem de professores, progresso médio em meses, eficiência média das turmas, receita da última diária e data do último processamento. |
+| `GET /api/residential-buildings/:id/school-classes` | Autenticado | Retorna por turma o professor (QA), número e QA média dos alunos, a QA final estimada pela fórmula escolar e eficiência acumulada. |
 | `GET /api/wallet` | Autenticado | Cria a carteira sem saldo prévio com C$ 25.000 (idempotente), preserva saldos existentes e retorna `{ balance }`. |
 | `GET /api/accounting?days=1\|7\|30&week=0\|1\|2\|3\|4&city=<uuid>` | Autenticado | Retorna relatórios detalhados no período selecionado e o resumo financeiro da semana indicada (0 = atual, 4 = quatro semanas antes), além de funcionários empregados e estimativas atuais do valor da empresa e do estoque. `city` filtra todos os relatórios detalhados; omitido, retorna o geral. O resumo patrimonial permanece global e inclui valor total e distribuição por cidade, percentuais, tiles e a cobrança anual mais recente. Lojas e construções produtivas incluem funcionários atuais/desejados, jornada, salário e técnica atual/mínima para edição na interface; lojas incluem o preço atual de venda. A aba comercial calcula receita líquida com custos médios diários persistidos; a aba Residências retorna benefício associado para residências concluídas e aluguel atual por pessoa; a aba Produto agrega estoque, produção, comércio entre jogadores e consumo residencial/industrial, além do custo unitário estimado. |
 | `GET /api/rankings?days=30\|365` | Autenticado | Retorna rankings globais com os 30 primeiros e a posição do jogador atual, se estiver fora do top 30: valor estimado da empresa, área total das construções, quantidade de tiles de estrada, vendas/produção por produto, lucro e investimentos no período selecionado. |
@@ -1395,11 +1400,13 @@ de sucesso.
   também é recusado nesse caso para não apagar habitantes.
 - `school_student_progress` persiste coortes de alunos, escola e turma atuais,
   QA dos alunos/professor e meses de progresso; `school_cycle_teachers` registra
-  QA por turma; `school_daily_history` guarda matrícula, professores e receita
-  por escola e dia. A migração mantém ativos os ciclos com coortes já existentes;
-  até a primeira nova alocação, essas coortes usam a QA média dos professores
-  atuais. As configurações, o estado do ciclo e os limites de QA ficam em
-  colunas migradas com `ADD COLUMN IF NOT EXISTS` em `all_buildings`.
+  QA por turma; `school_cycle_class_efficiency` persiste a eficiência acumulada
+  e a última data processada por turma; `school_daily_history` guarda matrícula,
+  professores e receita por escola e dia. A migração mantém ativos os ciclos
+  com coortes já existentes; até a primeira nova alocação, essas coortes usam a
+  QA média dos professores atuais. As configurações, o estado do ciclo e os
+  limites de QA ficam em colunas migradas com `ADD COLUMN IF NOT EXISTS` em
+  `all_buildings`.
 - `residence_rent_history` registra, por residência e dia, moradores, aluguel
   por pessoa e receita gerada. `building_payroll_history` guarda despesas
   salariais diárias para todas as construções; o esquema migra salários

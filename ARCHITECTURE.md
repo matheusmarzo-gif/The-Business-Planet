@@ -94,7 +94,11 @@ A ocupação e os grupos individuais/agregados são redistribuídos juntos quand
 a população muda de residência. O painel de uma residência concluída permite
 consultar os dez grupos e os moradores extraordinários, incluindo idade, status,
 escolaridade, QA e local de trabalho. A rota autenticada
-`GET /api/residential-buildings/:id/residents` retorna esses dados.
+`GET /api/residential-buildings/:id/residents` retorna esses dados. A Assembleia
+municipal também oferece **Ver moradores**, agregando os dez grupos para toda a
+cidade e listando seus moradores extraordinários. **Visualizar** abre os dados
+completos de um morador extraordinário em uma nova janela. A rota autenticada
+`GET /api/cities/:id/residents` fornece esse resumo municipal.
 Na alocação diária de empregos, as residências concluídas com moradores são
 processadas por apreço interno decrescente; em empate, por bem-estar decrescente
 e, persistindo o empate, por ID crescente.
@@ -1250,6 +1254,7 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `GET /api/me` | Autenticado | Retorna se o usuário é master. |
 | `GET /api/performance-logs` | Autenticado | Retorna até 100 medições recentes de etapas globais, armazenadas no Redis por até sete dias. |
 | `GET /api/cities` | Autenticado | Retorna cidades com população, pessoas empregadas, vagas abertas e salário médio diário dos empregados. |
+| `GET /api/cities/:id/residents` | Autenticado | Retorna os dez grupos agregados da cidade e seus moradores extraordinários, com residência e local de trabalho. |
 | `GET /api/cities/:id/governance` | Autenticado | Retorna prefeito/mandato, fase eleitoral, elegibilidade e candidatos da cidade, além da arrecadação anual agregada por ano. |
 | `POST /api/cities/:id/candidates` | Jogador elegível | Registra candidatura durante os anos 2 ou 3 do mandato, validando no servidor a participação patrimonial de 25% (Master isento). |
 | `POST /api/cities/:id/votes` | Eleitor elegível | Registra um voto durante o ano 4 do mandato; unicidade e participação patrimonial de 10% são validadas no servidor. |

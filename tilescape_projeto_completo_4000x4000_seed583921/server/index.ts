@@ -135,6 +135,7 @@ import {
   getMunicipalElectionCycle,
   getMunicipalMandateStartYear,
   selectMunicipalElectionWinner,
+  type MunicipalResidentDetails,
 } from '../src/types/municipality.js';
 import {
   advanceConstruction,
@@ -10208,6 +10209,129 @@ async function start() {
         response.status(503).json({ error: 'cities_unavailable' });
       });
   });
+  app.get('/api/cities/:id/residents', requireAuth, (request, response) => {
+    if (!residenceIdPattern.test(request.params.id)) {
+      response.status(400).json({ error: 'invalid_city' });
+      return;
+    }
+
+    void (async () => {
+      const client = await pool.connect();
+      let transactionStarted = false;
+      try {
+        await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+        transactionStarted = true;
+        const { rows: cityRows } = await client.query<{ name: string }>(
+          'SELECT name FROM city_assemblies WHERE id = $1',
+          [request.params.id],
+        );
+        const city = cityRows[0];
+        if (!city) {
+          await client.query('ROLLBACK');
+          transactionStarted = false;
+          response.status(404).json({ error: 'city_not_found' });
+          return;
+        }
+        const { rows: groupRows } = await client.query<{
+          status: ResidentStatus;
+          education_level: number;
+          people: number;
+          average_qualification: number;
+        }>(
+          `SELECT population.status, population.education_level,
+                  SUM(population.people)::int AS people,
+                  (SUM(population.people * population.average_qualification)
+                    / NULLIF(SUM(population.people), 0))::float8
+                    AS average_qualification
+           FROM resident_population_groups AS population
+           JOIN all_buildings AS home ON home.id = population.residence_id
+           WHERE home.city_id = $1 AND home.status = 'completed'
+             AND home.building_type = ANY($2::text[])
+           GROUP BY population.status, population.education_level`,
+          [request.params.id, CITY_RESIDENCE_TYPES],
+        );
+        const groups: ResidentGroup[] = [];
+        for (const status of ['active', 'dependent'] as const) {
+          for (let educationLevel = 4; educationLevel >= 0; educationLevel -= 1) {
+            const group = groupRows.find(
+              (row) =>
+                row.status === status &&
+                row.education_level === educationLevel,
+            );
+            groups.push({
+              status,
+              educationLevel: educationLevel as EducationLevel,
+              people: group?.people ?? 0,
+              averageQualification: group?.average_qualification ?? 0,
+            });
+          }
+        }
+        const { rows: extraordinaryRows } = await client.query<{
+          id: string;
+          name: string;
+          age: number;
+          status: ResidentStatus;
+          education_level: number;
+          qualification: number;
+          residence_type: ResidenceType;
+          residence_number: number;
+          workplace_type: ResidenceType | null;
+          workplace_number: number | null;
+        }>(
+          `SELECT person.id, person.name, person.age, person.status,
+                  person.education_level, person.qualification::float8 AS qualification,
+                  home.building_type AS residence_type,
+                  home.building_number AS residence_number,
+                  workplace.building_type AS workplace_type,
+                  workplace.building_number AS workplace_number
+           FROM extraordinary_residents AS person
+           JOIN all_buildings AS home ON home.id = person.residence_id
+           LEFT JOIN all_buildings AS workplace ON workplace.id = person.workplace_id
+           WHERE person.city_id = $1
+           ORDER BY person.qualification DESC, person.name, person.id`,
+          [request.params.id],
+        );
+        const details: MunicipalResidentDetails = {
+          groups,
+          extraordinaryResidents: extraordinaryRows.map((person) => ({
+            id: person.id,
+            name: person.name,
+            age: person.age,
+            status: person.status,
+            educationLevel: person.education_level as EducationLevel,
+            qualification: person.qualification,
+            residence: getResidentialBuildingName(
+              person.residence_type,
+              person.residence_number,
+            ),
+            workplace: person.workplace_type && person.workplace_number !== null
+              ? getResidentialBuildingName(
+                  person.workplace_type,
+                  person.workplace_number,
+                )
+              : null,
+          })),
+        };
+        await client.query('COMMIT');
+        transactionStarted = false;
+        response.json(details);
+      } catch (error: unknown) {
+        if (transactionStarted) {
+          await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+            console.error('Não foi possível reverter a consulta de moradores da cidade:', rollbackError);
+          });
+        }
+        throw error;
+      } finally {
+        client.release();
+      }
+    })().catch((error: unknown) => {
+      console.error('Não foi possível consultar os moradores da cidade:', error);
+      if (!response.headersSent) {
+        response.status(503).json({ error: 'city_residents_unavailable' });
+      }
+    });
+  });
   app.get('/api/cities/:id/governance', requireAuth, (request, response) => {
     const actorId = authenticatedActorIds.get(request);
     if (!actorId || !residenceIdPattern.test(request.params.id)) {
@@ -14283,10 +14407,6 @@ async function start() {
           roadsRemoved: result.roadsRemoved,
         });
       } catch (error) {
-        if (error instanceof Error && error.message === 'residents_need_housing') {
-          response.status(409).json({ error: 'residents_need_housing' });
-          return;
-        }
         if (error instanceof Error && error.message === 'residents_need_housing') {
           response.status(409).json({ error: 'residents_need_housing' });
           return;

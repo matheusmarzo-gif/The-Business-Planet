@@ -418,6 +418,17 @@ button { color: inherit; }
 .municipal-candidate button:disabled { opacity: .5; cursor: wait; }
 .municipal-tax-year { flex-wrap: wrap; font-size: 10px; }
 .municipal-tax-year small { width: 100%; color: #9da392; }
+.municipal-residents { display: grid; gap: 8px; padding: 12px; border: 1px solid rgba(219,201,158,.12); border-radius: 8px; background: rgba(255,255,255,.025); }
+.municipal-residents h4, .municipal-residents h5 { margin: 0; color: #ead9a6; font: 600 11px 'Manrope', sans-serif; }
+.municipal-residents h5 { margin-top: 5px; color: #bca976; }
+.municipal-resident-groups-wrap { overflow-x: auto; }
+.municipal-resident-groups { width: 100%; border-collapse: collapse; font-size: 10px; text-align: left; }
+.municipal-resident-groups th, .municipal-resident-groups td { padding: 6px 4px; border-bottom: 1px solid rgba(219,201,158,.1); }
+.municipal-resident-groups th { color: #a6a897; font-weight: 500; }
+.municipal-resident-groups td { color: #eee8d8; text-align: right; white-space: nowrap; }
+.municipal-extraordinary-residents { display: grid; gap: 7px; max-height: 230px; overflow-y: auto; }
+.municipal-extraordinary-resident { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 0; border-top: 1px solid rgba(219,201,158,.1); color: #eee8d8; font-size: 10px; }
+.municipal-extraordinary-resident button { flex: 0 0 auto; padding: 5px 8px; border: 1px solid rgba(219,201,158,.2); border-radius: 6px; color: #ead9a6; background: transparent; cursor: pointer; font-size: 10px; }
 .municipality-session { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border: 1px solid rgba(203,183,127,.3); border-radius: 7px; color: #ead9a6; font-size: 10px; }
 .municipality-session button { padding: 4px 7px; border: 1px solid rgba(203,183,127,.3); border-radius: 5px; color: #eee8d8; background: transparent; cursor: pointer; }
 .city-zone-editor { position: absolute; z-index: 4; top: 112px; left: 22px; width: min(340px, calc(100% - 44px)); max-height: calc(100% - 135px); overflow-y: auto; padding: 15px; border: 1px solid rgba(219,201,158,.24); border-radius: 12px; color: #eee8d8; background: rgba(19,28,23,.94); box-shadow: 0 12px 35px rgba(0,0,0,.3); backdrop-filter: blur(14px); }

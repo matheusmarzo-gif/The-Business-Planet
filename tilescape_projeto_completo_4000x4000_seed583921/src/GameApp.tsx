@@ -98,7 +98,10 @@ import type { ResidenceBenefitCalculation } from './types/residence-relocation';
 import { loadCommerceDiagnostics, saveCommerceDiagnostics } from './utils/commerceDiagnosticsStorage';
 import { applyEntityDelta, applyWorldBuildingDelta } from './types/worldSync';
 import { createMapGenerator } from './utils/mapGenerator';
-import type { MunicipalGovernance } from './types/municipality';
+import type {
+  MunicipalGovernance,
+  MunicipalResidentDetails,
+} from './types/municipality';
 import { DEFAULT_TILE_LIST } from './utils/tileAssets';
 import { WORLD_CONFIG } from './utils/worldConfig';
 
@@ -242,6 +245,8 @@ async function cityRequest<T>(
           error = 'Não há vagas suficientes em outras residências da cidade para realocar os moradores.';
         } else if (body.error === 'city_population_remains') {
           error = 'A cidade ainda tem moradores. Ela só pode ser removida quando estiver vazia.';
+        } else if (body.error === 'city_residents_unavailable') {
+          error = 'Não foi possível carregar os moradores da cidade.';
         } else if (body.error === 'reset_applied_sync_failed') {
           error = 'O reset foi aplicado, mas a atualização do mundo falhou. Recarregue a página.';
         } else if (body.error === 'city_not_owned') {
@@ -3473,6 +3478,13 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
             selectedCity !== null && activeMunicipalityId === selectedCity.id
           }
           isMunicipalActionBusy={isMunicipalActionBusy}
+          onLoadResidents={() => selectedCity
+            ? cityRequest<MunicipalResidentDetails>(
+                `/api/cities/${selectedCity.id}/residents`,
+                undefined,
+                false,
+              )
+            : Promise.reject(new Error('Selecione uma cidade para consultar os moradores.'))}
           onNameChange={setCityName}
           onClose={() => {
             setIsCityModalOpen(false);

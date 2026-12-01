@@ -1,3 +1,8 @@
+import type {
+  ExtraordinaryResidentSummary,
+  ResidentGroup,
+} from './resident-qualification.js';
+
 export const MUNICIPAL_ELECTION_EPOCH_YEAR = 1100;
 export const MAYORAL_MANDATE_YEARS = 4;
 export const MIN_CANDIDATE_CITY_PATRIMONY_SHARE = 0.25;
@@ -39,6 +44,16 @@ export interface MunicipalGovernance {
   hasVoted: boolean;
   candidates: MunicipalCandidateSummary[];
   taxHistory: MunicipalTaxYearSummary[];
+}
+
+export interface MunicipalExtraordinaryResidentSummary
+  extends ExtraordinaryResidentSummary {
+  residence: string;
+}
+
+export interface MunicipalResidentDetails {
+  groups: ResidentGroup[];
+  extraordinaryResidents: MunicipalExtraordinaryResidentSummary[];
 }
 
 export interface MunicipalElectionCandidateResult {

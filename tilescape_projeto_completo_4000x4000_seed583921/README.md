@@ -9,8 +9,10 @@ fracionários de aço, ouro e prata usam probabilidade por lote. Porcelana e
 jóias também podem produzir uma unidade bônus probabilística.
 
 Ao selecionar uma residência concluída, use **Ver Moradores** para consultar
-os grupos de população por atividade e escolaridade e a lista de moradores
-extraordinários. Apenas moradores ativos podem ocupar vagas de trabalho.
+seus grupos de população e moradores extraordinários. A Prefeitura oferece a
+mesma consulta agregada para toda a cidade; use **Visualizar** ao lado de um
+morador extraordinário para abrir seus dados em uma nova janela. Apenas
+moradores ativos podem ocupar vagas de trabalho.
 
 Para um guia passo a passo de execução no Docker, publicação do PC pelo
 Cloudflare Tunnel e migração segura dos dados, consulte

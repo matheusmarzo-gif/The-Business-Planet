@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import {
   CityAssembly,
@@ -6,13 +6,82 @@ import {
   MIN_CITY_MINIMUM_WAGE,
   parseCityMinimumWage,
 } from '../types/city';
-import type { MunicipalGovernance } from '../types/municipality';
+import type {
+  MunicipalGovernance,
+  MunicipalResidentDetails,
+} from '../types/municipality';
 
 const money = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
 const percent = new Intl.NumberFormat('pt-BR', {
   style: 'percent',
   maximumFractionDigits: 2,
 });
+const number = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
+const educationNames = [
+  'Sem estudo',
+  'Escolaridade nível 1',
+  'Escolaridade nível 2',
+  'Escolaridade nível 3',
+  'Escolaridade nível 4',
+];
+
+function openExtraordinaryResidentWindow(
+  person: MunicipalResidentDetails['extraordinaryResidents'][number],
+  cityName: string,
+): boolean {
+  const popup = window.open(
+    '',
+    `resident-${person.id}`,
+    'popup,width=560,height=680,resizable=yes,scrollbars=yes',
+  );
+  if (!popup) return false;
+
+  popup.opener = null;
+  const popupDocument = popup.document;
+  popupDocument.title = `${person.name} — morador extraordinário`;
+  popupDocument.documentElement.lang = 'pt-BR';
+  const style = popupDocument.createElement('style');
+  style.textContent = `
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; padding: 32px 20px; color: #eee8d8; background: #101914; font: 14px system-ui, sans-serif; }
+    main { width: min(100%, 520px); margin: 0 auto; padding: 26px; border: 1px solid rgba(219,201,158,.22); border-radius: 14px; background: #18231c; }
+    h1 { margin: 0; font-size: 21px; }
+    p { margin: 8px 0 22px; color: #a6a897; }
+    dl { display: grid; gap: 0; margin: 0; }
+    dl div { display: grid; grid-template-columns: minmax(120px, 1fr) 1.2fr; gap: 12px; padding: 12px 0; border-top: 1px solid rgba(219,201,158,.12); }
+    dt { color: #bca976; } dd { margin: 0; overflow-wrap: anywhere; }
+  `;
+  const main = popupDocument.createElement('main');
+  const title = popupDocument.createElement('h1');
+  title.textContent = person.name;
+  const subtitle = popupDocument.createElement('p');
+  subtitle.textContent = `Morador extraordinário de ${cityName}`;
+  const details = popupDocument.createElement('dl');
+  const rows = [
+    ['Identificação', person.id],
+    ['Idade', `${number.format(person.age)} anos`],
+    ['Status', person.status === 'active' ? 'Ativo' : 'Dependente'],
+    ['Escolaridade', educationNames[person.educationLevel]],
+    ['Qualificação', number.format(person.qualification)],
+    ['Residência', person.residence],
+    ['Local de trabalho', person.workplace ?? 'Sem emprego'],
+  ];
+  for (const [label, value] of rows) {
+    const row = popupDocument.createElement('div');
+    const term = popupDocument.createElement('dt');
+    term.textContent = label;
+    const description = popupDocument.createElement('dd');
+    description.textContent = value;
+    row.append(term, description);
+    details.append(row);
+  }
+  main.append(title, subtitle, details);
+  popupDocument.head.replaceChildren(style);
+  popupDocument.body.replaceChildren(main);
+  popup.focus();
+  return true;
+}
+
 interface CityAssemblyModalProps {
   city: CityAssembly | null;
   name: string;
@@ -26,6 +95,7 @@ interface CityAssemblyModalProps {
   governanceError: string;
   isMunicipalityAccountActive: boolean;
   isMunicipalActionBusy: boolean;
+  onLoadResidents: () => Promise<MunicipalResidentDetails>;
   onNameChange: (name: string) => void;
   onClose: () => void;
   onSave: () => void;
@@ -51,6 +121,7 @@ export default function CityAssemblyModal({
   governanceError,
   isMunicipalityAccountActive,
   isMunicipalActionBusy,
+  onLoadResidents,
   onNameChange,
   onClose,
   onSave,
@@ -69,10 +140,59 @@ export default function CityAssemblyModal({
   const minimumWageChanged =
     city !== null && parsedMinimumWage !== null && parsedMinimumWage !== city.minimumWage;
   const populationChange = city?.populationChangeLastMonth ?? 0;
+  const [areResidentsOpen, setAreResidentsOpen] = useState(false);
+  const [residentDetails, setResidentDetails] = useState<MunicipalResidentDetails | null>(null);
+  const [isLoadingResidents, setIsLoadingResidents] = useState(false);
+  const [residentsError, setResidentsError] = useState('');
+  const residentRequestId = useRef(0);
 
   useEffect(() => {
     setMinimumWageDraft(String(city?.minimumWage ?? MIN_CITY_MINIMUM_WAGE));
   }, [city?.id, city?.minimumWage]);
+
+  useEffect(() => {
+    residentRequestId.current += 1;
+    setAreResidentsOpen(false);
+    setResidentDetails(null);
+    setIsLoadingResidents(false);
+    setResidentsError('');
+  }, [city?.id]);
+
+  const toggleResidents = async () => {
+    if (areResidentsOpen) {
+      setAreResidentsOpen(false);
+      return;
+    }
+    setAreResidentsOpen(true);
+    setResidentsError('');
+    const requestId = residentRequestId.current + 1;
+    residentRequestId.current = requestId;
+    setIsLoadingResidents(true);
+    try {
+      const details = await onLoadResidents();
+      if (residentRequestId.current === requestId) setResidentDetails(details);
+    } catch (loadError) {
+      if (residentRequestId.current === requestId) {
+        setResidentsError(
+          loadError instanceof Error
+            ? loadError.message
+            : 'Não foi possível carregar os moradores desta cidade.',
+        );
+      }
+    } finally {
+      if (residentRequestId.current === requestId) setIsLoadingResidents(false);
+    }
+  };
+
+  const handleViewResident = (
+    person: MunicipalResidentDetails['extraordinaryResidents'][number],
+  ) => {
+    setResidentsError(
+      openExtraordinaryResidentWindow(person, city?.name ?? '')
+        ? ''
+        : 'Permita pop-ups para abrir os dados do morador em uma nova janela.',
+    );
+  };
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -270,6 +390,69 @@ export default function CityAssemblyModal({
                       </div>
                     ))}
                 </div>
+                <button
+                    className="auth-submit"
+                    type="button"
+                    onClick={() => void toggleResidents()}
+                >
+                    {areResidentsOpen ? 'Fechar moradores' : 'Ver moradores'}
+                </button>
+                {areResidentsOpen && (
+                    <section className="municipal-residents" aria-labelledby="municipal-residents-title">
+                      <h4 id="municipal-residents-title">Moradores da cidade</h4>
+                      {isLoadingResidents && <p>Carregando moradores…</p>}
+                      {residentsError && <p className="auth-message auth-error" role="alert">{residentsError}</p>}
+                      {residentDetails && (
+                        <>
+                          <h5>Grupos de população</h5>
+                          <div className="municipal-resident-groups-wrap">
+                            <table className="municipal-resident-groups">
+                              <thead>
+                                <tr><th>Grupo</th><th>Pessoas</th><th>QA média</th></tr>
+                              </thead>
+                              <tbody>
+                                {residentDetails.groups.map((group) => (
+                                  <tr key={`${group.status}-${group.educationLevel}`}>
+                                    <th scope="row">
+                                      {group.status === 'active' ? 'Ativos' : 'Dependentes'} ·{' '}
+                                      {educationNames[group.educationLevel]}
+                                    </th>
+                                    <td>{number.format(group.people)}</td>
+                                    <td>
+                                      {group.people > 0
+                                        ? number.format(group.averageQualification)
+                                        : '—'}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                          <h5>Moradores extraordinários</h5>
+                          {residentDetails.extraordinaryResidents.length === 0 ? (
+                            <p>Nenhum morador extraordinário nesta cidade.</p>
+                          ) : (
+                            <div className="municipal-extraordinary-residents">
+                              {residentDetails.extraordinaryResidents.map((person) => (
+                                <div className="municipal-extraordinary-resident" key={person.id}>
+                                  <span>
+                                    {person.name} · {number.format(person.age)} anos ·{' '}
+                                    {person.status === 'active' ? 'Ativo' : 'Dependente'}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleViewResident(person)}
+                                  >
+                                    Visualizar
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </section>
+                )}
               </>
             )}
           </section>

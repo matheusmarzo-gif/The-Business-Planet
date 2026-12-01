@@ -111,6 +111,7 @@ import {
   getAccountingStockLossByProduct,
   estimateConstructionMaterialValue,
   estimateInventoryValue,
+  getEstimatedInventoryUnitCost,
   estimateBlendedUnitCost,
   estimateProductionUnitCost,
   getShopProductUnitCostEstimate,
@@ -12360,10 +12361,15 @@ async function start() {
       response.status(400).json({ error: 'invalid_residence' });
       return;
     }
+    const userId = authenticatedUserIds.get(request);
+    if (!userId) {
+      response.status(401).json({ error: 'unauthorized' });
+      return;
+    }
 
     void pool
-      .query<{ building_type: string; tile_x: number; tile_y: number }>(
-        'SELECT building_type, tile_x, tile_y FROM all_buildings WHERE id = $1',
+      .query<{ building_type: string; tile_x: number; tile_y: number; city_id: string }>(
+        'SELECT building_type, tile_x, tile_y, city_id FROM all_buildings WHERE id = $1',
         [request.params.id],
       )
       .then(async ({ rows }) => {
@@ -12421,6 +12427,30 @@ async function start() {
            HAVING SUM(GREATEST(COALESCE(stock.quantity, 0) - setting.minimum_stock, 0)) > 0`,
           [rows[0].tile_x, rows[0].tile_y],
         );
+        const [productCostRows, marketPriceRows] = await Promise.all([
+          pool.query<{ product_id: string; unit_cost: number }>(
+            `SELECT product_id, unit_cost::float8 AS unit_cost
+             FROM player_product_costs
+             WHERE user_id = $1`,
+            [userId],
+          ),
+          pool.query<{ product_id: string; average_price: number }>(
+            `SELECT settings.product_id, AVG(settings.price)::float8 AS average_price
+             FROM warehouse_product_settings settings
+             JOIN all_buildings building ON building.id = settings.building_id
+             WHERE settings.mode = 'sell'
+               AND settings.price > 0
+               AND building.city_id = $1
+             GROUP BY settings.product_id`,
+            [rows[0].city_id],
+          ),
+        ]);
+        const productCosts = new Map(
+          productCostRows.rows.map((row) => [row.product_id, Number(row.unit_cost)]),
+        );
+        const marketPrices = new Map(
+          marketPriceRows.rows.map((row) => [row.product_id, Number(row.average_price)]),
+        );
         response.json({
           demand: {
             lastDay: demandRows.rows[0]?.day ?? null,
@@ -12444,6 +12474,10 @@ async function start() {
           averagePrices: averagePriceRows.rows.map((row) => ({
             productId: row.product_id,
             averagePrice: Number(row.average_price),
+          })),
+          estimatedUnitCosts: PRODUCTS.map((product) => ({
+            productId: product.id,
+            unitCost: getEstimatedInventoryUnitCost(product.id, productCosts, marketPrices),
           })),
         });
       })

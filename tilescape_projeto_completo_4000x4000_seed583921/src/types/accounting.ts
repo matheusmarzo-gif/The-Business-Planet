@@ -258,6 +258,21 @@ export function getShopProductUnitCostEstimate(
   return productId ? productUnitCosts.get(productId) ?? null : null;
 }
 
+export function getEstimatedInventoryUnitCost(
+  productId: string,
+  productUnitCosts: ReadonlyMap<string, number>,
+  fallbackMarketPrices: ReadonlyMap<string, number>,
+): number | null {
+  const unitCost =
+    productUnitCosts.get(productId) ??
+    fallbackMarketPrices.get(productId) ??
+    null;
+  if (unitCost !== null && (!Number.isFinite(unitCost) || unitCost < 0)) {
+    throw new RangeError('O custo unitário estimado do estoque é inválido.');
+  }
+  return unitCost;
+}
+
 export function estimateConstructionMaterialValue(
   cost: ResidenceCost,
   productUnitCosts: ReadonlyMap<string, number>,
@@ -291,8 +306,7 @@ export function estimateInventoryValue(
   let total = 0;
   for (const [productId, quantity] of inventoryQuantities) {
     const unitCost =
-      productUnitCosts.get(productId) ??
-      fallbackMarketPrices.get(productId) ??
+      getEstimatedInventoryUnitCost(productId, productUnitCosts, fallbackMarketPrices) ??
       0;
     if (
       !Number.isFinite(quantity) ||

@@ -535,6 +535,8 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   const [warehouseError, setWarehouseError] = useState('');
   const [warehouseStock, setWarehouseStock] = useState<Map<string, number>>(new Map());
   const [warehouseAveragePrices, setWarehouseAveragePrices] = useState<Map<string, number>>(new Map());
+  const [warehouseEstimatedUnitCosts, setWarehouseEstimatedUnitCosts] =
+    useState<Map<string, number | null>>(new Map());
   const [warehouseStockLoaded, setWarehouseStockLoaded] = useState(false);
   const [warehouseDemand, setWarehouseDemand] = useState<WarehouseDemand | null>(null);
   const [isSearchingSuppliers, setIsSearchingSuppliers] = useState(false);
@@ -1169,6 +1171,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     setWarehouseAutomationLoaded(false);
     setWarehouseStock(new Map());
     setWarehouseAveragePrices(new Map());
+    setWarehouseEstimatedUnitCosts(new Map());
     setWarehouseStockLoaded(false);
     setWarehouseDemand(null);
     setWarehouseSupplierMessage('');
@@ -1570,6 +1573,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
         automation: WarehouseAutomationSettings;
         stock: { productId: string; quantity: number }[];
         averagePrices: { productId: string; averagePrice: number }[];
+        estimatedUnitCosts: { productId: string; unitCost: number | null }[];
         demand: WarehouseDemand;
       }>(`/api/residential-buildings/${buildingId}/warehouse`);
       if (requestVersion !== warehouseSelectionRequestRef.current) return false;
@@ -1582,6 +1586,9 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       setWarehouseStock(new Map(result.stock.map((item) => [item.productId, item.quantity])));
       setWarehouseAveragePrices(
         new Map(result.averagePrices.map((item) => [item.productId, item.averagePrice])),
+      );
+      setWarehouseEstimatedUnitCosts(
+        new Map(result.estimatedUnitCosts.map((item) => [item.productId, item.unitCost])),
       );
       setWarehouseStockLoaded(true);
       setWarehouseError('');
@@ -3284,6 +3291,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
             settings={warehouseSettings}
             stock={warehouseStock}
             averagePrices={warehouseAveragePrices}
+            estimatedUnitCosts={warehouseEstimatedUnitCosts}
             demand={warehouseDemand}
             isSaving={isSavingWorkSettings}
             isSearchingSuppliers={isSearchingSuppliers}

@@ -21,6 +21,7 @@ interface WarehousePanelProps {
   settings: Map<string, WarehouseProductSetting>;
   stock: Map<string, number>;
   averagePrices: Map<string, number>;
+  estimatedUnitCosts: Map<string, number | null>;
   demand: WarehouseDemand | null;
   isSaving: boolean;
   isSearchingSuppliers: boolean;
@@ -42,6 +43,7 @@ interface Draft {
 
 const number = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
 const volume = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 3 });
+const unitCost = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 6 });
 
 export default function WarehousePanel({
   building,
@@ -51,6 +53,7 @@ export default function WarehousePanel({
   settings,
   stock,
   averagePrices,
+  estimatedUnitCosts,
   demand,
   isSaving,
   isSearchingSuppliers,
@@ -191,6 +194,7 @@ export default function WarehousePanel({
           <span>Produto</span>
           <span>Estoque</span>
           <span>Preço médio</span>
+          <span>Custo estimado</span>
           <span>Estoque Máximo Desejável</span>
           <span>Estoque Mínimo Desejável</span>
           <span>Valor (C$)</span>
@@ -200,6 +204,7 @@ export default function WarehousePanel({
         {filteredProducts.map((product) => {
           const draft = draftFor(product.id);
           const averagePrice = averagePrices.get(product.id);
+          const estimatedUnitCost = estimatedUnitCosts.get(product.id) ?? null;
           const quantity = stock.get(product.id) ?? 0;
           const totalWeight = quantity * product.weightKg;
           const totalVolume = quantity * product.volumeM3;
@@ -218,6 +223,11 @@ export default function WarehousePanel({
                 {averagePrice !== undefined
                   ? `C$ ${number.format(averagePrice)}`
                   : '—'}
+              </span>
+              <span>
+                {estimatedUnitCost === null
+                  ? '—'
+                  : `C$ ${unitCost.format(estimatedUnitCost)} / un.`}
               </span>
               <input
                 type="text"

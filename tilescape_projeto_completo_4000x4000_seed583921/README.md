@@ -605,9 +605,11 @@ inclusive para a conta Master; armazéns adicionais seguem as regras normais de
 construção. A autorização do primeiro armazém é persistida no servidor e não
 volta após demolição. Ao clicar em um armazém concluído, use **Produtos e
 estoque** no painel lateral para abrir a lista de todos os produtos com o
-estoque atual e, para cada um, o
+estoque atual, o custo estimado por unidade e, para cada um, o
 **Estoque Máximo Desejável**, o **Estoque Mínimo Desejável**, o valor e se é de
 venda ou compra (somente o dono edita; cada linha tem seu botão **Salvar**).
+O custo estimado prioriza a estimativa unitária do jogador na aba Produto e
+usa como fallback a média dos preços anunciados na cidade, como no Contábil.
 O máximo aceita um número ou **MAX** (padrão), que deixa o limite a cargo do
 espaço natural de 50 m³; o mínimo é o estoque que o armazém preserva ao vender
 ou abastecer suas construções ligadas. A busca filtra produtos pelo nome. O

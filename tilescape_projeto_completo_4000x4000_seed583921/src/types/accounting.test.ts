@@ -7,6 +7,7 @@ import {
   estimateInventoryValue,
   estimateBlendedUnitCost,
   estimateProductionUnitCost,
+  getEstimatedInventoryUnitCost,
   getAccountingStockLossByProduct,
   getAccountingFarmWorkPointsNeeded,
   getShopProductUnitCostEstimate,
@@ -239,6 +240,20 @@ test('values stock by estimated unit cost before falling back to market prices',
     ),
     40520,
   );
+});
+
+test('resolves inventory unit costs from player estimates, then market prices', () => {
+  const productCosts = new Map([
+    ['stone', 300],
+  ]);
+  const marketPrices = new Map([
+    ['stone', 100],
+    ['wood', 10],
+  ]);
+
+  assert.equal(getEstimatedInventoryUnitCost('stone', productCosts, marketPrices), 300);
+  assert.equal(getEstimatedInventoryUnitCost('wood', productCosts, marketPrices), 10);
+  assert.equal(getEstimatedInventoryUnitCost('unknown', productCosts, marketPrices), null);
 });
 
 test('rejects invalid inputs for estimated shop net revenue', () => {

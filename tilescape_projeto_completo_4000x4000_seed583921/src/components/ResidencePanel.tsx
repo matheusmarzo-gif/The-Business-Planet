@@ -40,6 +40,8 @@ import {
   SCHOOL_RULES,
   isSchoolType,
   type SchoolClassSummary,
+  type SchoolEnrollmentSimulation,
+  type SchoolEnrollmentSimulationSettings,
   type SchoolSummary,
 } from '../types/schools';
 import {
@@ -79,6 +81,10 @@ interface ResidencePanelProps {
   }) => void;
   onLoadSchoolSummary: (buildingId: string) => Promise<SchoolSummary>;
   onLoadSchoolClasses: (buildingId: string) => Promise<SchoolClassSummary[]>;
+  onSimulateSchoolEnrollment: (
+    buildingId: string,
+    settings: SchoolEnrollmentSimulationSettings,
+  ) => Promise<SchoolEnrollmentSimulation>;
   onChangeSchoolCycle: (action: 'start' | 'stop') => void;
   onSimulateSale: (
     settings: {
@@ -144,7 +150,7 @@ const monthNames = [
   'Dezembro',
 ];
 const educationNames = [
-  'Sem estudo',
+  'Sem escolaridade',
   'Escolaridade nível 1',
   'Escolaridade nível 2',
   'Escolaridade nível 3',
@@ -241,6 +247,7 @@ export default function ResidencePanel({
   onSaveSchoolSettings,
   onLoadSchoolSummary,
   onLoadSchoolClasses,
+  onSimulateSchoolEnrollment,
   onChangeSchoolCycle,
   onSimulateSale,
   onSimulateHiring,
@@ -308,6 +315,10 @@ export default function ResidencePanel({
   const [isSchoolClassesOpen, setIsSchoolClassesOpen] = useState(false);
   const [isLoadingSchoolClasses, setIsLoadingSchoolClasses] = useState(false);
   const [schoolClassesError, setSchoolClassesError] = useState('');
+  const [schoolEnrollmentSimulation, setSchoolEnrollmentSimulation] =
+    useState<SchoolEnrollmentSimulation | null>(null);
+  const [isSimulatingSchoolEnrollment, setIsSimulatingSchoolEnrollment] = useState(false);
+  const [schoolEnrollmentSimulationError, setSchoolEnrollmentSimulationError] = useState('');
   const [saleSimulationMessage, setSaleSimulationMessage] = useState('');
   const [isSimulatingSale, setIsSimulatingSale] = useState(false);
   const saleSimulationRequestId = useRef(0);
@@ -1430,7 +1441,10 @@ export default function ResidencePanel({
                 step={0.01}
                 value={price}
                 disabled={!isOwner || isSaving || building.schoolCycleActive}
-                onChange={(event) => setPrice(event.target.value)}
+                onChange={(event) => {
+                  setPrice(event.target.value);
+                  setSchoolEnrollmentSimulation(null);
+                }}
               />
             </label>
             {isOwner && (
@@ -1439,6 +1453,60 @@ export default function ResidencePanel({
               </button>
             )}
           </form>
+          {isOwner && building.status === 'completed' && (
+            <div className="work-settings">
+              <button
+                type="button"
+                disabled={isSaving || isSimulatingSchoolEnrollment}
+                onClick={() => {
+                  setIsSimulatingSchoolEnrollment(true);
+                  setSchoolEnrollmentSimulation(null);
+                  setSchoolEnrollmentSimulationError('');
+                  void onSimulateSchoolEnrollment(building.id, {
+                    classSize: Number(schoolClassSize),
+                    minimumStudentQualification: Number(schoolMinimumStudentQualification),
+                    price: Number(price),
+                  })
+                    .then(setSchoolEnrollmentSimulation)
+                    .catch((simulationError: unknown) => {
+                      setSchoolEnrollmentSimulationError(
+                        simulationError instanceof Error
+                          ? simulationError.message
+                          : 'Não foi possível simular o número de alunos.',
+                      );
+                    })
+                    .finally(() => setIsSimulatingSchoolEnrollment(false));
+                }}
+              >
+                {isSimulatingSchoolEnrollment ? 'Simulando alunos…' : 'Simular número de alunos'}
+              </button>
+              <small>
+                A prévia considera os professores atualmente contratados e as escolas com ciclo
+                ativo na cidade.
+              </small>
+              {schoolEnrollmentSimulation && (
+                <small role="status">
+                  Estimativa: {number.format(schoolEnrollmentSimulation.students)} aluno(s) para{' '}
+                  {number.format(schoolEnrollmentSimulation.capacity)} vaga(s)
+                  {schoolEnrollmentSimulation.capacity > 0
+                    ? ` (${percentNumber.format(
+                        (schoolEnrollmentSimulation.students /
+                          schoolEnrollmentSimulation.capacity) *
+                          100,
+                      )}% de ocupação). ${
+                        schoolEnrollmentSimulation.students >=
+                        schoolEnrollmentSimulation.capacity
+                          ? 'As turmas devem lotar.'
+                          : 'As turmas não devem lotar.'
+                      }`
+                    : '. Nenhuma turma tem professor contratado.'}
+                </small>
+              )}
+              {schoolEnrollmentSimulationError && (
+                <p role="alert">{schoolEnrollmentSimulationError}</p>
+              )}
+            </div>
+          )}
           <form
             className="work-settings"
             onSubmit={(event) => {
@@ -1459,7 +1527,10 @@ export default function ResidencePanel({
                 step={1}
                 value={schoolClassSize}
                 disabled={!isOwner || isSaving || building.schoolCycleActive}
-                onChange={(event) => setSchoolClassSize(event.target.value)}
+                onChange={(event) => {
+                  setSchoolClassSize(event.target.value);
+                  setSchoolEnrollmentSimulation(null);
+                }}
               />
             </label>
             <label>
@@ -1470,7 +1541,10 @@ export default function ResidencePanel({
                 step={0.01}
                 value={schoolMinimumStudentQualification}
                 disabled={!isOwner || isSaving}
-                onChange={(event) => setSchoolMinimumStudentQualification(event.target.value)}
+                onChange={(event) => {
+                  setSchoolMinimumStudentQualification(event.target.value);
+                  setSchoolEnrollmentSimulation(null);
+                }}
               />
             </label>
             <label>

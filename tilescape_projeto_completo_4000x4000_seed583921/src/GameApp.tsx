@@ -95,7 +95,12 @@ import type {
 } from './types/performanceLog';
 import type { WebSocketTrafficSnapshot } from './types/websocketTraffic';
 import type { ResidenceBenefitCalculation } from './types/residence-relocation';
-import type { SchoolClassSummary, SchoolSummary } from './types/schools';
+import type {
+  SchoolClassSummary,
+  SchoolEnrollmentSimulation,
+  SchoolEnrollmentSimulationSettings,
+  SchoolSummary,
+} from './types/schools';
 import { loadCommerceDiagnostics, saveCommerceDiagnostics } from './utils/commerceDiagnosticsStorage';
 import { applyEntityDelta, applyWorldBuildingDelta } from './types/worldSync';
 import { createMapGenerator } from './utils/mapGenerator';
@@ -1998,6 +2003,14 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       )).classes,
     [],
   );
+  const simulateSchoolEnrollment = useCallback(
+    (buildingId: string, settings: SchoolEnrollmentSimulationSettings) =>
+      cityRequest<SchoolEnrollmentSimulation>(
+        `/api/residential-buildings/${buildingId}/simulate-school-enrollment`,
+        { method: 'POST', body: JSON.stringify(settings) },
+      ),
+    [],
+  );
   const changeSchoolCycle = async (
     buildingId: string,
     action: 'start' | 'stop',
@@ -3080,6 +3093,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
             }
             onLoadSchoolSummary={loadSchoolSummary}
             onLoadSchoolClasses={loadSchoolClasses}
+            onSimulateSchoolEnrollment={simulateSchoolEnrollment}
             onChangeSchoolCycle={(action) =>
               void changeSchoolCycle(selectedResidence.id, action)
             }

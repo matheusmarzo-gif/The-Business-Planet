@@ -13,6 +13,7 @@ import {
   getSchoolEfficiencyIncrement,
   SCHOOL_RULES,
   type SchoolBasketCosts,
+  type SchoolEnrollmentSimulation,
   type SchoolEducationLevel,
   type SchoolType,
 } from '../src/types/schools.js';
@@ -662,6 +663,55 @@ function allocateSchoolEnrollments(
     }
   }
   return enrollments;
+}
+
+export async function simulateSchoolEnrollment(
+  client: PoolClient,
+  input: {
+    schoolId: string;
+    schools: readonly SchoolSystemBuilding[];
+    residences: readonly SchoolSystemResidence[];
+    demandByProduct: ReadonlyMap<string, number>;
+    averagePrices: ReadonlyMap<string, number>;
+    shops: readonly Pick<SalesShop, 'cityId' | 'productId' | 'price'>[];
+    history: readonly CityProductSale[];
+  },
+): Promise<SchoolEnrollmentSimulation> {
+  const schools = input.schools.filter((school) => school.cycleActive);
+  const targetSchool = schools.find((school) => school.id === input.schoolId);
+  if (!targetSchool) {
+    throw new Error('A escola selecionada não está disponível para a simulação.');
+  }
+  const cityIds = [...new Set(schools.map((school) => school.cityId))];
+  const workforceBySchool = await getSchoolWorkforce(client, schools);
+  const sources = await loadStudentSources(client, cityIds);
+  const basketCostsByCity = new Map(
+    cityIds.map((cityId) => [
+      cityId,
+      getSchoolBasketCosts(
+        cityId,
+        input.demandByProduct,
+        input.averagePrices,
+        input.shops,
+        input.history,
+      ),
+    ]),
+  );
+  const enrollments = allocateSchoolEnrollments(
+    sources,
+    schools,
+    workforceBySchool,
+    new Map(input.residences.map((residence) => [residence.id, residence])),
+    basketCostsByCity,
+  );
+  const teacherCount = workforceBySchool.get(targetSchool.id)?.teacherCount ?? 0;
+  return {
+    students: enrollments
+      .filter((enrollment) => enrollment.schoolId === targetSchool.id)
+      .reduce((total, enrollment) => total + enrollment.students, 0),
+    teacherCount,
+    capacity: teacherCount * targetSchool.classSize,
+  };
 }
 
 function rebalanceCohorts(

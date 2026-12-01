@@ -123,8 +123,17 @@ A prévia **Simular contratação** considera a QA mínima configurada: moradore
 comuns são avaliados pela QA média da residência, e moradores extraordinários
 pela QA individual.
 A jornada é fixa em 8 horas. Moradores dependentes podem frequentar escolas do
-nível correspondente, e a matrícula diária considera vagas, custo da diária,
+nível correspondente: a Escola I recebe dependentes sem escolaridade; as
+Escolas II, III e IV recebem quem concluiu, respectivamente, as Escolas I, II
+e III. “Sem escolaridade” é o grupo inicial da população, não um nível escolar
+0. A matrícula diária considera qualificação mínima, vagas, custo da diária,
 renda, cesta de consumo, distância e benefício associado.
+
+O botão **Simular número de alunos**, abaixo de **Salvar diária**, estima a
+matrícula com as configurações atuais do painel e considera professores já
+contratados e escolas concorrentes com ciclo ativo na cidade. Mostra o número
+estimado de alunos em relação às vagas disponíveis e indica se as turmas devem
+lotar; é uma prévia somente de leitura.
 
 O dono inicia o ciclo pelo botão **Iniciar ciclo de ensino**. Enquanto ele
 estiver ativo, não é possível alterar o número desejado de professores, o

@@ -7,8 +7,17 @@ import {
   getSchoolRoomInfluence,
   getSchoolEfficiencyIncrement,
   parseSchoolCycleAction,
+  parseSchoolEnrollmentSimulationSettings,
   parseSchoolSettings,
+  SCHOOL_RULES,
 } from './schools.js';
+
+test('school I accepts residents with no schooling before they graduate to level I', () => {
+  assert.equal(SCHOOL_RULES.school_i.educationLevel, 0);
+  assert.equal(SCHOOL_RULES.school_ii.educationLevel, 1);
+  assert.equal(SCHOOL_RULES.school_iii.educationLevel, 2);
+  assert.equal(SCHOOL_RULES.school_iv.educationLevel, 3);
+});
 
 test('school room influence follows the requested class-size curve', () => {
   assert.equal(getSchoolRoomInfluence(80), 0.2);
@@ -70,6 +79,33 @@ test('school settings reject out-of-range class sizes and invalid qualification 
     classSize: 40,
     minimumStudentQualification: Number.POSITIVE_INFINITY,
     minimumTeacherQualification: 0,
+  }), null);
+});
+
+test('school enrollment simulation settings validate class size, student QA, and daily fee', () => {
+  assert.deepEqual(parseSchoolEnrollmentSimulationSettings({
+    classSize: 40,
+    minimumStudentQualification: 0,
+    price: 25,
+  }), {
+    classSize: 40,
+    minimumStudentQualification: 0,
+    price: 25,
+  });
+  assert.equal(parseSchoolEnrollmentSimulationSettings({
+    classSize: 81,
+    minimumStudentQualification: 0,
+    price: 25,
+  }), null);
+  assert.equal(parseSchoolEnrollmentSimulationSettings({
+    classSize: 40,
+    minimumStudentQualification: -1,
+    price: 25,
+  }), null);
+  assert.equal(parseSchoolEnrollmentSimulationSettings({
+    classSize: 40,
+    minimumStudentQualification: 0,
+    price: 0,
   }), null);
 });
 

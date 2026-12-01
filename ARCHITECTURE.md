@@ -100,8 +100,11 @@ cidade e listando seus moradores extraordinários. **Visualizar** abre os dados
 completos de um morador extraordinário em uma nova janela. A rota autenticada
 `GET /api/cities/:id/residents` fornece esse resumo municipal.
 As escolas I–IV ficam na categoria **Prefeitura**. Apenas dependentes podem
-estudar; a alocação diária considera nível escolar, qualificação mínima, vagas
-dos professores, custo da cesta aplicável, renda, preço, apreço e distância.
+estudar; a Escola I recebe moradores sem escolaridade (armazenados internamente
+com `education_level = 0`), e as Escolas II–IV recebem quem concluiu,
+respectivamente, as Escolas I–III. Não há um nível escolar “0”. A alocação
+diária considera qualificação mínima, vagas dos professores, custo da cesta
+aplicável, renda, preço, apreço e distância.
 Professores são trabalhadores normais e estão sujeitos ao QA mínimo configurado
 pelo dono. A prévia de contratação usa o mesmo limite de QA, avaliando
 moradores comuns pela média da residência e moradores extraordinários pela QA
@@ -124,8 +127,11 @@ nível. A rota
 `GET /api/residential-buildings/:id/school-summary` fornece alunos, professores,
 progresso médio, receita da última diária e data do último processamento;
 `GET /api/residential-buildings/:id/school-classes` retorna os dados de cada
-turma. Como NPCs não têm carteiras individuais, a receita da escola é creditada
-ao dono sem débito separado dos alunos.
+turma. **Simular número de alunos** calcula uma previsão somente de leitura
+com as configurações do painel, os professores contratados e as escolas com
+ciclo ativo na cidade, usando a mesma alocação e os mesmos critérios do
+processamento diário. Como NPCs não têm carteiras individuais, a receita da
+escola é creditada ao dono sem débito separado dos alunos.
 Na alocação diária de empregos, as residências concluídas com moradores são
 processadas por apreço interno decrescente; em empate, por bem-estar decrescente
 e, persistindo o empate, por ID crescente.
@@ -1290,6 +1296,7 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `GET /api/residential-buildings/:id/residents` | Autenticado | Retorna os dez grupos de população da residência e seus moradores extraordinários, com status, escolaridade, QA, idade e local de trabalho; aceita somente residências concluídas. |
 | `GET /api/residential-buildings/:id/school-summary` | Autenticado | Para escolas, retorna alunos matriculados, contagem de professores, progresso médio em meses, eficiência média das turmas, receita da última diária e data do último processamento. |
 | `GET /api/residential-buildings/:id/school-classes` | Autenticado | Retorna por turma o professor (QA), número e QA média dos alunos, a QA final estimada pela fórmula escolar e eficiência acumulada. |
+| `POST /api/residential-buildings/:id/simulate-school-enrollment` | Dono de escola concluída | Simula, sem persistir alterações, a matrícula prevista com tamanho de turma, QA mínima de aluno e diária informados pelo painel; usa professores atualmente contratados, escolas ativas concorrentes e os mesmos critérios de matrícula diária. |
 | `GET /api/wallet` | Autenticado | Cria a carteira sem saldo prévio com C$ 25.000 (idempotente), preserva saldos existentes e retorna `{ balance }`. |
 | `GET /api/accounting?days=1\|7\|30&week=0\|1\|2\|3\|4&city=<uuid>` | Autenticado | Retorna relatórios detalhados no período selecionado e o resumo financeiro da semana indicada (0 = atual, 4 = quatro semanas antes), além de funcionários empregados e estimativas atuais do valor da empresa e do estoque. `city` filtra todos os relatórios detalhados; omitido, retorna o geral. O resumo patrimonial permanece global e inclui valor total e distribuição por cidade, percentuais, tiles e a cobrança anual mais recente. Lojas e construções produtivas incluem funcionários atuais/desejados, jornada, salário e técnica atual/mínima para edição na interface; lojas incluem o preço atual de venda. A aba comercial calcula receita líquida com custos médios diários persistidos; a aba Residências retorna benefício associado para residências concluídas e aluguel atual por pessoa; a aba Produto agrega estoque, produção, comércio entre jogadores e consumo residencial/industrial, além do custo unitário estimado. |
 | `GET /api/rankings?days=30\|365` | Autenticado | Retorna rankings globais com os 30 primeiros e a posição do jogador atual, se estiver fora do top 30: valor estimado da empresa, área total das construções, quantidade de tiles de estrada, vendas/produção por produto, lucro e investimentos no período selecionado. |

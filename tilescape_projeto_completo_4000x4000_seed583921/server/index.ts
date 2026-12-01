@@ -172,11 +172,12 @@ import {
   getExpectedFinalSchoolQualification,
   isSchoolType,
   parseSchoolCycleAction,
+  parseSchoolEnrollmentSimulationSettings,
   parseSchoolSettings,
   SCHOOL_TYPES,
   type SchoolType,
 } from '../src/types/schools.js';
-import { runSchoolSystem } from './school-system.js';
+import { runSchoolSystem, simulateSchoolEnrollment } from './school-system.js';
 import {
   nextEfficiencyPenalty,
   planProduction,
@@ -13337,6 +13338,186 @@ async function start() {
       }
     });
   });
+  app.post(
+    '/api/residential-buildings/:id/simulate-school-enrollment',
+    requireAuth,
+    (request, response) => {
+      const userId = authenticatedUserIds.get(request);
+      const settings = parseSchoolEnrollmentSimulationSettings(request.body);
+      if (!residenceIdPattern.test(request.params.id) || !settings) {
+        response.status(400).json({ error: 'invalid_school_simulation_settings' });
+        return;
+      }
+      if (!userId) {
+        response.status(401).json({ error: 'unauthorized' });
+        return;
+      }
+
+      void (async () => {
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+          const { rows: selectedRows } = await client.query<{
+            city_id: string;
+            created_by: string;
+            building_type: ResidenceType;
+            status: ResidentialBuilding['status'];
+          }>(
+            `SELECT city_id, created_by, building_type, status
+             FROM all_buildings
+             WHERE id = $1`,
+            [request.params.id],
+          );
+          const selected = selectedRows[0];
+          if (!selected) {
+            await client.query('ROLLBACK');
+            response.status(404).json({ error: 'school_not_found' });
+            return;
+          }
+          if (!isSchoolType(selected.building_type)) {
+            await client.query('ROLLBACK');
+            response.status(400).json({ error: 'not_a_school' });
+            return;
+          }
+          if (selected.status !== 'completed') {
+            await client.query('ROLLBACK');
+            response.status(409).json({ error: 'school_not_completed' });
+            return;
+          }
+          if (selected.created_by !== userId) {
+            await client.query('ROLLBACK');
+            response.status(403).json({ error: 'school_not_owned' });
+            return;
+          }
+
+          const { rows } = await client.query<ResidentialBuildingRow & { created_by: string }>(
+            `SELECT ${ALL_BUILDING_COLUMNS}, created_by
+             FROM all_buildings
+             WHERE city_id = $1 AND status = 'completed'`,
+            [selected.city_id],
+          );
+          const schools = rows.flatMap((building) =>
+            isSchoolType(building.building_type)
+              ? [{
+                  id: building.id,
+                  cityId: building.city_id,
+                  ownerId: building.created_by,
+                  type: building.building_type,
+                  x: building.tile_x,
+                  y: building.tile_y,
+                  price: building.id === request.params.id ? settings.price : building.price,
+                  classSize:
+                    building.id === request.params.id
+                      ? settings.classSize
+                      : building.school_class_size,
+                  minimumStudentQualification:
+                    building.id === request.params.id
+                      ? settings.minimumStudentQualification
+                      : building.school_min_student_qa,
+                  cycleActive:
+                    building.id === request.params.id || building.school_cycle_active,
+                  classCount: building.desired_workers,
+                }]
+              : [],
+          );
+          const residences = rows.flatMap((building) => {
+            const definition = getResidenceDefinition(building.building_type);
+            return definition?.kind === 'residence'
+              ? [{
+                  id: building.id,
+                  cityId: building.city_id,
+                  type: building.building_type,
+                  x: building.tile_x,
+                  y: building.tile_y,
+                  averageIncome: building.average_income,
+                }]
+              : [];
+          });
+          const shopRows = rows.filter((building) => {
+            const definition = getResidenceDefinition(building.building_type);
+            return definition?.kind === 'shop' && Boolean(definition.stockProductId);
+          });
+          const shops = shopRows.flatMap((building) => {
+            const productId = getResidenceDefinition(building.building_type)?.stockProductId;
+            return productId
+              ? [{
+                  cityId: building.city_id,
+                  productId,
+                  price: building.price,
+                }]
+              : [];
+          });
+          const shopTypes = [...new Set(shopRows.map((building) => building.building_type))];
+          const { rows: worldRows } = await client.query<{ day: string }>(
+            `SELECT to_char(world_time AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day
+             FROM world_state
+             WHERE id = 1`,
+          );
+          const world = worldRows[0];
+          if (!world) {
+            throw new Error('O relógio do mundo não está disponível para a simulação escolar.');
+          }
+          const { rows: salesRows } = shopTypes.length > 0
+            ? await client.query<{
+                building_type: ResidenceType;
+                units_sold: number;
+                sale_price: number;
+              }>(
+                `SELECT shop.building_type, history.units_sold, history.sale_price
+                 FROM commerce_history history
+                 JOIN all_buildings shop ON shop.id = history.building_id
+                 WHERE shop.city_id = $1
+                   AND history.day >= $2::date - $4::integer
+                   AND history.day < $2::date
+                   AND shop.status = 'completed'
+                   AND shop.building_type = ANY($3::text[])`,
+                [
+                  selected.city_id,
+                  world.day,
+                  shopTypes,
+                  GAME_RULES.consumption.averagePriceWindowDays,
+                ],
+              )
+            : { rows: [] };
+          const history: CityProductSale[] = salesRows.flatMap((sale) => {
+            const productId = getResidenceDefinition(sale.building_type)?.stockProductId;
+            return productId
+              ? [{
+                  cityId: selected.city_id,
+                  productId,
+                  unitsSold: sale.units_sold,
+                  price: sale.sale_price,
+                }]
+              : [];
+          });
+          const averagePrices = getCityProductAveragePrices(shops, history);
+          const simulation = await simulateSchoolEnrollment(client, {
+            schoolId: request.params.id,
+            schools,
+            residences,
+            demandByProduct: demandBasicByProduct,
+            averagePrices,
+            shops,
+            history,
+          });
+          await client.query('COMMIT');
+          response.json(simulation);
+        } catch (error) {
+          await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+            console.error('Não foi possível reverter a simulação escolar:', rollbackError);
+          });
+          throw error;
+        } finally {
+          client.release();
+        }
+      })().catch((error: unknown) => {
+        console.error('Não foi possível simular o número de alunos da escola:', error);
+        if (!response.headersSent) {
+          response.status(503).json({ error: 'school_simulation_unavailable' });
+        }
+      });
+    },
+  );
   app.patch('/api/residential-buildings/:id/school-settings', requireAuth, (request, response) => {
     const userId = authenticatedUserIds.get(request);
     const settings = parseSchoolSettings(request.body);

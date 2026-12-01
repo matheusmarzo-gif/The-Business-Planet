@@ -1,6 +1,7 @@
 import { MIN_SHOP_PRICE, MAX_SHOP_PRICE } from './commerce.js';
 
 export type SchoolType = 'school_i' | 'school_ii' | 'school_iii' | 'school_iv';
+// Stored education level 0 represents residents with no schooling.
 export type SchoolEducationLevel = 0 | 1 | 2 | 3;
 export type SchoolCycleAction = 'start' | 'stop';
 export const SCHOOL_TYPES: readonly SchoolType[] = [
@@ -86,6 +87,18 @@ export interface SchoolSettings {
   minimumTeacherQualification: number;
 }
 
+export interface SchoolEnrollmentSimulationSettings {
+  classSize: number;
+  minimumStudentQualification: number;
+  price: number;
+}
+
+export interface SchoolEnrollmentSimulation {
+  students: number;
+  teacherCount: number;
+  capacity: number;
+}
+
 export interface SchoolSummary {
   students: number;
   teacherCount: number;
@@ -134,6 +147,31 @@ export interface SchoolEnrollmentShare extends SchoolEnrollmentOption {
 }
 
 const MAX_SCHOOL_QUALIFICATION = 1_000_000_000;
+
+export function parseSchoolEnrollmentSimulationSettings(
+  value: unknown,
+): SchoolEnrollmentSimulationSettings | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const settings = value as Record<string, unknown>;
+  const { classSize, minimumStudentQualification, price } = settings;
+  if (
+    typeof classSize !== 'number' ||
+    !Number.isInteger(classSize) ||
+    classSize < 1 ||
+    classSize > 80 ||
+    typeof minimumStudentQualification !== 'number' ||
+    !Number.isFinite(minimumStudentQualification) ||
+    minimumStudentQualification < 0 ||
+    minimumStudentQualification > MAX_SCHOOL_QUALIFICATION ||
+    typeof price !== 'number' ||
+    !Number.isFinite(price) ||
+    price < MIN_SHOP_PRICE ||
+    price > MAX_SHOP_PRICE
+  ) {
+    return null;
+  }
+  return { classSize, minimumStudentQualification, price };
+}
 
 export function isSchoolType(type: string): type is SchoolType {
   return Object.prototype.hasOwnProperty.call(SCHOOL_RULES, type);

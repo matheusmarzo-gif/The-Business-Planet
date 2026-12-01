@@ -18,7 +18,7 @@ const percent = new Intl.NumberFormat('pt-BR', {
 });
 const number = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
 const educationNames = [
-  'Sem estudo',
+  'Sem escolaridade',
   'Escolaridade nível 1',
   'Escolaridade nível 2',
   'Escolaridade nível 3',

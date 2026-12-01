@@ -8,7 +8,7 @@ import {
 import { RESIDENCES, type ResidenceType } from '../src/types/residence.js';
 import {
   allocateSchoolEnrollmentShares,
-  getPredictedSchoolGain,
+  getExpectedFinalSchoolQualification,
   getSchoolAssociatedBenefit,
   SCHOOL_RULES,
   type SchoolBasketCosts,
@@ -35,6 +35,7 @@ export interface SchoolSystemBuilding {
   price: number;
   classSize: number;
   minimumStudentQualification: number;
+  cycleActive: boolean;
 }
 
 interface StudentSource {
@@ -57,6 +58,8 @@ interface StudentCohort {
   educationLevel: SchoolEducationLevel;
   students: number;
   averageQualification: number;
+  classIndex: number;
+  teacherQualification: number | null;
   progressMonths: number;
   lastStudiedMonth: string | null;
 }
@@ -64,11 +67,14 @@ interface StudentCohort {
 interface SchoolWorkforce {
   teacherCount: number;
   averageTeacherQualification: number;
+  teachers: number[];
 }
 
 interface SchoolEnrollment {
   sourceKey: string;
   schoolId: string;
+  classIndex: number;
+  teacherQualification: number;
   students: number;
   associatedBenefit: number;
 }
@@ -161,47 +167,44 @@ async function getSchoolWorkforce(
        AND workplace_id = ANY($1::uuid[])`,
     [schoolIds],
   );
-  const exceptionalByWorkplaceResidence = new Map<string, number>();
-  const exceptionalQualificationByWorkplace = new Map<string, number>();
+  const exceptionalQualificationsByWorkplaceResidence = new Map<string, number[]>();
   for (const worker of exceptionalRows) {
     const key = `${worker.workplace_id}:${worker.residence_id}`;
-    exceptionalByWorkplaceResidence.set(
-      key,
-      (exceptionalByWorkplaceResidence.get(key) ?? 0) + 1,
-    );
-    exceptionalQualificationByWorkplace.set(
-      worker.workplace_id,
-      (exceptionalQualificationByWorkplace.get(worker.workplace_id) ?? 0) +
-        worker.qualification,
-    );
+    const qualifications = exceptionalQualificationsByWorkplaceResidence.get(key) ?? [];
+    qualifications.push(worker.qualification);
+    exceptionalQualificationsByWorkplaceResidence.set(key, qualifications);
   }
 
-  const totals = new Map<string, { count: number; qualification: number }>();
+  const teachersByWorkplace = new Map(schoolIds.map((schoolId) => [schoolId, [] as number[]]));
   for (const assignment of assignments) {
-    const current = totals.get(assignment.workplace_id) ?? { count: 0, qualification: 0 };
-    const exceptionalCount =
-      exceptionalByWorkplaceResidence.get(
-        `${assignment.workplace_id}:${assignment.residence_id}`,
-      ) ?? 0;
+    const teacherQualifications = teachersByWorkplace.get(assignment.workplace_id);
+    if (!teacherQualifications) continue;
+    const exceptional = exceptionalQualificationsByWorkplaceResidence.get(
+      `${assignment.workplace_id}:${assignment.residence_id}`,
+    ) ?? [];
+    const exceptionalCount = Math.min(assignment.count, exceptional.length);
     const ordinaryCount = Math.max(0, assignment.count - exceptionalCount);
-    current.count += assignment.count;
-    current.qualification +=
-      ordinaryCount * (qualificationByResidence.get(assignment.residence_id) ?? 0);
-    totals.set(assignment.workplace_id, current);
-  }
-  for (const [workplaceId, qualification] of exceptionalQualificationByWorkplace) {
-    const current = totals.get(workplaceId);
-    if (current) current.qualification += qualification;
+    const ordinaryQualification = qualificationByResidence.get(assignment.residence_id) ?? 0;
+    for (let index = 0; index < ordinaryCount; index += 1) {
+      teacherQualifications.push(ordinaryQualification);
+    }
+    teacherQualifications.push(...exceptional.slice(0, exceptionalCount));
   }
   return new Map(
-    [...totals].map(([schoolId, total]) => [
-      schoolId,
-      {
-        teacherCount: total.count,
-        averageTeacherQualification:
-          total.count > 0 ? total.qualification / total.count : 0,
-      },
-    ]),
+    [...teachersByWorkplace].map(([schoolId, teachers]) => {
+      teachers.sort((first, second) => second - first);
+      return [
+        schoolId,
+        {
+          teacherCount: teachers.length,
+          averageTeacherQualification:
+            teachers.length > 0
+              ? teachers.reduce((total, qualification) => total + qualification, 0) / teachers.length
+              : 0,
+          teachers,
+        },
+      ];
+    }),
   );
 }
 
@@ -294,11 +297,14 @@ async function loadCohorts(
     education_level: SchoolEducationLevel;
     students: number;
     average_qualification: number;
+    class_index: number;
+    teacher_qualification: number | null;
     progress_months: number;
     last_studied_month: string | null;
   }>(
     `SELECT id, source_key, residence_id, school_id, education_level, students,
-            average_qualification::float8 AS average_qualification, progress_months,
+            average_qualification::float8 AS average_qualification, class_index,
+            teacher_qualification::float8 AS teacher_qualification, progress_months,
             to_char(last_studied_month, 'YYYY-MM-DD') AS last_studied_month
      FROM school_student_progress
      WHERE residence_id = ANY($1::uuid[])
@@ -313,6 +319,8 @@ async function loadCohorts(
     educationLevel: row.education_level,
     students: row.students,
     averageQualification: row.average_qualification,
+    classIndex: row.class_index,
+    teacherQualification: row.teacher_qualification,
     progressMonths: row.progress_months,
     lastStudiedMonth: row.last_studied_month,
   }));
@@ -359,6 +367,8 @@ function synchronizeStudentCohorts(
         educationLevel: source.educationLevel,
         students: remaining,
         averageQualification: source.averageQualification,
+        classIndex: 0,
+        teacherQualification: 0,
         progressMonths: 0,
         lastStudiedMonth: null,
       });
@@ -397,14 +407,12 @@ async function graduateStudents(
     }
     const source = sourcesByKey.get(cohort.sourceKey);
     if (!source) continue;
-    const newQualification =
-      cohort.averageQualification +
-      getPredictedSchoolGain(
-        school.type,
-        workforce.averageTeacherQualification,
-        cohort.averageQualification,
-        school.classSize,
-      );
+    const newQualification =     getExpectedFinalSchoolQualification(
+      school.type,
+      cohort.teacherQualification ?? workforce.averageTeacherQualification,
+      cohort.averageQualification,
+      school.classSize,
+    );
     const graduation = graduatingBySource.get(cohort.sourceKey) ?? { source, graduates: [] };
     graduation.graduates.push({ cohort, newQualification });
     graduatingBySource.set(cohort.sourceKey, graduation);
@@ -456,6 +464,8 @@ async function graduateStudents(
           educationLevel: (source.educationLevel + 1) as SchoolEducationLevel,
           students: 1,
           averageQualification: graduate.newQualification,
+          classIndex: 0,
+          teacherQualification: 0,
           progressMonths: 0,
           lastStudiedMonth: null,
         });
@@ -488,6 +498,8 @@ async function graduateStudents(
           educationLevel: (source.educationLevel + 1) as SchoolEducationLevel,
           students: graduatedStudents,
           averageQualification: graduatedQualification,
+          classIndex: 0,
+          teacherQualification: 0,
           progressMonths: 0,
           lastStudiedMonth: null,
         });
@@ -579,7 +591,7 @@ function allocateSchoolEnrollments(
   const remainingSeats = new Map(
     schools.map((school) => [
       school.id,
-      (workforceBySchool.get(school.id)?.teacherCount ?? 0) * school.classSize,
+      (workforceBySchool.get(school.id)?.teachers ?? []).map(() => school.classSize),
     ]),
   );
   const proposals = sources.map((source) => {
@@ -628,16 +640,23 @@ function allocateSchoolEnrollments(
         first.schoolId.localeCompare(second.schoolId),
     );
     for (const share of shares) {
-      const seats = remainingSeats.get(share.schoolId) ?? 0;
-      const students = Math.min(seats, share.students);
-      if (students <= 0) continue;
-      remainingSeats.set(share.schoolId, seats - students);
-      enrollments.push({
-        sourceKey: source.key,
-        schoolId: share.schoolId,
-        students,
-        associatedBenefit: share.associatedBenefit,
-      });
+      const teacherQualifications = workforceBySchool.get(share.schoolId)?.teachers ?? [];
+      const classSeats = remainingSeats.get(share.schoolId) ?? [];
+      let studentsRemaining = share.students;
+      for (let classIndex = 0; classIndex < classSeats.length && studentsRemaining > 0; classIndex += 1) {
+        const students = Math.min(classSeats[classIndex], studentsRemaining);
+        if (students <= 0) continue;
+        classSeats[classIndex] -= students;
+        studentsRemaining -= students;
+        enrollments.push({
+          sourceKey: source.key,
+          schoolId: share.schoolId,
+          classIndex,
+          teacherQualification: teacherQualifications[classIndex] ?? 0,
+          students,
+          associatedBenefit: share.associatedBenefit,
+        });
+      }
     }
   }
   return enrollments;
@@ -667,20 +686,33 @@ function rebalanceCohorts(
         second.progressMonths - first.progressMonths ||
         first.id.localeCompare(second.id),
     );
-    const bins: { schoolId: string | null; students: number }[] =
+    const bins: {
+      schoolId: string | null;
+      classIndex: number;
+      teacherQualification: number;
+      students: number;
+    }[] =
       [...(enrollmentsBySource.get(source.key) ?? [])]
       .sort(
         (first, second) =>
           second.associatedBenefit - first.associatedBenefit ||
-          first.schoolId.localeCompare(second.schoolId),
+          first.schoolId.localeCompare(second.schoolId) ||
+          first.classIndex - second.classIndex,
       )
       .map((enrollment) => ({
         schoolId: enrollment.schoolId,
+        classIndex: enrollment.classIndex,
+        teacherQualification: enrollment.teacherQualification,
         students: enrollment.students,
       }));
     const enrolledCount = bins.reduce((total, bin) => total + bin.students, 0);
     if (source.students > enrolledCount) {
-      bins.push({ schoolId: null, students: source.students - enrolledCount });
+      bins.push({
+        schoolId: null,
+        classIndex: 0,
+        teacherQualification: 0,
+        students: source.students - enrolledCount,
+      });
     }
     let cohortIndex = 0;
     let cohortRemaining = available[0]?.students ?? 0;
@@ -695,6 +727,8 @@ function rebalanceCohorts(
           residenceId: source.residenceId,
           educationLevel: source.educationLevel,
           schoolId: bin.schoolId,
+          classIndex: bin.classIndex,
+          teacherQualification: bin.teacherQualification,
           students,
         });
         binRemaining -= students;
@@ -723,16 +757,20 @@ async function persistCohorts(
   await client.query(
     `INSERT INTO school_student_progress
        (id, source_key, residence_id, school_id, education_level, students,
-        average_qualification, progress_months, last_studied_month)
+        average_qualification, class_index, teacher_qualification,
+        progress_months, last_studied_month)
      SELECT batch.id, batch.source_key, batch.residence_id, batch.school_id,
             batch.education_level, batch.students, batch.average_qualification,
+            batch.class_index, batch.teacher_qualification,
             batch.progress_months, batch.last_studied_month
      FROM UNNEST(
        $1::uuid[], $2::text[], $3::uuid[], $4::uuid[], $5::smallint[],
-       $6::integer[], $7::double precision[], $8::integer[], $9::date[]
+       $6::integer[], $7::double precision[], $8::smallint[],
+       $9::double precision[], $10::integer[], $11::date[]
      ) AS batch(
        id, source_key, residence_id, school_id, education_level, students,
-       average_qualification, progress_months, last_studied_month
+       average_qualification, class_index, teacher_qualification,
+       progress_months, last_studied_month
      )`,
     [
       cohorts.map((cohort) => cohort.id),
@@ -742,8 +780,41 @@ async function persistCohorts(
       cohorts.map((cohort) => cohort.educationLevel),
       cohorts.map((cohort) => cohort.students),
       cohorts.map((cohort) => cohort.averageQualification),
+      cohorts.map((cohort) => cohort.classIndex),
+      cohorts.map((cohort) => cohort.teacherQualification),
       cohorts.map((cohort) => cohort.progressMonths),
       cohorts.map((cohort) => cohort.lastStudiedMonth),
+    ],
+  );
+}
+
+async function persistSchoolTeachers(
+  client: PoolClient,
+  schools: readonly SchoolSystemBuilding[],
+  workforceBySchool: ReadonlyMap<string, SchoolWorkforce>,
+): Promise<void> {
+  const schoolIds = schools.map((school) => school.id);
+  if (schoolIds.length === 0) return;
+  const entries = schools.flatMap((school) =>
+    (workforceBySchool.get(school.id)?.teachers ?? []).map((qualification, classIndex) => ({
+      schoolId: school.id,
+      classIndex,
+      qualification,
+    })),
+  );
+  await client.query('DELETE FROM school_cycle_teachers WHERE school_id = ANY($1::uuid[])', [
+    schoolIds,
+  ]);
+  if (entries.length === 0) return;
+  await client.query(
+    `INSERT INTO school_cycle_teachers (school_id, class_index, qualification)
+     SELECT batch.school_id, batch.class_index, batch.qualification
+     FROM UNNEST($1::uuid[], $2::smallint[], $3::double precision[])
+       AS batch(school_id, class_index, qualification)`,
+    [
+      entries.map((entry) => entry.schoolId),
+      entries.map((entry) => entry.classIndex),
+      entries.map((entry) => entry.qualification),
     ],
   );
 }
@@ -760,10 +831,31 @@ export async function runSchoolSystem(
     history: readonly CityProductSale[];
   },
 ): Promise<SchoolSystemResult> {
-  const { day, schools, residences, demandByProduct, averagePrices, shops, history } = input;
+  const { day, residences, demandByProduct, averagePrices, shops, history } = input;
+  const inactiveSchoolIds = input.schools
+    .filter((school) => !school.cycleActive)
+    .map((school) => school.id);
+  let resetProgress = false;
+  if (inactiveSchoolIds.length > 0) {
+    const progressReset = await client.query(
+      'DELETE FROM school_student_progress WHERE school_id = ANY($1::uuid[])',
+      [inactiveSchoolIds],
+    );
+    const teacherReset = await client.query(
+      'DELETE FROM school_cycle_teachers WHERE school_id = ANY($1::uuid[])',
+      [inactiveSchoolIds],
+    );
+    resetProgress =
+      (progressReset.rowCount ?? 0) > 0 || (teacherReset.rowCount ?? 0) > 0;
+  }
+  const schools = input.schools.filter((school) => school.cycleActive);
   const cityIds = [...new Set(schools.map((school) => school.cityId))];
   if (cityIds.length === 0) {
-    return { revenueByOwner: new Map(), studentCountBySchool: new Map(), changed: false };
+    return {
+      revenueByOwner: new Map(),
+      studentCountBySchool: new Map(),
+      changed: resetProgress,
+    };
   }
   const residenceById = new Map(residences.map((residence) => [residence.id, residence]));
   const residenceIds = residences
@@ -771,6 +863,7 @@ export async function runSchoolSystem(
     .map((residence) => residence.id);
   const schoolById = new Map(schools.map((school) => [school.id, school]));
   const workforceBySchool = await getSchoolWorkforce(client, schools);
+  await persistSchoolTeachers(client, schools, workforceBySchool);
   const sources = await loadStudentSources(client, cityIds);
   let cohorts = synchronizeStudentCohorts(
     sources,

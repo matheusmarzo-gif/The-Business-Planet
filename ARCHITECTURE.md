@@ -103,14 +103,22 @@ As escolas I–IV ficam na categoria **Prefeitura**. Apenas dependentes podem
 estudar; a alocação diária considera nível escolar, qualificação mínima, vagas
 dos professores, custo da cesta aplicável, renda, preço, apreço e distância.
 Professores são trabalhadores normais e estão sujeitos ao QA mínimo configurado
-pelo dono. As turmas avançam um mês de estudo no primeiro dia de cada mês do
-jogo; ao completar o ciclo, a fórmula do nível aumenta a QA e o nível escolar.
-O progresso é persistido por grupo residencial ou morador extraordinário e pode
-continuar ao trocar de escola do mesmo nível. A rota
+pelo dono. A jornada escolar é fixa em oito horas. Matrícula e progresso só
+ocorrem enquanto o dono mantém ativo o ciclo de ensino; o tamanho das turmas,
+quantidade desejada de professores e custo da diária ficam bloqueados durante
+esse período, também nas rotas do servidor. As turmas avançam um mês de estudo
+no primeiro dia de cada mês do jogo. Cada coorte persiste o índice da turma e a
+QA do professor que a conduz, usada na fórmula de graduação. Ao concluir o
+ciclo, os alunos aumentam a QA e avançam de nível. Interromper o ciclo apaga as
+coortes em andamento, liberando os alunos para nova matrícula sem reverter
+graduações já concluídas. `school_cycle_teachers` registra a QA do professor por
+turma para a consulta e a expectativa de QA final. O progresso pode continuar
+ao trocar de escola do mesmo nível. A rota
 `GET /api/residential-buildings/:id/school-summary` fornece alunos, professores,
-progresso médio, receita da última diária e data do último processamento. Como
-NPCs não têm carteiras individuais, a receita da escola é creditada ao dono sem
-débito separado dos alunos.
+progresso médio, receita da última diária e data do último processamento;
+`GET /api/residential-buildings/:id/school-classes` retorna os dados de cada
+turma. Como NPCs não têm carteiras individuais, a receita da escola é creditada
+ao dono sem débito separado dos alunos.
 Na alocação diária de empregos, as residências concluídas com moradores são
 processadas por apreço interno decrescente; em empate, por bem-estar decrescente
 e, persistindo o empate, por ID crescente.
@@ -1274,6 +1282,7 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `GET /api/residential-buildings/:id/local-demand` | Autenticado | Retorna totais agregados das residências concluídas e das vagas de trabalho próximas na mesma cidade, em até 60 tiles, mais demanda desejada, compras efetivas e preço médio ponderado por produto nos últimos 30 dias; não exige propriedade da construção. |
 | `GET /api/residential-buildings/:id/residents` | Autenticado | Retorna os dez grupos de população da residência e seus moradores extraordinários, com status, escolaridade, QA, idade e local de trabalho; aceita somente residências concluídas. |
 | `GET /api/residential-buildings/:id/school-summary` | Autenticado | Para escolas, retorna alunos matriculados, contagem de professores, progresso médio em meses, receita da última diária e data do último processamento. |
+| `GET /api/residential-buildings/:id/school-classes` | Autenticado | Retorna por turma o professor (QA), número e QA média dos alunos e a QA final estimada pela fórmula escolar. |
 | `GET /api/wallet` | Autenticado | Cria a carteira sem saldo prévio com C$ 25.000 (idempotente), preserva saldos existentes e retorna `{ balance }`. |
 | `GET /api/accounting?days=1\|7\|30&week=0\|1\|2\|3\|4&city=<uuid>` | Autenticado | Retorna relatórios detalhados no período selecionado e o resumo financeiro da semana indicada (0 = atual, 4 = quatro semanas antes), além de funcionários empregados e estimativas atuais do valor da empresa e do estoque. `city` filtra todos os relatórios detalhados; omitido, retorna o geral. O resumo patrimonial permanece global e inclui valor total e distribuição por cidade, percentuais, tiles e a cobrança anual mais recente. Lojas e construções produtivas incluem funcionários atuais/desejados, jornada, salário e técnica atual/mínima para edição na interface; lojas incluem o preço atual de venda. A aba comercial calcula receita líquida com custos médios diários persistidos; a aba Residências retorna benefício associado para residências concluídas e aluguel atual por pessoa; a aba Produto agrega estoque, produção, comércio entre jogadores e consumo residencial/industrial, além do custo unitário estimado. |
 | `GET /api/rankings?days=30\|365` | Autenticado | Retorna rankings globais com os 30 primeiros e a posição do jogador atual, se estiver fora do top 30: valor estimado da empresa, área total das construções, quantidade de tiles de estrada, vendas/produção por produto, lucro e investimentos no período selecionado. |
@@ -1308,7 +1317,10 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `POST /api/residential-buildings/:id/complete` | Master | Conclui uma residência instantaneamente. |
 | `DELETE /api/residential-buildings/:id` | Criador da residência | Demole a residência sem confirmação; moradores são transferidos para outras casas concluídas com espaço. Sem capacidade livre, retorna `409 residence_occupied`. |
 | `GET /api/residential-buildings/:id/ownership` | Autenticado | Informa se o usuário é o criador da construção. |
-| `PATCH /api/residential-buildings/:id/work-settings` | Criador; obras e construções não residenciais concluídas | Valida o número fixo de funcionários (0–100 em obras ou 0–máximo após concluídas) ou a meta de Work Points/dia, salário fixo ou C$ por ponto de técnica, jornada (4–14 h) e técnica mínima (10–80); estima a equipe com técnica média atual ou técnica municipal na ausência de empregados e reduz empregados excedentes. |
+| `PATCH /api/residential-buildings/:id/work-settings` | Criador; obras e construções não residenciais concluídas | Valida o número fixo de funcionários (0–100 em obras ou 0–máximo após concluídas) ou a meta de Work Points/dia, salário fixo ou C$ por ponto de técnica, jornada (4–14 h) e técnica mínima (10–80); estima a equipe com técnica média atual ou técnica municipal na ausência de empregados e reduz empregados excedentes. Para escolas, força jornada de 8 horas e modo de equipe/salário fixos; durante um ciclo ativo, rejeita alteração do número desejado de professores. |
+| `PATCH /api/residential-buildings/:id/school-settings` | Dono da escola | Salva tamanho de turma e QA mínima de alunos/professores; bloqueia mudanças no tamanho enquanto o ciclo estiver ativo. |
+| `PATCH /api/residential-buildings/:id/school-cycle` | Dono da escola concluída | Inicia ou interrompe o ciclo. Interromper desativa-o e apaga coortes/progresso em andamento e alocações de QA das turmas. |
+| `PATCH /api/residential-buildings/:id/price` | Dono de loja ou escola | Atualiza preço de venda ou custo da diária; bloqueia alteração da diária durante ciclo escolar ativo. |
 | `POST /api/residential-buildings/:id/simulate-hiring` | Dono da construção | Calcula uma prévia de contratação com funcionários fixos ou meta diária de Work Points e salário fixo ou por técnica, usando os dados da cidade no servidor sem expor ao navegador informações privadas de outras construções. |
 | `PATCH /api/residential-buildings/:id/rent` | Criador | Valida e grava o aluguel por pessoa (≥ C$ 0,01, até duas casas decimais). |
 | `GET /api/world` | Autenticado | Retorna relógio, dimensões/semente e jogadores online. |
@@ -1381,10 +1393,13 @@ de sucesso.
   demolições e reset de conta realocam moradores a casas concluídas com vagas.
   A demolição é recusada se não houver espaço suficiente; o reset de conta
   também é recusado nesse caso para não apagar habitantes.
-- `school_student_progress` persiste coortes de alunos, escola atual, QA e
-  meses de progresso; `school_daily_history` guarda matrícula, professores e
-  receita por escola e dia. As configurações de turma e QA ficam em colunas
-  migradas com `ADD COLUMN IF NOT EXISTS` em `all_buildings`.
+- `school_student_progress` persiste coortes de alunos, escola e turma atuais,
+  QA dos alunos/professor e meses de progresso; `school_cycle_teachers` registra
+  QA por turma; `school_daily_history` guarda matrícula, professores e receita
+  por escola e dia. A migração mantém ativos os ciclos com coortes já existentes;
+  até a primeira nova alocação, essas coortes usam a QA média dos professores
+  atuais. As configurações, o estado do ciclo e os limites de QA ficam em
+  colunas migradas com `ADD COLUMN IF NOT EXISTS` em `all_buildings`.
 - `residence_rent_history` registra, por residência e dia, moradores, aluguel
   por pessoa e receita gerada. `building_payroll_history` guarda despesas
   salariais diárias para todas as construções; o esquema migra salários

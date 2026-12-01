@@ -35,7 +35,12 @@ import { getDairyFarmEfficiency } from '../types/dairy';
 import { GAME_RULES } from '../generated/gameConfig';
 import type { ResidenceBenefitCalculation } from '../types/residence-relocation';
 import { getWorkerTechnique } from '../types/wellbeing';
-import { SCHOOL_RULES, isSchoolType, type SchoolSummary } from '../types/schools';
+import {
+  SCHOOL_RULES,
+  isSchoolType,
+  type SchoolClassSummary,
+  type SchoolSummary,
+} from '../types/schools';
 import {
   getStockCapacity,
   getStockCapacitySlots,
@@ -72,6 +77,8 @@ interface ResidencePanelProps {
     minimumTeacherQualification: number;
   }) => void;
   onLoadSchoolSummary: (buildingId: string) => Promise<SchoolSummary>;
+  onLoadSchoolClasses: (buildingId: string) => Promise<SchoolClassSummary[]>;
+  onChangeSchoolCycle: (action: 'start' | 'stop') => void;
   onSimulateSale: (
     settings: {
       price: number;
@@ -231,6 +238,8 @@ export default function ResidencePanel({
   onSavePrice,
   onSaveSchoolSettings,
   onLoadSchoolSummary,
+  onLoadSchoolClasses,
+  onChangeSchoolCycle,
   onSimulateSale,
   onSimulateHiring,
   onSaveInputProduct,
@@ -257,6 +266,10 @@ export default function ResidencePanel({
   onClose,
 }: ResidencePanelProps) {
   const definition = RESIDENCES[building.type];
+  const schoolRule = isSchoolType(building.type) ? SCHOOL_RULES[building.type] : undefined;
+  const isSchool = definition.kind === 'school' && schoolRule !== undefined;
+  const isResidence = definition.kind === 'residence';
+  const isFarm = !isResidence && !isSchool;
   const [wage, setWage] = useState(String(building.wage));
   const [wageByTechnique, setWageByTechnique] = useState(building.wageByTechnique);
   const [wagePerTechniqueRate, setWagePerTechniqueRate] = useState(
@@ -289,6 +302,10 @@ export default function ResidencePanel({
   const [schoolSummary, setSchoolSummary] = useState<SchoolSummary | null>(null);
   const [isLoadingSchoolSummary, setIsLoadingSchoolSummary] = useState(false);
   const [schoolSummaryError, setSchoolSummaryError] = useState('');
+  const [schoolClasses, setSchoolClasses] = useState<SchoolClassSummary[]>([]);
+  const [isSchoolClassesOpen, setIsSchoolClassesOpen] = useState(false);
+  const [isLoadingSchoolClasses, setIsLoadingSchoolClasses] = useState(false);
+  const [schoolClassesError, setSchoolClassesError] = useState('');
   const [saleSimulationMessage, setSaleSimulationMessage] = useState('');
   const [isSimulatingSale, setIsSimulatingSale] = useState(false);
   const saleSimulationRequestId = useRef(0);
@@ -345,6 +362,11 @@ export default function ResidencePanel({
     }
     void refreshSchoolSummary();
   }, [building.status, building.type, refreshSchoolSummary]);
+  useEffect(() => {
+    setIsSchoolClassesOpen(false);
+    setSchoolClasses([]);
+    setSchoolClassesError('');
+  }, [building.id]);
 
   useEffect(() => {
     setInputProductId(building.selectedInputProductId ?? definition.defaultInputProductId ?? '');
@@ -417,14 +439,32 @@ export default function ResidencePanel({
     event.preventDefault();
     onSave({
       wage: Number(wage),
-      wageByTechnique,
+      wageByTechnique: isSchool ? false : wageByTechnique,
       wagePerTechniqueRate: Number(wagePerTechniqueRate),
-      workHoursPerDay: Number(hours),
+      workHoursPerDay: isSchool ? 8 : Number(hours),
       desiredWorkers: Number(desired),
-      desiredWorkersByWorkPoints: desiredByWorkPoints,
-      desiredWorkPointsPerDay: Number(desiredWorkPoints),
-      minimumWorkerTechnique: Number(minimumWorkerTechnique),
+      desiredWorkersByWorkPoints: isSchool ? false : desiredByWorkPoints,
+      desiredWorkPointsPerDay: isSchool ? 0 : Number(desiredWorkPoints),
+      minimumWorkerTechnique: isSchool
+        ? MIN_WORKER_TECHNIQUE
+        : Number(minimumWorkerTechnique),
     });
+  };
+  const openSchoolClasses = async () => {
+    setIsSchoolClassesOpen(true);
+    setIsLoadingSchoolClasses(true);
+    setSchoolClassesError('');
+    try {
+      setSchoolClasses(await onLoadSchoolClasses(building.id));
+    } catch (loadError) {
+      setSchoolClassesError(
+        loadError instanceof Error
+          ? loadError.message
+          : 'Não foi possível carregar as turmas desta escola.',
+      );
+    } finally {
+      setIsLoadingSchoolClasses(false);
+    }
   };
   const submitRent = (event: FormEvent) => {
     event.preventDefault();
@@ -469,10 +509,6 @@ export default function ResidencePanel({
     }
   };
 
-  const isResidence = definition.kind === 'residence';
-  const schoolRule = isSchoolType(building.type) ? SCHOOL_RULES[building.type] : undefined;
-  const isSchool = definition.kind === 'school' && schoolRule !== undefined;
-  const isFarm = !isResidence && !isSchool;
   const cropRule = definition.cropRule;
   const cropProduct = definition.stockProduct ?? 'produto';
   const cropAction =
@@ -484,17 +520,19 @@ export default function ResidencePanel({
   const maxDesiredWorkers = getMaxDesiredWorkers(building.type, building.status);
   const openJobs = Math.max(0, Math.min(building.desiredWorkers, maxDesiredWorkers) - building.employed);
   const jobRows: [string, string][] = [
-    ['Funcionários atuais', number.format(building.employed)],
-    ['Funcionários desejados', number.format(building.desiredWorkers)],
-    ['Vagas ofertadas', number.format(openJobs)],
-    ['Máximo de funcionários', number.format(maxDesiredWorkers)],
-    ['Raio de busca de trabalhadores', `${WORKER_SEARCH_RADIUS} tiles`],
-    [
-      'Técnica média dos trabalhadores',
-      building.averageWorkerTechnique === null
-        ? '—'
-        : wellbeingNumber.format(building.averageWorkerTechnique),
-    ],
+    [isSchool ? 'Professores atuais' : 'Funcionários atuais', number.format(building.employed)],
+    [isSchool ? 'Professores desejados' : 'Funcionários desejados', number.format(building.desiredWorkers)],
+    [isSchool ? 'Vagas para professores' : 'Vagas ofertadas', number.format(openJobs)],
+    [isSchool ? 'Máximo de professores' : 'Máximo de funcionários', number.format(maxDesiredWorkers)],
+    [isSchool ? 'Raio de busca de professores' : 'Raio de busca de trabalhadores', `${WORKER_SEARCH_RADIUS} tiles`],
+    ...(isSchool
+      ? []
+      : [[
+          'Técnica média dos trabalhadores',
+          building.averageWorkerTechnique === null
+            ? '—'
+            : wellbeingNumber.format(building.averageWorkerTechnique),
+        ] as [string, string]]),
   ];
   const warehouseUsedM3 = PRODUCTS.reduce(
     (total, product) => total + (warehouseStock.get(product.id) ?? 0) * product.volumeM3,
@@ -1061,140 +1099,211 @@ export default function ResidencePanel({
       )}
       {(building.status === 'under_construction' || isFarm || isSchool) && (
         <form className="work-settings" onSubmit={submit}>
-          <label className="farm-automation-toggle">
-            <input
-              type="checkbox"
-              checked={desiredByWorkPoints}
-              disabled={!isOwner || isSaving || (cropRule !== undefined && building.farmAutomation.enabled)}
-              onChange={(event) => setDesiredByWorkPoints(event.target.checked)}
-            />
-            Definir funcionários desejados por Work Points?
-          </label>
-          <label>
-            {desiredByWorkPoints
-              ? 'Work Points desejados por dia'
-              : `Funcionários desejados (0 a ${maxDesiredWorkers})`}
-            <input
-              type="number"
-              min={0}
-              max={desiredByWorkPoints ? 1_000_000_000 : maxDesiredWorkers}
-              step={1}
-              value={desiredByWorkPoints ? desiredWorkPoints : desired}
-              disabled={
-                !isOwner ||
-                isSaving ||
-                (cropRule !== undefined && building.farmAutomation.enabled)
-              }
-              onChange={(event) =>
-                desiredByWorkPoints
-                  ? setDesiredWorkPoints(event.target.value)
-                  : setDesired(event.target.value)
-              }
-            />
-          </label>
-          {desiredByWorkPoints && (
-            <small>
-              Meta estimada atualmente: {number.format(building.desiredWorkers)} funcionário(s).
-              O limite desta construção é {number.format(maxDesiredWorkers)}.
-            </small>
-          )}
-          {cropRule && building.farmAutomation.enabled && (
-            <small>A quantidade de funcionários é controlada pelas configurações avançadas durante cada fase.</small>
-          )}
-          <label className="farm-automation-toggle">
-            <input
-              type="checkbox"
-              checked={wageByTechnique}
-              disabled={!isOwner || isSaving}
-              onChange={(event) => setWageByTechnique(event.target.checked)}
-            />
-            Calcular salário ofertado por ponto de técnica?
-          </label>
-          <label>
-            {wageByTechnique
-              ? 'Salário ofertado (C$ por ponto de técnica)'
-              : 'Salário ofertado (C$ por dia de trabalho)'}
-            <input
-              type="number"
-              min={wageByTechnique ? 0 : Math.max(MIN_CITY_MINIMUM_WAGE, cityMinimumWage)}
-              max={wageByTechnique ? MAX_WAGE_PER_TECHNIQUE_RATE : MAX_WAGE}
-              step={0.01}
-              value={wageByTechnique ? wagePerTechniqueRate : wage}
-              disabled={!isOwner || isSaving}
-              onChange={(event) =>
-                wageByTechnique
-                  ? setWagePerTechniqueRate(event.target.value)
-                  : setWage(event.target.value)
-              }
-            />
-          </label>
-          <small>
-            {wageByTechnique
-              ? `Salário efetivo atual: ${formatMoney(building.wage)} por dia; técnica atual ${building.averageWorkerTechnique === null ? 'estimada pela cidade' : number.format(building.averageWorkerTechnique)}.`
-              : `Salário mínimo da cidade: ${formatMoney(cityMinimumWage)} por dia.`}
-          </small>
-          <label>
-            Técnica mínima necessária
-            <input
-              type="number"
-              min={MIN_WORKER_TECHNIQUE}
-              max={MAX_WORKER_TECHNIQUE}
-              step={1}
-              value={minimumWorkerTechnique}
-              disabled={!isOwner || isSaving}
-              onChange={(event) => setMinimumWorkerTechnique(event.target.value)}
-            />
-          </label>
-          {isOwner && (
+          {isSchool ? (
             <>
-              <button
-                type="button"
-                disabled={isSaving || isSimulatingHiring}
-                onClick={() => {
-                  setIsSimulatingHiring(true);
-                  setHiringSimulationMessage('');
-                  void onSimulateHiring({
-                    wage: Number(wage),
-                      wageByTechnique,
-                      wagePerTechniqueRate: Number(wagePerTechniqueRate),
-                    workHoursPerDay: Number(hours),
-                      desiredWorkers: Number(desired),
-                      desiredWorkersByWorkPoints: desiredByWorkPoints,
-                      desiredWorkPointsPerDay: Number(desiredWorkPoints),
-                    minimumWorkerTechnique: Number(minimumWorkerTechnique),
-                  })
-                    .then((hired) => {
-                      setHiringSimulationMessage(
-                        `Estimativa: ${number.format(hired)} pessoa(s) empregada(s).`,
-                      );
-                    })
-                    .catch((error: unknown) => {
-                      setHiringSimulationMessage(
-                        error instanceof Error
-                          ? error.message
-                          : 'Não foi possível simular a contratação.',
-                      );
-                    })
-                    .finally(() => setIsSimulatingHiring(false));
-                }}
-              >
-                {isSimulatingHiring ? 'Simulando…' : 'Simular contratação'}
-              </button>
-              {hiringSimulationMessage && <small role="status">{hiringSimulationMessage}</small>}
+              <label>
+                Professores desejados (0 a {maxDesiredWorkers})
+                <input
+                  type="number"
+                  min={0}
+                  max={maxDesiredWorkers}
+                  step={1}
+                  value={desired}
+                  disabled={!isOwner || isSaving || building.schoolCycleActive}
+                  onChange={(event) => setDesired(event.target.value)}
+                />
+              </label>
+              <label>
+                Salário ofertado (C$ por dia de trabalho)
+                <input
+                  type="number"
+                  min={Math.max(MIN_CITY_MINIMUM_WAGE, cityMinimumWage)}
+                  max={MAX_WAGE}
+                  step={0.01}
+                  value={wage}
+                  disabled={!isOwner || isSaving}
+                  onChange={(event) => setWage(event.target.value)}
+                />
+              </label>
+              <small>Salário mínimo da cidade: {formatMoney(cityMinimumWage)} por dia.</small>
+              <small>Carga horária por dia: 8 horas.</small>
+              {isOwner && (
+                <>
+                  <button
+                    type="button"
+                    disabled={isSaving || isSimulatingHiring}
+                    onClick={() => {
+                      setIsSimulatingHiring(true);
+                      setHiringSimulationMessage('');
+                      void onSimulateHiring({
+                        wage: Number(wage),
+                        wageByTechnique: false,
+                        wagePerTechniqueRate: Number(wagePerTechniqueRate),
+                        workHoursPerDay: 8,
+                        desiredWorkers: Number(desired),
+                        desiredWorkersByWorkPoints: false,
+                        desiredWorkPointsPerDay: 0,
+                        minimumWorkerTechnique: MIN_WORKER_TECHNIQUE,
+                      })
+                        .then((hired) => {
+                          setHiringSimulationMessage(
+                            `Estimativa: ${number.format(hired)} professor(es) contratado(s).`,
+                          );
+                        })
+                        .catch((error: unknown) => {
+                          setHiringSimulationMessage(
+                            error instanceof Error
+                              ? error.message
+                              : 'Não foi possível simular a contratação.',
+                          );
+                        })
+                        .finally(() => setIsSimulatingHiring(false));
+                    }}
+                  >
+                    {isSimulatingHiring ? 'Simulando…' : 'Simular contratação de professores'}
+                  </button>
+                  {hiringSimulationMessage && <small role="status">{hiringSimulationMessage}</small>}
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              <label className="farm-automation-toggle">
+                <input
+                  type="checkbox"
+                  checked={desiredByWorkPoints}
+                  disabled={!isOwner || isSaving || (cropRule !== undefined && building.farmAutomation.enabled)}
+                  onChange={(event) => setDesiredByWorkPoints(event.target.checked)}
+                />
+                Definir funcionários desejados por Work Points?
+              </label>
+              <label>
+                {desiredByWorkPoints
+                  ? 'Work Points desejados por dia'
+                  : `Funcionários desejados (0 a ${maxDesiredWorkers})`}
+                <input
+                  type="number"
+                  min={0}
+                  max={desiredByWorkPoints ? 1_000_000_000 : maxDesiredWorkers}
+                  step={1}
+                  value={desiredByWorkPoints ? desiredWorkPoints : desired}
+                  disabled={
+                    !isOwner ||
+                    isSaving ||
+                    (cropRule !== undefined && building.farmAutomation.enabled)
+                  }
+                  onChange={(event) =>
+                    desiredByWorkPoints
+                      ? setDesiredWorkPoints(event.target.value)
+                      : setDesired(event.target.value)
+                  }
+                />
+              </label>
+              {desiredByWorkPoints && (
+                <small>
+                  Meta estimada atualmente: {number.format(building.desiredWorkers)} funcionário(s).
+                  O limite desta construção é {number.format(maxDesiredWorkers)}.
+                </small>
+              )}
+              {cropRule && building.farmAutomation.enabled && (
+                <small>A quantidade de funcionários é controlada pelas configurações avançadas durante cada fase.</small>
+              )}
+              <label className="farm-automation-toggle">
+                <input
+                  type="checkbox"
+                  checked={wageByTechnique}
+                  disabled={!isOwner || isSaving}
+                  onChange={(event) => setWageByTechnique(event.target.checked)}
+                />
+                Calcular salário ofertado por ponto de técnica?
+              </label>
+              <label>
+                {wageByTechnique
+                  ? 'Salário ofertado (C$ por ponto de técnica)'
+                  : 'Salário ofertado (C$ por dia de trabalho)'}
+                <input
+                  type="number"
+                  min={wageByTechnique ? 0 : Math.max(MIN_CITY_MINIMUM_WAGE, cityMinimumWage)}
+                  max={wageByTechnique ? MAX_WAGE_PER_TECHNIQUE_RATE : MAX_WAGE}
+                  step={0.01}
+                  value={wageByTechnique ? wagePerTechniqueRate : wage}
+                  disabled={!isOwner || isSaving}
+                  onChange={(event) =>
+                    wageByTechnique
+                      ? setWagePerTechniqueRate(event.target.value)
+                      : setWage(event.target.value)
+                  }
+                />
+              </label>
+              <small>
+                {wageByTechnique
+                  ? `Salário efetivo atual: ${formatMoney(building.wage)} por dia; técnica atual ${building.averageWorkerTechnique === null ? 'estimada pela cidade' : number.format(building.averageWorkerTechnique)}.`
+                  : `Salário mínimo da cidade: ${formatMoney(cityMinimumWage)} por dia.`}
+              </small>
+              <label>
+                Técnica mínima necessária
+                <input
+                  type="number"
+                  min={MIN_WORKER_TECHNIQUE}
+                  max={MAX_WORKER_TECHNIQUE}
+                  step={1}
+                  value={minimumWorkerTechnique}
+                  disabled={!isOwner || isSaving}
+                  onChange={(event) => setMinimumWorkerTechnique(event.target.value)}
+                />
+              </label>
+              {isOwner && (
+                <>
+                  <button
+                    type="button"
+                    disabled={isSaving || isSimulatingHiring}
+                    onClick={() => {
+                      setIsSimulatingHiring(true);
+                      setHiringSimulationMessage('');
+                      void onSimulateHiring({
+                        wage: Number(wage),
+                        wageByTechnique,
+                        wagePerTechniqueRate: Number(wagePerTechniqueRate),
+                        workHoursPerDay: Number(hours),
+                        desiredWorkers: Number(desired),
+                        desiredWorkersByWorkPoints: desiredByWorkPoints,
+                        desiredWorkPointsPerDay: Number(desiredWorkPoints),
+                        minimumWorkerTechnique: Number(minimumWorkerTechnique),
+                      })
+                        .then((hired) => {
+                          setHiringSimulationMessage(
+                            `Estimativa: ${number.format(hired)} pessoa(s) empregada(s).`,
+                          );
+                        })
+                        .catch((error: unknown) => {
+                          setHiringSimulationMessage(
+                            error instanceof Error
+                              ? error.message
+                              : 'Não foi possível simular a contratação.',
+                          );
+                        })
+                        .finally(() => setIsSimulatingHiring(false));
+                    }}
+                  >
+                    {isSimulatingHiring ? 'Simulando…' : 'Simular contratação'}
+                  </button>
+                  {hiringSimulationMessage && <small role="status">{hiringSimulationMessage}</small>}
+                </>
+              )}
+              <label>
+                Carga horária por dia (horas)
+                <input
+                  type="number"
+                  min={MIN_WORK_HOURS}
+                  max={MAX_WORK_HOURS}
+                  step={1}
+                  value={hours}
+                  disabled={!isOwner || isSaving}
+                  onChange={(event) => setHours(event.target.value)}
+                />
+              </label>
             </>
           )}
-          <label>
-            Carga horária por dia (horas)
-            <input
-              type="number"
-              min={MIN_WORK_HOURS}
-              max={MAX_WORK_HOURS}
-              step={1}
-              value={hours}
-              disabled={!isOwner || isSaving}
-              onChange={(event) => setHours(event.target.value)}
-            />
-          </label>
           {isOwner ? (
             <button type="submit" disabled={isSaving}>
               {isSaving ? 'Salvando…' : 'Salvar'}
@@ -1271,97 +1380,6 @@ export default function ResidencePanel({
               {saleSimulationMessage && <small role="status">{saleSimulationMessage}</small>}
             </>
           )}
-          {isSchool && (
-            <>
-              {building.status === 'completed' && (
-                <div className="work-settings">
-                  <button
-                    type="button"
-                    disabled={isLoadingSchoolSummary}
-                    onClick={() => void refreshSchoolSummary()}
-                  >
-                    {isLoadingSchoolSummary ? 'Atualizando frequência…' : 'Atualizar frequência'}
-                  </button>
-                  {schoolSummaryError && <p role="alert">{schoolSummaryError}</p>}
-                </div>
-              )}
-              <form
-                className="work-settings"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  onSavePrice(Number(price));
-                }}
-              >
-                <label>
-                  Diária por aluno (C$)
-                  <input
-                    type="number"
-                    min={0.01}
-                    max={100000}
-                    step={0.01}
-                    value={price}
-                    disabled={!isOwner || isSaving}
-                    onChange={(event) => setPrice(event.target.value)}
-                  />
-                </label>
-                {isOwner && <button type="submit" disabled={isSaving}>Salvar diária</button>}
-              </form>
-              <form
-                className="work-settings"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  onSaveSchoolSettings({
-                    classSize: Number(schoolClassSize),
-                    minimumStudentQualification: Number(schoolMinimumStudentQualification),
-                    minimumTeacherQualification: Number(schoolMinimumTeacherQualification),
-                  });
-                }}
-              >
-                <label>
-                  Tamanho desejado da turma (1 a 80)
-                  <input
-                    type="number"
-                    min={1}
-                    max={80}
-                    step={1}
-                    value={schoolClassSize}
-                    disabled={!isOwner || isSaving}
-                    onChange={(event) => setSchoolClassSize(event.target.value)}
-                  />
-                </label>
-                <label>
-                  Qualificação mínima dos alunos
-                  <input
-                    type="number"
-                    min={0}
-                    step={0.01}
-                    value={schoolMinimumStudentQualification}
-                    disabled={!isOwner || isSaving}
-                    onChange={(event) => setSchoolMinimumStudentQualification(event.target.value)}
-                  />
-                </label>
-                <label>
-                  Qualificação mínima dos professores
-                  <input
-                    type="number"
-                    min={0}
-                    step={0.01}
-                    value={schoolMinimumTeacherQualification}
-                    disabled={!isOwner || isSaving}
-                    onChange={(event) => setSchoolMinimumTeacherQualification(event.target.value)}
-                  />
-                </label>
-                {isOwner ? (
-                  <button type="submit" disabled={isSaving}>
-                    {isSaving ? 'Salvando…' : 'Salvar configurações da escola'}
-                  </button>
-                ) : (
-                  <small>Somente o dono da construção pode editar.</small>
-                )}
-                {error && <p role="alert">{error}</p>}
-              </form>
-            </>
-          )}
           {isOwner ? (
             <button type="submit" disabled={isSaving}>
               {isSaving ? 'Salvando…' : 'Salvar preço'}
@@ -1370,6 +1388,187 @@ export default function ResidencePanel({
             <small>Somente o dono da loja pode editar.</small>
           )}
         </form>
+      )}
+      {isSchool && (
+        <>
+          {building.status === 'completed' && (
+            <div className="work-settings">
+              <button
+                type="button"
+                disabled={isLoadingSchoolSummary}
+                onClick={() => void refreshSchoolSummary()}
+              >
+                {isLoadingSchoolSummary ? 'Atualizando frequência…' : 'Atualizar frequência'}
+              </button>
+              {schoolSummaryError && <p role="alert">{schoolSummaryError}</p>}
+            </div>
+          )}
+          <form
+            className="work-settings"
+            onSubmit={(event) => {
+              event.preventDefault();
+              onSavePrice(Number(price));
+            }}
+          >
+            <label>
+              Custo da Diária (C$ cobrado por aluno)
+              <input
+                type="number"
+                min={0.01}
+                max={100000}
+                step={0.01}
+                value={price}
+                disabled={!isOwner || isSaving || building.schoolCycleActive}
+                onChange={(event) => setPrice(event.target.value)}
+              />
+            </label>
+            {isOwner && (
+              <button type="submit" disabled={isSaving || building.schoolCycleActive}>
+                {isSaving ? 'Salvando…' : 'Salvar diária'}
+              </button>
+            )}
+          </form>
+          <form
+            className="work-settings"
+            onSubmit={(event) => {
+              event.preventDefault();
+              onSaveSchoolSettings({
+                classSize: Number(schoolClassSize),
+                minimumStudentQualification: Number(schoolMinimumStudentQualification),
+                minimumTeacherQualification: Number(schoolMinimumTeacherQualification),
+              });
+            }}
+          >
+            <label>
+              Tamanho das turmas (1 a 80 alunos)
+              <input
+                type="number"
+                min={1}
+                max={80}
+                step={1}
+                value={schoolClassSize}
+                disabled={!isOwner || isSaving || building.schoolCycleActive}
+                onChange={(event) => setSchoolClassSize(event.target.value)}
+              />
+            </label>
+            <label>
+              Qualificação mínima dos alunos
+              <input
+                type="number"
+                min={0}
+                step={0.01}
+                value={schoolMinimumStudentQualification}
+                disabled={!isOwner || isSaving}
+                onChange={(event) => setSchoolMinimumStudentQualification(event.target.value)}
+              />
+            </label>
+            <label>
+              Qualificação mínima necessária para professor
+              <input
+                type="number"
+                min={0}
+                step={0.01}
+                value={schoolMinimumTeacherQualification}
+                disabled={!isOwner || isSaving}
+                onChange={(event) => setSchoolMinimumTeacherQualification(event.target.value)}
+              />
+            </label>
+            {isOwner ? (
+              <button type="submit" disabled={isSaving}>
+                {isSaving ? 'Salvando…' : 'Salvar configurações da escola'}
+              </button>
+            ) : (
+              <small>Somente o dono da construção pode editar.</small>
+            )}
+            {error && <p role="alert">{error}</p>}
+          </form>
+          {building.status === 'completed' && (
+            <div className="work-settings">
+              {isOwner && (
+                <button
+                  type="button"
+                  disabled={isSaving}
+                  onClick={() => {
+                    if (
+                      building.schoolCycleActive &&
+                      !window.confirm(
+                        'Interromper o ciclo apagará o progresso atual das turmas. Deseja continuar?',
+                      )
+                    ) return;
+                    onChangeSchoolCycle(building.schoolCycleActive ? 'stop' : 'start');
+                  }}
+                >
+                  {building.schoolCycleActive
+                    ? 'Interromper ciclo de ensino'
+                    : 'Iniciar ciclo de ensino'}
+                </button>
+              )}
+              <button type="button" onClick={() => void openSchoolClasses()}>
+                Ver turmas
+              </button>
+            </div>
+          )}
+        </>
+      )}
+      {isSchoolClassesOpen && (
+        <div
+          className="city-modal-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setIsSchoolClassesOpen(false);
+          }}
+        >
+          <section
+            className="city-modal school-classes-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="school-classes-title"
+          >
+            <button
+              type="button"
+              className="city-modal-close"
+              aria-label="Fechar turmas"
+              onClick={() => setIsSchoolClassesOpen(false)}
+            >
+              ×
+            </button>
+            <h2 id="school-classes-title">Turmas da escola</h2>
+            <p className="auth-description">
+              Professores, alunos e expectativa de qualificação ao concluir o ciclo.
+            </p>
+            {isLoadingSchoolClasses ? (
+              <p>Carregando turmas…</p>
+            ) : schoolClassesError ? (
+              <p role="alert">{schoolClassesError}</p>
+            ) : schoolClasses.length === 0 ? (
+              <p>Nenhuma turma com professor está disponível no momento.</p>
+            ) : (
+              <div className="resident-groups-table-wrap">
+                <table className="resident-groups-table">
+                  <thead>
+                    <tr>
+                      <th>Turma</th>
+                      <th>Professor (QA)</th>
+                      <th>Alunos</th>
+                      <th>QA média dos alunos</th>
+                      <th>QA final esperada</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {schoolClasses.map((schoolClass) => (
+                      <tr key={schoolClass.classNumber}>
+                        <th scope="row">{schoolClass.classNumber}</th>
+                        <td>{wellbeingNumber.format(schoolClass.teacherQualification)}</td>
+                        <td>{number.format(schoolClass.students)}</td>
+                        <td>{wellbeingNumber.format(schoolClass.averageStudentQualification)}</td>
+                        <td>{wellbeingNumber.format(schoolClass.expectedFinalQualification)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </div>
       )}
       {definition.selectableInputProductIds && (
         <form

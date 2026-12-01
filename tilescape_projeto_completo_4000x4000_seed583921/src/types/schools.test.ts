@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   allocateSchoolEnrollmentShares,
+  getExpectedFinalSchoolQualification,
   getPredictedSchoolGain,
   getSchoolRoomInfluence,
+  parseSchoolCycleAction,
   parseSchoolSettings,
 } from './schools.js';
 
@@ -18,6 +20,26 @@ test('school cycle gains apply level caps, student bonuses, and coefficients', (
   assert.ok(Math.abs(getPredictedSchoolGain('school_ii', 500, 4, 80) - 1.92) < 1e-12);
   assert.ok(Math.abs(getPredictedSchoolGain('school_iii', 500, 7.2, 80) - 3.6) < 1e-12);
   assert.ok(Math.abs(getPredictedSchoolGain('school_iv', 500, 10.8, 80) - 16.2) < 1e-12);
+});
+
+test('expected class qualification uses that class teacher and its average student QA', () => {
+  const classSize = 40;
+  const studentQualification = 12;
+  const teacherQualification = 600;
+  const roomInfluence = ((80 - classSize) / 79) ** 2 + 0.2;
+  const expectedGain = Math.min(
+    4,
+    Math.min(500, teacherQualification + 20) / 20 +
+      ((teacherQualification - 500) * 0.1) / 20,
+  );
+  assert.ok(Math.abs(
+    getExpectedFinalSchoolQualification(
+      'school_i',
+      teacherQualification,
+      studentQualification,
+      classSize,
+    ) - (studentQualification + expectedGain * roomInfluence),
+  ) < 1e-12);
 });
 
 test('school settings reject out-of-range class sizes and invalid qualification values', () => {
@@ -40,6 +62,13 @@ test('school settings reject out-of-range class sizes and invalid qualification 
     minimumStudentQualification: Number.POSITIVE_INFINITY,
     minimumTeacherQualification: 0,
   }), null);
+});
+
+test('school cycle action parser accepts only start and stop requests', () => {
+  assert.equal(parseSchoolCycleAction({ action: 'start' }), 'start');
+  assert.equal(parseSchoolCycleAction({ action: 'stop' }), 'stop');
+  assert.equal(parseSchoolCycleAction({ action: 'pause' }), null);
+  assert.equal(parseSchoolCycleAction(null), null);
 });
 
 test('school enrollment shares apply the associated-benefit participation factor', () => {

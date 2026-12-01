@@ -56,6 +56,7 @@ import {
   RESIDENCE_STATS,
   SHOP_TYPES,
   WORKER_SEARCH_RADIUS,
+  DEFAULT_MIN_WORKER_TECHNIQUE,
   isWithinWorkerSearchRadius,
   type ResidentialBuilding,
   type ResidentialBuildingSummary,
@@ -167,9 +168,12 @@ import {
   type ShopResidenceTransaction,
 } from '../src/types/commerce.js';
 import {
+  getExpectedFinalSchoolQualification,
   isSchoolType,
+  parseSchoolCycleAction,
   parseSchoolSettings,
   SCHOOL_TYPES,
+  type SchoolType,
 } from '../src/types/schools.js';
 import { runSchoolSystem } from './school-system.js';
 import {
@@ -935,6 +939,7 @@ type ResidentialBuildingRow = {
   school_class_size: number;
   school_min_student_qa: number;
   school_min_teacher_qa: number;
+  school_cycle_active: boolean;
   stock: number;
   stock_levels: StockLevels;
   warehouse_ids: string[];
@@ -1034,6 +1039,7 @@ const ALL_BUILDING_COLUMNS = `id, building_type, building_number, tile_x, tile_y
   work_hours_per_day, minimum_worker_technique, rent, occupants, wellbeing, desired_workers,
   fixed_desired_workers, desired_workers_by_work_points, desired_work_points_per_day,
   work_points_done, price, school_class_size, school_min_student_qa, school_min_teacher_qa,
+  school_cycle_active,
   stock, stock_levels, tool_stock, wood_stock, iron_stock, charcoal_stock, sugarcane_stock, selected_input_product_id,
   COALESCE((SELECT array_agg(link.warehouse_id::text ORDER BY link.warehouse_id)
             FROM building_warehouse_links link
@@ -1144,6 +1150,7 @@ function mapResidentialBuilding(
     schoolClassSize: row.school_class_size,
     schoolMinimumStudentQualification: row.school_min_student_qa,
     schoolMinimumTeacherQualification: row.school_min_teacher_qa,
+    schoolCycleActive: row.school_cycle_active,
     stock: row.stock,
     stockLevels: row.stock_levels,
     warehouseIds: row.warehouse_ids,
@@ -5234,10 +5241,12 @@ async function runDailyEmployment(): Promise<boolean> {
         school_class_size: number;
         school_min_student_qa: number;
         school_min_teacher_qa: number;
+        school_cycle_active: boolean;
       }>(
         `SELECT id, created_by, city_id, desired_workers, wage, status, building_type, work_hours_per_day, work_points_done,
                 tile_x, tile_y, price, stock, occupants, wellbeing, rent,
-                school_class_size, school_min_student_qa, school_min_teacher_qa
+                school_class_size, school_min_student_qa, school_min_teacher_qa,
+                school_cycle_active
          FROM all_buildings`,
       );
       Object.assign(payrollCounts, getPerformanceEntityCounts(workplaces));
@@ -5850,6 +5859,7 @@ async function runDailyEmployment(): Promise<boolean> {
                 price: building.price,
                 classSize: building.school_class_size,
                 minimumStudentQualification: building.school_min_student_qa,
+                cycleActive: building.school_cycle_active,
               }]
             : [],
         );
@@ -13031,36 +13041,54 @@ async function start() {
           response.status(403).json({ error: 'residence_not_owned' });
           return;
         }
-        const technique = building.average_worker_technique ??
-          getWorkerTechnique(building.city_average_wellbeing);
-        const wage = settings.wageByTechnique
-          ? getTechniqueAdjustedWage(
-              settings.wagePerTechniqueRate,
-              technique,
-              building.city_minimum_wage,
-            )
-          : settings.wage;
-        if (!settings.wageByTechnique && wage < building.city_minimum_wage) {
-          await client.query('ROLLBACK');
-          response.status(400).json({ error: 'wage_below_minimum' });
-          return;
-        }
         const definition = getResidenceDefinition(building.building_type);
-        const isResidence = definition?.kind === 'residence';
+        const isSchool = isSchoolType(building.building_type);
+        const workHoursPerDay = isSchool ? 8 : settings.workHoursPerDay;
+        const wageByTechnique = isSchool ? false : settings.wageByTechnique;
+        const desiredWorkersByWorkPoints = isSchool
+          ? false
+          : settings.desiredWorkersByWorkPoints;
+        const desiredWorkPointsPerDay = isSchool ? 0 : settings.desiredWorkPointsPerDay;
+        const minimumWorkerTechnique = isSchool
+          ? DEFAULT_MIN_WORKER_TECHNIQUE
+          : settings.minimumWorkerTechnique;
         if (
           !definition ||
-          (isResidence && building.status !== 'under_construction') ||
+          (definition.kind === 'residence' && building.status !== 'under_construction') ||
           settings.desiredWorkers > getMaxDesiredWorkers(building.building_type, building.status)
         ) {
           await client.query('ROLLBACK');
           response.status(400).json({ error: 'invalid_work_settings' });
           return;
         }
+        if (
+          isSchool &&
+          building.school_cycle_active &&
+          settings.desiredWorkers !== building.fixed_desired_workers
+        ) {
+          await client.query('ROLLBACK');
+          response.status(409).json({ error: 'school_cycle_active' });
+          return;
+        }
+        const technique = building.average_worker_technique ??
+          getWorkerTechnique(building.city_average_wellbeing);
+        const wage = wageByTechnique
+          ? getTechniqueAdjustedWage(
+              settings.wagePerTechniqueRate,
+              technique,
+              building.city_minimum_wage,
+            )
+          : settings.wage;
+        if (!wageByTechnique && wage < building.city_minimum_wage) {
+          await client.query('ROLLBACK');
+          response.status(400).json({ error: 'wage_below_minimum' });
+          return;
+        }
         const maximumWorkers = getMaxDesiredWorkers(building.building_type, building.status);
-        const configuredWorkers = settings.desiredWorkersByWorkPoints
+        const configuredWorkers = desiredWorkersByWorkPoints
           ? getWorkersForWorkPoints(
-              settings.desiredWorkPointsPerDay,
-              settings.workHoursPerDay,
+              desiredWorkPointsPerDay,
+              workHoursPerDay,
               technique,
               maximumWorkers,
             )
@@ -13080,7 +13108,7 @@ async function start() {
             ? currentFarmSettings.plantingWorkersByWorkPoints
               ? getWorkersForWorkPoints(
                   currentFarmSettings.plantingWorkPointsPerDay,
-                  settings.workHoursPerDay,
+                  workHoursPerDay,
                   technique,
                   maximumWorkers,
                 )
@@ -13089,7 +13117,7 @@ async function start() {
               ? currentFarmSettings.harvestWorkersByWorkPoints
                 ? getWorkersForWorkPoints(
                     currentFarmSettings.harvestWorkPointsPerDay,
-                    settings.workHoursPerDay,
+                    workHoursPerDay,
                     technique,
                     maximumWorkers,
                   )
@@ -13111,14 +13139,14 @@ async function start() {
             request.params.id,
             userId,
             wage,
-            settings.workHoursPerDay,
+            workHoursPerDay,
             targetWorkers,
             settings.desiredWorkers,
-            settings.desiredWorkersByWorkPoints,
-            settings.desiredWorkPointsPerDay,
-            settings.wageByTechnique,
+            desiredWorkersByWorkPoints,
+            desiredWorkPointsPerDay,
+            wageByTechnique,
             settings.wagePerTechniqueRate,
-            settings.minimumWorkerTechnique,
+            minimumWorkerTechnique,
             RESIDENCE_BUILDING_TYPES,
           ],
         );
@@ -13319,6 +13347,14 @@ async function start() {
           response.status(403).json({ error: 'school_not_owned' });
           return;
         }
+        if (
+          building.school_cycle_active &&
+          settings.classSize !== building.school_class_size
+        ) {
+          await client.query('ROLLBACK');
+          response.status(409).json({ error: 'school_cycle_active' });
+          return;
+        }
         const { rows: updatedRows } = await client.query<ResidentialBuildingRow>(
           `UPDATE all_buildings
            SET school_class_size = $2,
@@ -13411,6 +13447,178 @@ async function start() {
       }
     });
   });
+  app.get('/api/residential-buildings/:id/school-classes', requireAuth, (request, response) => {
+    if (!residenceIdPattern.test(request.params.id)) {
+      response.status(400).json({ error: 'invalid_school' });
+      return;
+    }
+    void (async () => {
+      const { rows: buildingRows } = await pool.query<{
+        building_type: ResidenceType;
+        school_class_size: number;
+      }>(
+        'SELECT building_type, school_class_size FROM all_buildings WHERE id = $1',
+        [request.params.id],
+      );
+      const building = buildingRows[0];
+      if (!building) {
+        response.status(404).json({ error: 'school_not_found' });
+        return;
+      }
+      if (!isSchoolType(building.building_type)) {
+        response.status(400).json({ error: 'not_a_school' });
+        return;
+      }
+      const schoolType: SchoolType = building.building_type;
+      const { rows } = await pool.query<{
+        class_index: number;
+        teacher_qualification: number;
+        students: number;
+        average_student_qualification: number;
+      }>(
+        `SELECT teacher.class_index, teacher.qualification::float8 AS teacher_qualification,
+                COALESCE(SUM(progress.students), 0)::int AS students,
+                COALESCE(
+                  SUM(progress.students * progress.average_qualification) /
+                    NULLIF(SUM(progress.students), 0),
+                  0
+                )::float8 AS average_student_qualification
+         FROM school_cycle_teachers teacher
+         LEFT JOIN school_student_progress progress
+           ON progress.school_id = teacher.school_id
+          AND progress.class_index = teacher.class_index
+         WHERE teacher.school_id = $1
+         GROUP BY teacher.class_index, teacher.qualification
+         ORDER BY teacher.class_index`,
+        [request.params.id],
+      );
+      response.json({
+        classes: rows.map((row) => ({
+          classNumber: row.class_index + 1,
+          teacherQualification: row.teacher_qualification,
+          students: row.students,
+          averageStudentQualification: row.average_student_qualification,
+          expectedFinalQualification: getExpectedFinalSchoolQualification(
+            schoolType,
+            row.teacher_qualification,
+            row.average_student_qualification,
+            building.school_class_size,
+          ),
+        })),
+      });
+    })().catch((error: unknown) => {
+      console.error('Não foi possível consultar as turmas da escola:', error);
+      if (!response.headersSent) {
+        response.status(503).json({ error: 'school_classes_unavailable' });
+      }
+    });
+  });
+  app.patch('/api/residential-buildings/:id/school-cycle', requireAuth, (request, response) => {
+    const userId = authenticatedUserIds.get(request);
+    const action = parseSchoolCycleAction(request.body);
+    if (!residenceIdPattern.test(request.params.id) || !action) {
+      response.status(400).json({ error: 'invalid_school_cycle_action' });
+      return;
+    }
+    if (!userId) {
+      response.status(401).json({ error: 'unauthorized' });
+      return;
+    }
+
+    void (async () => {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
+        const { rows } = await client.query<ResidentialBuildingRow & { created_by: string }>(
+          `SELECT ${ALL_BUILDING_COLUMNS}, created_by
+           FROM all_buildings WHERE id = $1 FOR UPDATE`,
+          [request.params.id],
+        );
+        const building = rows[0];
+        if (!building) {
+          await client.query('ROLLBACK');
+          response.status(404).json({ error: 'school_not_found' });
+          return;
+        }
+        if (!isSchoolType(building.building_type)) {
+          await client.query('ROLLBACK');
+          response.status(400).json({ error: 'not_a_school' });
+          return;
+        }
+        if (building.created_by !== userId) {
+          await client.query('ROLLBACK');
+          response.status(403).json({ error: 'school_not_owned' });
+          return;
+        }
+        if (building.status !== 'completed') {
+          await client.query('ROLLBACK');
+          response.status(400).json({ error: 'school_not_completed' });
+          return;
+        }
+        if (action === 'stop') {
+          await client.query(
+            'UPDATE all_buildings SET school_cycle_active = false WHERE id = $1',
+            [building.id],
+          );
+          await client.query('DELETE FROM school_student_progress WHERE school_id = $1', [
+            building.id,
+          ]);
+          await client.query('DELETE FROM school_cycle_teachers WHERE school_id = $1', [
+            building.id,
+          ]);
+        } else if (!building.school_cycle_active) {
+          const desiredTeachers = Math.min(
+            building.fixed_desired_workers,
+            getMaxDesiredWorkers(building.building_type, building.status),
+          );
+          const dailyWage = building.wage_by_technique
+            ? getTechniqueAdjustedWage(
+                building.wage_per_technique_rate,
+                building.average_worker_technique ?? DEFAULT_MIN_WORKER_TECHNIQUE,
+                building.city_minimum_wage,
+              )
+            : building.wage;
+          await client.query(
+            `UPDATE all_buildings
+             SET school_cycle_active = true,
+                 work_hours_per_day = 8,
+                 desired_workers = $2,
+                 fixed_desired_workers = $2,
+                 desired_workers_by_work_points = false,
+                 desired_work_points_per_day = 0,
+                 wage = $3,
+                 wage_by_technique = false,
+                 minimum_worker_technique = $4
+             WHERE id = $1`,
+            [building.id, desiredTeachers, dailyWage, DEFAULT_MIN_WORKER_TECHNIQUE],
+          );
+          await limitJobAssignments(client, building.id, desiredTeachers);
+        }
+        const { rows: updatedRows } = await client.query<ResidentialBuildingRow>(
+          `SELECT ${ALL_BUILDING_COLUMNS} FROM all_buildings WHERE id = $1`,
+          [building.id],
+        );
+        await client.query('COMMIT');
+        response.json(mapResidentialBuilding(updatedRows[0]));
+        void publishCities().catch((error: unknown) => {
+          console.error('O ciclo escolar mudou, mas a atualização do mundo falhou:', error);
+        });
+      } catch (error: unknown) {
+        await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+          console.error('Não foi possível reverter a alteração do ciclo escolar:', rollbackError);
+        });
+        throw error;
+      } finally {
+        client.release();
+      }
+    })().catch((error: unknown) => {
+      console.error('Não foi possível alterar o ciclo escolar:', error);
+      if (!response.headersSent) {
+        response.status(503).json({ error: 'school_cycle_unavailable' });
+      }
+    });
+  });
   app.patch('/api/residential-buildings/:id/price', requireAuth, (request, response) => {
     const userId = authenticatedUserIds.get(request);
     const price = parsePrice(request.body);
@@ -13423,34 +13631,61 @@ async function start() {
       return;
     }
 
-    void pool
-      .query<ResidentialBuildingRow>(
-        `UPDATE all_buildings
-         SET price = $3
-         WHERE id = $1 AND created_by = $2 AND building_type = ANY($4::text[])
-         RETURNING ${ALL_BUILDING_COLUMNS}`,
-        [request.params.id, userId, price, [...SHOP_TYPES, ...SCHOOL_TYPES]],
-      )
-      .then(async ({ rows }) => {
-        if (!rows[0]) {
-          const existing = await pool.query('SELECT 1 FROM all_buildings WHERE id = $1', [
-            request.params.id,
-          ]);
-          response
-            .status(existing.rowCount ? 403 : 404)
-            .json({ error: existing.rowCount ? 'residence_not_owned' : 'residence_not_found' });
+    void (async () => {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
+        const { rows } = await client.query<ResidentialBuildingRow & { created_by: string }>(
+          `SELECT ${ALL_BUILDING_COLUMNS}, created_by
+           FROM all_buildings WHERE id = $1 FOR UPDATE`,
+          [request.params.id],
+        );
+        const building = rows[0];
+        if (!building) {
+          await client.query('ROLLBACK');
+          response.status(404).json({ error: 'residence_not_found' });
           return;
         }
-
-        response.json(mapResidentialBuilding(rows[0]));
+        if (building.created_by !== userId) {
+          await client.query('ROLLBACK');
+          response.status(403).json({ error: 'residence_not_owned' });
+          return;
+        }
+        if (![...SHOP_TYPES, ...SCHOOL_TYPES].some((type) => type === building.building_type)) {
+          await client.query('ROLLBACK');
+          response.status(400).json({ error: 'invalid_price' });
+          return;
+        }
+        if (isSchoolType(building.building_type) && building.school_cycle_active) {
+          await client.query('ROLLBACK');
+          response.status(409).json({ error: 'school_cycle_active' });
+          return;
+        }
+        const { rows: updatedRows } = await client.query<ResidentialBuildingRow>(
+          `UPDATE all_buildings SET price = $2 WHERE id = $1
+           RETURNING ${ALL_BUILDING_COLUMNS}`,
+          [request.params.id, price],
+        );
+        await client.query('COMMIT');
+        response.json(mapResidentialBuilding(updatedRows[0]));
         void publishCities().catch((error: unknown) => {
           console.error('O preço foi atualizado, mas a atualização do mundo falhou:', error);
         });
-      })
-      .catch((error: unknown) => {
-        console.error('Não foi possível atualizar o preço:', error);
+      } catch (error: unknown) {
+        await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+          console.error('Não foi possível reverter a alteração de preço:', rollbackError);
+        });
+        throw error;
+      } finally {
+        client.release();
+      }
+    })().catch((error: unknown) => {
+      console.error('Não foi possível atualizar o preço:', error);
+      if (!response.headersSent) {
         response.status(503).json({ error: 'residence_unavailable' });
-      });
+      }
+    });
   });
   app.patch('/api/residential-buildings/:id/input-product', requireAuth, (request, response) => {
     const userId = authenticatedUserIds.get(request);

@@ -95,7 +95,7 @@ import type {
 } from './types/performanceLog';
 import type { WebSocketTrafficSnapshot } from './types/websocketTraffic';
 import type { ResidenceBenefitCalculation } from './types/residence-relocation';
-import type { SchoolSummary } from './types/schools';
+import type { SchoolClassSummary, SchoolSummary } from './types/schools';
 import { loadCommerceDiagnostics, saveCommerceDiagnostics } from './utils/commerceDiagnosticsStorage';
 import { applyEntityDelta, applyWorldBuildingDelta } from './types/worldSync';
 import { createMapGenerator } from './utils/mapGenerator';
@@ -1989,6 +1989,43 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       cityRequest<SchoolSummary>(`/api/residential-buildings/${buildingId}/school-summary`),
     [],
   );
+  const loadSchoolClasses = useCallback(
+    async (buildingId: string) =>
+      (await cityRequest<{ classes: SchoolClassSummary[] }>(
+        `/api/residential-buildings/${buildingId}/school-classes`,
+      )).classes,
+    [],
+  );
+  const changeSchoolCycle = async (
+    buildingId: string,
+    action: 'start' | 'stop',
+  ) => {
+    setIsSavingWorkSettings(true);
+    setWorkSettingsError('');
+    try {
+      const building = await cityRequest<ResidentialBuilding>(
+        `/api/residential-buildings/${buildingId}/school-cycle`,
+        { method: 'PATCH', body: JSON.stringify({ action }) },
+      );
+      setResidentialBuildings((current) =>
+        current.map((item) =>
+          item.id === building.id
+            ? {
+                ...building,
+                ownerName: building.ownerName ?? item.ownerName,
+                isOwnedByCurrentUser: item.isOwnedByCurrentUser,
+              }
+            : item,
+        ),
+      );
+    } catch (error) {
+      setWorkSettingsError(
+        error instanceof Error ? error.message : 'Não foi possível alterar o ciclo de ensino.',
+      );
+    } finally {
+      setIsSavingWorkSettings(false);
+    }
+  };
   const saveRent = async (buildingId: string, rent: number) => {
     setIsSavingWorkSettings(true);
     setWorkSettingsError('');
@@ -3040,6 +3077,10 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
               void saveSchoolSettings(selectedResidence.id, settings)
             }
             onLoadSchoolSummary={loadSchoolSummary}
+            onLoadSchoolClasses={loadSchoolClasses}
+            onChangeSchoolCycle={(action) =>
+              void changeSchoolCycle(selectedResidence.id, action)
+            }
             onSimulateSale={(settings) =>
               cityRequest<ShopSalesSimulation>(
                 `/api/residential-buildings/${selectedResidence.id}/simulate-sales`,

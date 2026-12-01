@@ -2,6 +2,7 @@ import { MIN_SHOP_PRICE, MAX_SHOP_PRICE } from './commerce.js';
 
 export type SchoolType = 'school_i' | 'school_ii' | 'school_iii' | 'school_iv';
 export type SchoolEducationLevel = 0 | 1 | 2 | 3;
+export type SchoolCycleAction = 'start' | 'stop';
 export const SCHOOL_TYPES: readonly SchoolType[] = [
   'school_i',
   'school_ii',
@@ -93,6 +94,14 @@ export interface SchoolSummary {
   lastProcessedDay: string | null;
 }
 
+export interface SchoolClassSummary {
+  classNumber: number;
+  teacherQualification: number;
+  students: number;
+  averageStudentQualification: number;
+  expectedFinalQualification: number;
+}
+
 export interface SchoolBasketCosts {
   food1: number;
   food2: number;
@@ -155,6 +164,12 @@ export function parseSchoolSettings(value: unknown): SchoolSettings | null {
   };
 }
 
+export function parseSchoolCycleAction(value: unknown): SchoolCycleAction | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const action = (value as Record<string, unknown>).action;
+  return action === 'start' || action === 'stop' ? action : null;
+}
+
 function assertNonNegativeFinite(value: number, label: string): void {
   if (!Number.isFinite(value) || value < 0) {
     throw new RangeError(`${label} precisa ser um número finito não negativo.`);
@@ -206,6 +221,16 @@ export function getPredictedSchoolGain(
     teacherContribution *
     getStudentBonus(rule, studentQualification) *
     getSchoolRoomInfluence(classSize);
+}
+
+export function getExpectedFinalSchoolQualification(
+  type: SchoolType,
+  teacherQualification: number,
+  studentQualification: number,
+  classSize: number,
+): number {
+  return studentQualification +
+    getPredictedSchoolGain(type, teacherQualification, studentQualification, classSize);
 }
 
 export function getSchoolAssociatedBenefit(input: SchoolBenefitInput): number {

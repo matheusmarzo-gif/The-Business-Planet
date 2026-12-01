@@ -119,19 +119,26 @@ O servidor cria a tabela necessária (`world_state`) automaticamente ao iniciar.
 Escola I, II, III e IV estão disponíveis na categoria **Prefeitura**. O dono
 define o tamanho das turmas e a qualificação mínima de alunos e professores;
 professores são moradores ativos contratados pelo sistema normal de empregos.
-Moradores dependentes podem frequentar escolas do nível correspondente, e a
-matrícula diária considera vagas, custo da escola, renda, cesta de consumo,
-distância e benefício associado. O progresso é salvo entre dias e continua ao
-trocar de escola do mesmo nível. Ao completar o ciclo de ensino, os alunos
-recebem o aumento de qualificação previsto para o nível e avançam de grupo
-escolar.
+A jornada é fixa em 8 horas. Moradores dependentes podem frequentar escolas do
+nível correspondente, e a matrícula diária considera vagas, custo da diária,
+renda, cesta de consumo, distância e benefício associado.
 
-O painel da escola mostra alunos matriculados, progresso médio, receita da
-última diária e a data do último processamento; **Atualizar frequência**
-consulta novamente esses dados. Como os moradores não possuem carteiras
-individuais, a receita diária é creditada ao dono da escola, sem débito separado
-dos alunos. As escolas têm capacidades, custos de construção, ciclos e fórmulas
-de ensino próprios.
+O dono inicia o ciclo pelo botão **Iniciar ciclo de ensino**. Enquanto ele
+estiver ativo, não é possível alterar o número desejado de professores, o custo
+da diária ou o tamanho das turmas. O progresso avança no primeiro dia de cada
+mês do jogo; ao concluir o ciclo, a QA é calculada com base no professor e nos
+alunos de cada turma, que avançam de grupo escolar. Interromper o ciclo apaga o
+progresso em andamento e libera novamente essas configurações.
+Escolas que já tinham alunos em progresso antes desta atualização mantêm esses
+ciclos ativos.
+
+**Ver turmas** abre a lista de turmas com QA do professor, quantidade e QA média
+dos alunos e expectativa de QA final. O painel da escola também mostra alunos
+matriculados, progresso médio, receita da última diária e a data do último
+processamento; **Atualizar frequência** consulta novamente esses dados. Como os
+moradores não possuem carteiras individuais, a receita diária é creditada ao
+dono da escola, sem débito separado dos alunos. As escolas têm capacidades,
+custos de construção, ciclos e fórmulas de ensino próprios.
 
 ### Benefício associado das residências
 

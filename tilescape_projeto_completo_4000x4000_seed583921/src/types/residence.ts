@@ -480,6 +480,7 @@ export interface ResidentialBuilding {
   schoolClassSize?: number;
   schoolMinimumStudentQualification?: number;
   schoolMinimumTeacherQualification?: number;
+  schoolCycleActive?: boolean;
 }
 
 export interface ResidentialBuildingSummary {

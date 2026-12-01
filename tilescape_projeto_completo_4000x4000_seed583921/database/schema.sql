@@ -323,7 +323,14 @@ ALTER TABLE all_buildings
   ADD COLUMN IF NOT EXISTS school_min_student_qa DOUBLE PRECISION NOT NULL DEFAULT 0
     CHECK (school_min_student_qa >= 0),
   ADD COLUMN IF NOT EXISTS school_min_teacher_qa DOUBLE PRECISION NOT NULL DEFAULT 0
-    CHECK (school_min_teacher_qa >= 0);
+    CHECK (school_min_teacher_qa >= 0),
+  ADD COLUMN IF NOT EXISTS school_cycle_active BOOLEAN NOT NULL DEFAULT false;
+
+UPDATE all_buildings
+SET work_hours_per_day = 8
+WHERE building_type IN ('school_i', 'school_ii', 'school_iii', 'school_iv')
+  AND work_hours_per_day <> 8;
+
 ALTER TABLE all_buildings
   DROP CONSTRAINT IF EXISTS all_buildings_price_check,
   DROP CONSTRAINT IF EXISTS residential_buildings_price_check,
@@ -440,14 +447,39 @@ CREATE TABLE IF NOT EXISTS school_student_progress (
   education_level SMALLINT NOT NULL CHECK (education_level BETWEEN 0 AND 3),
   students INTEGER NOT NULL CHECK (students > 0),
   average_qualification DOUBLE PRECISION NOT NULL CHECK (average_qualification >= 0),
+  class_index SMALLINT NOT NULL DEFAULT 0 CHECK (class_index BETWEEN 0 AND 24),
+  teacher_qualification DOUBLE PRECISION
+    CHECK (teacher_qualification IS NULL OR teacher_qualification >= 0),
   progress_months INTEGER NOT NULL DEFAULT 0 CHECK (progress_months >= 0),
   last_studied_month DATE
 );
+ALTER TABLE school_student_progress
+  ADD COLUMN IF NOT EXISTS class_index SMALLINT NOT NULL DEFAULT 0
+    CHECK (class_index BETWEEN 0 AND 24),
+  ADD COLUMN IF NOT EXISTS teacher_qualification DOUBLE PRECISION
+    CHECK (teacher_qualification IS NULL OR teacher_qualification >= 0);
+
+UPDATE all_buildings school
+SET school_cycle_active = true
+WHERE school.building_type IN ('school_i', 'school_ii', 'school_iii', 'school_iv')
+  AND school.school_cycle_active = false
+  AND EXISTS (
+    SELECT 1
+    FROM school_student_progress progress
+    WHERE progress.school_id = school.id
+  );
 
 CREATE INDEX IF NOT EXISTS school_student_progress_source_idx
   ON school_student_progress (source_key, progress_months DESC, id);
 CREATE INDEX IF NOT EXISTS school_student_progress_school_idx
   ON school_student_progress (school_id, education_level);
+
+CREATE TABLE IF NOT EXISTS school_cycle_teachers (
+  school_id UUID NOT NULL REFERENCES all_buildings (id) ON DELETE CASCADE,
+  class_index SMALLINT NOT NULL CHECK (class_index BETWEEN 0 AND 24),
+  qualification DOUBLE PRECISION NOT NULL CHECK (qualification >= 0),
+  PRIMARY KEY (school_id, class_index)
+);
 
 CREATE TABLE IF NOT EXISTS school_daily_history (
   school_id UUID NOT NULL REFERENCES all_buildings (id) ON DELETE CASCADE,

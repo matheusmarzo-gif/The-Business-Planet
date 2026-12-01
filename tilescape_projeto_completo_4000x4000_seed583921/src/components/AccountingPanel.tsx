@@ -795,8 +795,9 @@ export default function AccountingPanel({
             <>
               <p className="accounting-history-note">
                 Semana do jogo: {formatDay(weeklySummary.startDay)} a {formatDay(weeklySummary.endDay)}.
-                A empresa usa custos estimados dos materiais, com fallback para preços de venda dos armazéns;
-                o estoque usa esses preços de venda.
+                A empresa usa custos estimados dos materiais de construção; o estoque usa os custos
+                estimados por unidade da aba Produto, com fallback para o preço médio anunciado nos
+                armazéns quando não há custo estimado.
               </p>
               <div className="accounting-summary-grid">
                 <article>
@@ -819,7 +820,7 @@ export default function AccountingPanel({
                 <article>
                   <span>Produtos em estoque</span>
                   <strong>{formatMoney(weeklySummary.inventoryValue)}</strong>
-                  <small>Estoque de armazéns e construções produtivas</small>
+                  <small>Estoque de armazéns e construções produtivas pelo custo estimado</small>
                 </article>
                 {patrimony && (
                   <article>

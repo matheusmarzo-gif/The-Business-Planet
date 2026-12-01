@@ -1430,9 +1430,11 @@ de sucesso.
   ou 30 dias, incluindo o dia corrente). O resumo usa semanas de sete dias
   ancoradas no dia atual do jogo e mantém até 365 dias de históricos financeiros,
   quando os dados históricos estão disponíveis.
-  Valor empresarial usa os custos unitários estimados atuais do jogador em
-  `player_product_costs`, com fallback para preços médios anunciados; o valor do
-  estoque continua usando preços médios atuais de venda nos armazéns.
+  Valor empresarial e estoque usam os custos unitários estimados atuais do
+  jogador em `player_product_costs`, com fallback para preços médios anunciados
+  nos armazéns quando não houver uma estimativa. Essa valoração integra o
+  patrimônio por cidade, a base do imposto anual sobre capital e as
+  participações patrimoniais usadas para elegibilidade eleitoral.
 - `production_input_history` registra os produtos efetivamente consumidos por
   construções produtivas e alimenta o consumo industrial da aba **Produto**.
   `inventory_spoilage_history` registra por dia as perdas por validade nos

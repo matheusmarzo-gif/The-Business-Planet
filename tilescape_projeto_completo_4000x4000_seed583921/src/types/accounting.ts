@@ -283,6 +283,30 @@ export function estimateConstructionMaterialValue(
   return roundCurrency(total);
 }
 
+export function estimateInventoryValue(
+  inventoryQuantities: ReadonlyMap<string, number>,
+  productUnitCosts: ReadonlyMap<string, number>,
+  fallbackMarketPrices: ReadonlyMap<string, number>,
+): number {
+  let total = 0;
+  for (const [productId, quantity] of inventoryQuantities) {
+    const unitCost =
+      productUnitCosts.get(productId) ??
+      fallbackMarketPrices.get(productId) ??
+      0;
+    if (
+      !Number.isFinite(quantity) ||
+      quantity < 0 ||
+      !Number.isFinite(unitCost) ||
+      unitCost < 0
+    ) {
+      throw new RangeError('O valor estimado do estoque é inválido.');
+    }
+    total += quantity * unitCost;
+  }
+  return roundCurrency(total);
+}
+
 export interface AccountingSummary {
   periodDays: AccountingPeriodDays;
   weekOffset: AccountingWeekOffset;

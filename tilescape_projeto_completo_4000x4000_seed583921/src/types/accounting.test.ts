@@ -4,6 +4,7 @@ import {
   calculateDailyRentRevenue,
   calculateEstimatedShopNetRevenue,
   estimateConstructionMaterialValue,
+  estimateInventoryValue,
   estimateBlendedUnitCost,
   estimateProductionUnitCost,
   getAccountingStockLossByProduct,
@@ -219,6 +220,24 @@ test('values construction materials by player cost estimates before market fallb
       new Map([['wood', 1.25]]),
     ),
     2.5,
+  );
+});
+
+test('values stock by estimated unit cost before falling back to market prices', () => {
+  assert.equal(
+    estimateInventoryValue(
+      new Map([
+        ['stone', 135],
+        ['wood', 2],
+        ['unknown', 3],
+      ]),
+      new Map([['stone', 300]]),
+      new Map([
+        ['stone', 100],
+        ['wood', 10],
+      ]),
+    ),
+    40520,
   );
 });
 

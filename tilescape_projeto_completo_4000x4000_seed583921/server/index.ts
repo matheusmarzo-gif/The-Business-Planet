@@ -110,6 +110,7 @@ import {
   calculateEstimatedShopNetRevenue,
   getAccountingStockLossByProduct,
   estimateConstructionMaterialValue,
+  estimateInventoryValue,
   estimateBlendedUnitCost,
   estimateProductionUnitCost,
   getShopProductUnitCostEstimate,
@@ -1395,13 +1396,7 @@ async function getPlayerPropertySnapshot(
     cityId,
     cityName: city.cityName,
     companyValue: roundCurrency(city.companyValue),
-    inventoryValue: roundCurrency(
-      [...city.inventory].reduce(
-        (total, [productId, quantity]) =>
-          total + quantity * (marketPrices.get(productId) ?? 0),
-        0,
-      ),
-    ),
+    inventoryValue: estimateInventoryValue(city.inventory, productCosts, marketPrices),
     ownedTiles: city.ownedTiles,
   }));
   const walletBalance = Number(walletRows[0]?.balance ?? 0);
@@ -10031,11 +10026,10 @@ async function start() {
           );
         }, 0),
       );
-      const inventoryValue = roundCurrency(
-        [...inventoryQuantities].reduce(
-          (total, [productId, quantity]) => total + quantity * (marketPrices.get(productId) ?? 0),
-          0,
-        ),
+      const inventoryValue = estimateInventoryValue(
+        inventoryQuantities,
+        productCosts,
+        marketPrices,
       );
       const weeklyRevenue = Number(weeklyFinanceResult.rows[0]?.revenue ?? 0);
       const weeklyExpenses = Number(weeklyFinanceResult.rows[0]?.expenses ?? 0);

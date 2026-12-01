@@ -1309,9 +1309,12 @@ e totais daquela guia a ela.
 Também mostra o número atual de funcionários empregados e os valores estimados
 da empresa e do estoque. A empresa é avaliada pelos custos unitários estimados
 dos materiais de cada construção na aba **Produto**, com fallback para preços
-médios de venda anunciados nos armazéns; o estoque continua usando esses preços
-médios e inclui armazéns, produtos principais e insumos das construções.
-Produtos sem custo estimado nem preço anunciado contribuem com valor zero.
+médios de venda anunciados nos armazéns. O estoque usa os custos unitários
+estimados na aba **Produto**, com o mesmo fallback para preços anunciados, e
+inclui armazéns, produtos principais e insumos das construções. Produtos sem
+custo estimado nem preço anunciado contribuem com valor zero. Essa valoração
+também é usada no patrimônio por cidade, no imposto anual sobre capital e nos
+percentuais patrimoniais de elegibilidade eleitoral.
 O resumo também mantém o patrimônio total e o detalhamento por cidade:
 construções, estoques, parcela da carteira, percentual do total e quantidade
 de tiles próprios (footprints de construções e estradas). A carteira global é

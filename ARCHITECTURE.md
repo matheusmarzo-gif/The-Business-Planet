@@ -105,10 +105,10 @@ dos professores, custo da cesta aplicável, renda, preço, apreço e distância.
 Professores são trabalhadores normais e estão sujeitos ao QA mínimo configurado
 pelo dono. A jornada escolar é fixa em oito horas. Matrícula e progresso só
 ocorrem enquanto o dono mantém ativo o ciclo de ensino; o tamanho das turmas,
-quantidade desejada de professores e custo da diária ficam bloqueados durante
-esse período, também nas rotas do servidor. As turmas avançam um mês de estudo
-no primeiro dia de cada mês do jogo. Cada coorte persiste o índice da turma e a
-QA do professor que a conduz, usada na fórmula de graduação. Ao concluir o
+quantidade desejada de professores, salário ofertado e custo da diária ficam
+bloqueados durante esse período, também nas rotas do servidor. As turmas avançam
+um mês de estudo no primeiro dia de cada mês do jogo. Cada coorte persiste o
+índice da turma e a QA do professor que a conduz, usada na fórmula de graduação. Ao concluir o
 ciclo, os alunos aumentam a QA e avançam de nível. Interromper o ciclo apaga as
 coortes em andamento, liberando os alunos para nova matrícula sem reverter
 graduações já concluídas. `school_cycle_teachers` registra a QA do professor por
@@ -1322,7 +1322,7 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `POST /api/residential-buildings/:id/complete` | Master | Conclui uma residência instantaneamente. |
 | `DELETE /api/residential-buildings/:id` | Criador da residência | Demole a residência sem confirmação; moradores são transferidos para outras casas concluídas com espaço. Sem capacidade livre, retorna `409 residence_occupied`. |
 | `GET /api/residential-buildings/:id/ownership` | Autenticado | Informa se o usuário é o criador da construção. |
-| `PATCH /api/residential-buildings/:id/work-settings` | Criador; obras e construções não residenciais concluídas | Valida o número fixo de funcionários (0–100 em obras ou 0–máximo após concluídas) ou a meta de Work Points/dia, salário fixo ou C$ por ponto de técnica, jornada (4–14 h) e técnica mínima (10–80); estima a equipe com técnica média atual ou técnica municipal na ausência de empregados e reduz empregados excedentes. Para escolas, força jornada de 8 horas e modo de equipe/salário fixos; durante um ciclo ativo, rejeita alteração do número desejado de professores. |
+| `PATCH /api/residential-buildings/:id/work-settings` | Criador; obras e construções não residenciais concluídas | Valida o número fixo de funcionários (0–100 em obras ou 0–máximo após concluídas) ou a meta de Work Points/dia, salário fixo ou C$ por ponto de técnica, jornada (4–14 h) e técnica mínima (10–80); estima a equipe com técnica média atual ou técnica municipal na ausência de empregados e reduz empregados excedentes. Para escolas, força jornada de 8 horas e modo de equipe/salário fixos; durante um ciclo ativo, rejeita alteração do número desejado de professores ou do salário ofertado. |
 | `PATCH /api/residential-buildings/:id/school-settings` | Dono da escola | Salva tamanho de turma e QA mínima de alunos/professores; bloqueia mudanças no tamanho enquanto o ciclo estiver ativo. |
 | `PATCH /api/residential-buildings/:id/school-cycle` | Dono da escola concluída | Inicia ou interrompe o ciclo. Interromper desativa-o e apaga coortes/progresso em andamento e alocações de QA das turmas. |
 | `PATCH /api/residential-buildings/:id/price` | Dono de loja ou escola | Atualiza preço de venda ou custo da diária; bloqueia alteração da diária durante ciclo escolar ativo. |

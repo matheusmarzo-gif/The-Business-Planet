@@ -124,11 +124,12 @@ nível correspondente, e a matrícula diária considera vagas, custo da diária,
 renda, cesta de consumo, distância e benefício associado.
 
 O dono inicia o ciclo pelo botão **Iniciar ciclo de ensino**. Enquanto ele
-estiver ativo, não é possível alterar o número desejado de professores, o custo
-da diária ou o tamanho das turmas. O progresso avança no primeiro dia de cada
-mês do jogo; ao concluir o ciclo, a QA é calculada com base no professor e nos
-alunos de cada turma, que avançam de grupo escolar. Interromper o ciclo apaga o
-progresso em andamento e libera novamente essas configurações.
+estiver ativo, não é possível alterar o número desejado de professores, o
+salário ofertado, o custo da diária ou o tamanho das turmas. O progresso avança
+no primeiro dia de cada mês do jogo; ao concluir o ciclo, a QA é calculada com
+base no professor e nos alunos de cada turma, que avançam de grupo escolar.
+Interromper o ciclo apaga o progresso em andamento e libera novamente essas
+configurações.
 Escolas que já tinham alunos em progresso antes desta atualização mantêm esses
 ciclos ativos.
 

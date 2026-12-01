@@ -1129,11 +1129,14 @@ export default function ResidencePanel({
                   max={MAX_WAGE}
                   step={0.01}
                   value={wage}
-                  disabled={!isOwner || isSaving}
+                  disabled={!isOwner || isSaving || building.schoolCycleActive}
                   onChange={(event) => setWage(event.target.value)}
                 />
               </label>
               <small>Salário mínimo da cidade: {formatMoney(cityMinimumWage)} por dia.</small>
+              {building.schoolCycleActive && (
+                <small>O salário e o número de professores ficam bloqueados durante o ciclo.</small>
+              )}
               <small>Carga horária por dia: 8 horas.</small>
               {isOwner && (
                 <>

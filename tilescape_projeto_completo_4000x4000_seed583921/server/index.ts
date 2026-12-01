@@ -13065,7 +13065,8 @@ async function start() {
         if (
           isSchool &&
           building.school_cycle_active &&
-          settings.desiredWorkers !== building.fixed_desired_workers
+          (settings.desiredWorkers !== building.fixed_desired_workers ||
+            settings.wage !== Number(building.wage))
         ) {
           await client.query('ROLLBACK');
           response.status(409).json({ error: 'school_cycle_active' });

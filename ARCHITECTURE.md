@@ -482,9 +482,17 @@ reimplemente as fórmulas separadamente no React e no servidor.
   imediatamente como estado otimista enquanto aguarda a API. A resposta
   autoritativa substitui essa prévia; em caso de falha, os tiles temporários
   são removidos e o erro é mostrado ao jogador.
-- No modo Demolir, clicar em um tile de estrada ou arrastar sobre um trecho
-  remove os tiles atravessados sem confirmação. O cliente envia o caminho em
-  uma chamada; o servidor exclui somente tiles do jogador indicado em
+- O modo Demolir abre um painel lateral com um item por tipo de construção
+  pertencente à conta, o respectivo ícone e a quantidade. Selecionar um tipo
+  centraliza a câmera em uma construção desse tipo e limita os cliques de
+  demolição a esse tipo. Estradas aparecem como tipo próprio; ao selecioná-las,
+  a interface destaca com `/buildings/marcacao_vermelho.jxl` apenas os tiles
+  próprios visíveis. `GET /api/roads/owned` fornece contagens por cidade e,
+  quando recebe `cityId`, as coordenadas próprias daquela cidade.
+- Sem tipo selecionado, o modo Demolir mantém o clique direto em construções e
+  Assembleias. Clicar em um tile de estrada ou arrastar sobre um trecho remove
+  os tiles atravessados sem confirmação. O cliente envia o caminho em uma
+  chamada; o servidor exclui somente tiles do jogador indicado em
   `created_by`, usa o lock transacional do mundo e publica o novo snapshot de
   cidades e estradas. Pré-visualiza a remoção localmente enquanto aguarda a API;
   em caso de falha, os tiles reaparecem. A demolição de Assembleias continua
@@ -1245,6 +1253,7 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `PATCH /api/cities/:id/minimum-wage` | Master ou prefeito ativo da cidade | Atualiza o salário mínimo e reajusta salários inferiores na mesma transação. |
 | `DELETE /api/cities/:id` | Criador da cidade | Demole a Assembleia e remove as estradas da área. |
 | `POST /api/roads` | Autenticado | Valida e grava até 600 tiles, aplica também os limites de 15.000 tiles por cidade e 850.000 por jogador (construções + estradas), registra revisões por cidade e publica deltas aos sockets inscritos; tarifa progressiva de não-Masters é debitada atomicamente, Master é gratuito. |
+| `GET /api/roads/owned[?cityId=<uuid>]` | Autenticado | Sem `cityId`, retorna a contagem de estradas próprias e uma coordenada de referência por cidade; com `cityId`, retorna as coordenadas dos tiles próprios da cidade para destacar e selecionar demolições. |
 | `DELETE /api/roads/:x/:y` | Criador do tile | Demole um tile de estrada sem confirmação; grava a revisão da cidade e publica o delta aos jogadores que a visualizam. |
 | `DELETE /api/roads` | Autenticado | Demole os tiles próprios de um caminho de até 600 tiles e publica deltas por cidade. |
 | `POST /api/residential-buildings` | Autenticado | Valida os limites de tiles, o estoque e desconta atomicamente Madeira, Pedra e Ferro quando exigido pela configuração (exceto para Master); o primeiro armazém do jogador é concluído e gratuito. |

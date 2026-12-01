@@ -342,6 +342,18 @@ button { color: inherit; }
 .construction-card strong { font: 600 13px 'Manrope', sans-serif; }
 .construction-card small, .construction-empty { color: #a6a897; font-size: 10px; line-height: 1.6; }
 .construction-empty { margin: 4px 0 0; }
+.demolition-drawer { position: fixed; top: 80px; right: 12px; bottom: 94px; z-index: 6; width: min(320px, 72vw); overflow: auto; padding: 18px 15px; border: 1px solid rgba(210,154,134,.28); border-radius: 12px; background: rgba(19,28,23,.96); box-shadow: -16px 10px 42px rgba(9,17,13,.4); backdrop-filter: blur(18px); }
+.demolition-drawer .construction-drawer-heading { align-items: flex-start; }
+.demolition-drawer .construction-drawer-heading p { max-width: 230px; margin: 5px 0 0; color: #a6a897; font-size: 10px; line-height: 1.5; }
+.demolition-list { display: grid; gap: 7px; }
+.demolition-card { width: 100%; display: flex; align-items: center; gap: 12px; padding: 8px; border: 1px solid rgba(219,201,158,.13); border-radius: 9px; color: #eee8d8; text-align: left; background: rgba(255,255,255,.025); cursor: pointer; }
+.demolition-card:hover, .demolition-card.active { border-color: rgba(210,154,134,.58); background: rgba(160,70,48,.13); }
+.demolition-card:focus-visible { outline: 2px solid #f0ad93; outline-offset: 2px; }
+.demolition-card img { width: 54px; height: 54px; flex: 0 0 54px; object-fit: contain; border-radius: 7px; background: #16211b; }
+.demolition-card-copy { min-width: 0; display: grid; gap: 5px; }
+.demolition-card-copy strong { overflow: hidden; font: 600 12px 'Manrope', sans-serif; text-overflow: ellipsis; white-space: nowrap; }
+.demolition-card-copy small { color: #a6a897; font-size: 10px; }
+.demolition-panel-message { margin: 0 0 10px; color: #f0b3aa; font-size: 10px; line-height: 1.5; }
 .product-catalog { position: fixed; left: 50%; bottom: calc(86px + env(safe-area-inset-bottom)); z-index: 6; width: min(820px, calc(100vw - 32px)); max-height: min(72vh, 760px); display: flex; flex-direction: column; overflow: hidden; padding: 18px; transform: translateX(-50%); border: 1px solid rgba(219,201,158,.2); border-radius: 13px; background: rgba(19,28,23,.98); box-shadow: 0 18px 50px rgba(0,0,0,.42); backdrop-filter: blur(18px); }
 .product-catalog-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .product-catalog-heading h2 { margin: 0; color: #f0e9d8; font: 600 16px 'Manrope', sans-serif; }
@@ -453,6 +465,9 @@ button { color: inherit; }
   .construction-tab { min-width: 72px; flex: 0 0 76px; padding-right: 4px; padding-left: 4px; }
   .construction-tab span { max-width: 72px; font-size: 8px; white-space: normal; }
   .construction-drawer { top: auto; right: 10px; bottom: calc(84px + env(safe-area-inset-bottom)); left: 10px; width: auto; max-height: min(68vh, calc(100dvh - 140px)); overflow: auto; padding: 15px; border: 1px solid rgba(213,194,149,.2); border-radius: 11px; }
+  .demolition-drawer { top: 70px; right: 8px; bottom: calc(88px + env(safe-area-inset-bottom)); width: min(320px, 72vw); padding: 13px 10px; }
+  .demolition-card { gap: 8px; padding: 6px; }
+  .demolition-card img { width: 44px; height: 44px; flex-basis: 44px; }
   .product-catalog { bottom: calc(84px + env(safe-area-inset-bottom)); width: calc(100vw - 20px); max-height: 68vh; padding: 13px; }
   .product-catalog-grid { grid-template-columns: 1fr; }
   .placement-banner { bottom: 12px; font-size: 10px; }

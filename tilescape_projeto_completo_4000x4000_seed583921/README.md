@@ -400,13 +400,18 @@ rurais; não pode mudar o nome nem apagar a cidade. Use **Sair da prefeitura**
 na barra superior para voltar à conta pessoal. O servidor valida o mandato em
 cada requisição, portanto o acesso termina automaticamente quando outro
 prefeito assume.
-Use **Demolir** na barra inferior e clique em uma construção para removê-la.
-O servidor só permite que o jogador que criou a construção a demola; ao
-demolir uma Assembleia, sua cidade e área municipal também são removidas.
-No modo **Demolir**, clique em um tile de estrada ou clique e arraste ao longo
-do trecho para removê-lo sem confirmação. Somente quem construiu cada tile
-pode demoli-lo; em trechos com estradas de outros jogadores, apenas as suas
-serão removidas.
+Use **Demolir** na barra inferior para abrir o painel à direita. Ele mostra um
+ícone por tipo de construção que você possui e a quantidade daquele tipo.
+Selecione um tipo para centralizar uma construção correspondente no mapa; os
+cliques seguintes ficam limitados a esse tipo. Sem selecionar um tipo, ainda é
+possível clicar diretamente em construções ou Assembleias. O servidor só
+permite demolir construções criadas pela conta ativa; ao demolir uma
+Assembleia, sua cidade e área municipal também são removidas.
+**Estrada de Terra** aparece como um tipo separado. Ao selecioná-la, os tiles
+próprios visíveis são destacados em vermelho; clique em um tile ou arraste ao
+longo do trecho para removê-los sem confirmação. Somente quem construiu cada
+tile pode demoli-lo; em trechos com estradas de outros jogadores, apenas as
+suas serão removidas.
 Na Prefeitura, selecione **Estrada de Terra** e clique e arraste para desenhar
 um traçado de até 600 tiles. As peças retas e curvas se ajustam aos trechos
 vizinhos; estradas só são aceitas em terra dentro de uma área municipal e não

@@ -13173,6 +13173,74 @@ async function start() {
         response.status(503).json({ error: 'city_zones_unavailable' });
       });
   });
+  app.get('/api/roads/owned', requireAuth, (request, response) => {
+    const userId = authenticatedUserIds.get(request);
+    if (!userId) {
+      response.status(401).json({ error: 'unauthorized' });
+      return;
+    }
+
+    const cityIdQuery = request.query.cityId;
+    if (cityIdQuery !== undefined && typeof cityIdQuery !== 'string') {
+      response.status(400).json({ error: 'invalid_city' });
+      return;
+    }
+    const cityId = typeof cityIdQuery === 'string' ? cityIdQuery : undefined;
+    if (cityId !== undefined && !residenceIdPattern.test(cityId)) {
+      response.status(400).json({ error: 'invalid_city' });
+      return;
+    }
+
+    void (async () => {
+      if (cityId !== undefined) {
+        const { rows } = await pool.query<{ tile_x: number; tile_y: number }>(
+          `SELECT tile_x, tile_y
+           FROM road_tiles
+           WHERE created_by = $1 AND city_id = $2
+           ORDER BY tile_y, tile_x`,
+          [userId, cityId],
+        );
+        response.json({
+          roads: rows.map((row) => ({ x: row.tile_x, y: row.tile_y })),
+        });
+        return;
+      }
+
+      const { rows } = await pool.query<{
+        city_id: string;
+        road_count: number;
+        tile_x: number;
+        tile_y: number;
+      }>(
+        `SELECT owned.city_id, owned.road_count, first_road.tile_x, first_road.tile_y
+         FROM (
+           SELECT city_id, COUNT(*)::int AS road_count
+           FROM road_tiles
+           WHERE created_by = $1
+           GROUP BY city_id
+         ) AS owned
+         CROSS JOIN LATERAL (
+           SELECT tile_x, tile_y
+           FROM road_tiles
+           WHERE created_by = $1 AND city_id = owned.city_id
+           ORDER BY tile_y, tile_x
+           LIMIT 1
+         ) AS first_road
+         ORDER BY owned.road_count DESC, owned.city_id`,
+        [userId],
+      );
+      response.json({
+        cities: rows.map((row) => ({
+          cityId: row.city_id,
+          count: row.road_count,
+          firstRoad: { x: row.tile_x, y: row.tile_y },
+        })),
+      });
+    })().catch((error: unknown) => {
+      console.error('Não foi possível consultar as estradas do jogador:', error);
+      response.status(503).json({ error: 'owned_roads_unavailable' });
+    });
+  });
   app.post('/api/roads', requireAuth, (request, response) => {
     const userId = authenticatedUserIds.get(request);
     const { path, error } = parseRoadPath(request.body);

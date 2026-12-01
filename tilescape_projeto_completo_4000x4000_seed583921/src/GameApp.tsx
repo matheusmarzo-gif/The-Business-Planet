@@ -17,6 +17,10 @@ import ResidencePanel from './components/ResidencePanel';
 import MasterPanel, { type OnlinePlayer } from './components/MasterPanel';
 import WarehousePanel from './components/WarehousePanel';
 import WarehouseTransferPanel from './components/WarehouseTransferPanel';
+import DemolitionPanel, {
+  type DemolitionItem,
+  type DemolitionItemId,
+} from './components/DemolitionPanel';
 import ConsumptionPanel, { type ProductConsumption } from './components/ConsumptionPanel';
 import LocalDemandPanel from './components/LocalDemandPanel';
 import ProductionHistoryPanel, { type ProductionDay } from './components/ProductionHistoryPanel';
@@ -99,6 +103,7 @@ import { WORLD_CONFIG } from './utils/worldConfig';
 
 const SPAWN = { x: 2000, y: 2000 };
 const BASE_TILE_SIZE = 24;
+const DEMOLITION_DRAWER_WIDTH = 320;
 const generator = createMapGenerator(WORLD_CONFIG, DEFAULT_TILE_LIST);
 const formatter = new Intl.DateTimeFormat('pt-BR', {
   day: '2-digit',
@@ -404,6 +409,12 @@ class CityRequestError extends Error {
   }
 }
 
+interface OwnedRoadCitySummary {
+  cityId: string;
+  count: number;
+  firstRoad: RoadPosition;
+}
+
 function useWorldClock(snapshot: WorldSnapshot | null) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -432,6 +443,13 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   const worldConnectionRef = useRef<ReturnType<typeof connectToWorld> | null>(null);
   const currentRoadViewRef = useRef<{ cityId: string; x: number; y: number } | null>(null);
   const [roads, setRoads] = useState<RoadTile[]>([]);
+  const [roadViewCityId, setRoadViewCityId] = useState<string | null>(null);
+  const [ownedRoadPositions, setOwnedRoadPositions] = useState<RoadPosition[]>([]);
+  const [ownedRoadCities, setOwnedRoadCities] = useState<OwnedRoadCitySummary[]>([]);
+  const [isLoadingOwnedRoads, setIsLoadingOwnedRoads] = useState(false);
+  const [demolitionPanelMessage, setDemolitionPanelMessage] = useState('');
+  const [selectedDemolitionItem, setSelectedDemolitionItem] =
+    useState<DemolitionItemId | null>(null);
   const [residentialBuildings, setResidentialBuildings] = useState<WorldBuilding[]>([]);
   const [pendingResidentialBuildings, setPendingResidentialBuildings] = useState<ResidentialBuilding[]>([]);
   const [pendingResidentialDemolitionIds, setPendingResidentialDemolitionIds] = useState<string[]>([]);
@@ -449,6 +467,8 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   const [isMunicipalGovernanceLoading, setIsMunicipalGovernanceLoading] = useState(false);
   const [municipalGovernanceError, setMunicipalGovernanceError] = useState('');
   const municipalGovernanceRequestRef = useRef(0);
+  const demolitionSummaryRequestRef = useRef(0);
+  const ownedRoadsRequestRef = useRef(0);
   const [cityName, setCityName] = useState('');
   const [cityError, setCityError] = useState('');
   const [isCitySaving, setIsCitySaving] = useState(false);
@@ -884,17 +904,22 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     const width = stage?.clientWidth ?? viewport.width;
     const height = stage?.clientHeight ?? viewport.height;
     const scale = BASE_TILE_SIZE * camera.zoom;
+    const panelWidth = isDemolitionMode
+      ? Math.min(DEMOLITION_DRAWER_WIDTH, width * 0.72)
+      : 0;
+    const visibleCenterX = Math.max(0, (width - panelWidth - (panelWidth ? 12 : 0)) / 2);
     const position = {
-      x: Math.max(0, Math.min(WORLD_CONFIG.width - 1, Math.floor((width / 2 - camera.x) / scale))),
+      x: Math.max(0, Math.min(WORLD_CONFIG.width - 1, Math.floor((visibleCenterX - camera.x) / scale))),
       y: Math.max(0, Math.min(WORLD_CONFIG.height - 1, Math.floor((height / 2 - camera.y) / scale))),
     };
     const city = getCityAtPosition(cities, position);
     const cityId = city?.id ?? null;
     currentRoadViewRef.current = city ? { ...position, cityId: city.id } : null;
+    setRoadViewCityId((current) => current === cityId ? current : cityId);
     if (lastRoadViewCityIdRef.current === cityId) return;
     lastRoadViewCityIdRef.current = cityId;
     worldConnectionRef.current?.setRoadView(currentRoadViewRef.current);
-  }, [camera, cities, viewport]);
+  }, [camera, cities, isDemolitionMode, viewport]);
 
   const visibleCities = useMemo(() => {
     const byPosition = new Map(
@@ -943,6 +968,96 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     const pendingDemolitions = new Set(pendingResidentialDemolitionIds);
     return [...byId.values()].filter((building) => !pendingDemolitions.has(building.id));
   }, [pendingResidentialBuildings, pendingResidentialDemolitionIds, residentialBuildings]);
+  const demolitionItems = useMemo(() => {
+    const buildingCounts = new Map<ResidenceType, number>();
+    for (const building of visibleResidentialBuildings) {
+      if (!building.isOwnedByCurrentUser || building.id.startsWith('pending-')) continue;
+      buildingCounts.set(building.type, (buildingCounts.get(building.type) ?? 0) + 1);
+    }
+
+    const items: DemolitionItem[] = [...buildingCounts].map(([type, count]) => ({
+      id: type,
+      name: RESIDENCES[type].name,
+      asset: RESIDENCES[type].asset,
+      count,
+      countLabel: count === 1 ? 'construção' : 'construções',
+    }));
+    const roadCount = ownedRoadCities.reduce((total, city) => total + city.count, 0);
+    if (roadCount > 0) {
+      items.push({
+        id: 'road',
+        name: 'Estrada de Terra',
+        asset: '/buildings/roads/grass_dirt1.jxl?v=12',
+        count: roadCount,
+        countLabel: roadCount === 1 ? 'tile de estrada' : 'tiles de estrada',
+      });
+    }
+    return items.sort((first, second) => first.name.localeCompare(second.name, 'pt-BR'));
+  }, [ownedRoadCities, visibleResidentialBuildings]);
+  const refreshOwnedRoadCities = useCallback(async () => {
+    const requestId = ++demolitionSummaryRequestRef.current;
+    setIsLoadingOwnedRoads(true);
+    setDemolitionPanelMessage('');
+    try {
+      const result = await cityRequest<{ cities: OwnedRoadCitySummary[] }>('/api/roads/owned');
+      if (requestId === demolitionSummaryRequestRef.current) {
+        setOwnedRoadCities(result.cities);
+      }
+    } catch (error) {
+      if (requestId === demolitionSummaryRequestRef.current) {
+        setDemolitionPanelMessage(
+          error instanceof Error ? error.message : 'Não foi possível carregar suas estradas.',
+        );
+        setOwnedRoadCities([]);
+      }
+    } finally {
+      if (requestId === demolitionSummaryRequestRef.current) {
+        setIsLoadingOwnedRoads(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isDemolitionMode) {
+      demolitionSummaryRequestRef.current += 1;
+      setOwnedRoadCities([]);
+      setOwnedRoadPositions([]);
+      setIsLoadingOwnedRoads(false);
+      setDemolitionPanelMessage('');
+      return;
+    }
+    void refreshOwnedRoadCities();
+    return () => {
+      demolitionSummaryRequestRef.current += 1;
+    };
+  }, [isDemolitionMode, refreshOwnedRoadCities]);
+
+  useEffect(() => {
+    const requestId = ++ownedRoadsRequestRef.current;
+    if (!isDemolitionMode || selectedDemolitionItem !== 'road' || !roadViewCityId) {
+      setOwnedRoadPositions([]);
+      return;
+    }
+
+    void cityRequest<{ roads: RoadPosition[] }>(
+      `/api/roads/owned?cityId=${encodeURIComponent(roadViewCityId)}`,
+    )
+      .then((result) => {
+        if (requestId === ownedRoadsRequestRef.current) setOwnedRoadPositions(result.roads);
+      })
+      .catch((error: unknown) => {
+        if (requestId === ownedRoadsRequestRef.current) {
+          setOwnedRoadPositions([]);
+          setDemolitionPanelMessage(
+            error instanceof Error ? error.message : 'Não foi possível localizar suas estradas.',
+          );
+        }
+      });
+
+    return () => {
+      if (requestId === ownedRoadsRequestRef.current) ownedRoadsRequestRef.current += 1;
+    };
+  }, [isDemolitionMode, roadViewCityId, selectedDemolitionItem]);
 
   const mapPosition = useMemo(() => selectedTile ?? hoveredTile, [selectedTile, hoveredTile]);
   const selectedWorldBuilding = selectedResidenceId
@@ -1266,6 +1381,64 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     setHoveredTile(null);
     setSelectedResidenceId(building.id);
     setIsAccountingOpen(false);
+  };
+
+  const focusDemolitionTarget = (
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+  ) => {
+    const stage = worldStageRef.current;
+    if (!stage) return;
+    const panelWidth = Math.min(DEMOLITION_DRAWER_WIDTH, stage.clientWidth * 0.72);
+    const visibleWidth = Math.max(1, stage.clientWidth - panelWidth - 12);
+    const visibleHeight = Math.max(1, stage.clientHeight - 80);
+    const zoom = Math.min(
+      0.75,
+      visibleWidth / (width * BASE_TILE_SIZE * 1.35),
+      visibleHeight / (height * BASE_TILE_SIZE * 1.35),
+    );
+    const tilePixels = BASE_TILE_SIZE * zoom;
+    setCamera({
+      x: visibleWidth / 2 - (x + width / 2) * tilePixels,
+      y: stage.clientHeight / 2 - (y + height / 2) * tilePixels,
+      zoom,
+    });
+    setSelectedTile(null);
+    setHoveredTile(null);
+    setSelectedResidenceId(null);
+  };
+
+  const selectDemolitionItem = (itemId: DemolitionItemId) => {
+    setSelectedDemolitionItem(itemId);
+    setDemolitionPanelMessage('');
+    setDemolitionMessage('');
+    if (itemId === 'road') {
+      const city = ownedRoadCities[0];
+      if (!city) return;
+      focusDemolitionTarget(city.firstRoad.x, city.firstRoad.y, 1, 1);
+      return;
+    }
+
+    const building = visibleResidentialBuildings
+      .filter(
+        (candidate) =>
+          candidate.type === itemId &&
+          candidate.isOwnedByCurrentUser &&
+          !candidate.id.startsWith('pending-'),
+      )
+      .sort((first, second) =>
+        first.y - second.y ||
+        first.x - second.x ||
+        first.id.localeCompare(second.id),
+      )[0];
+    if (!building) {
+      setDemolitionPanelMessage('Não foi possível localizar uma construção desse tipo.');
+      return;
+    }
+    const definition = RESIDENCES[building.type];
+    focusDemolitionTarget(building.x, building.y, definition.width, definition.height);
   };
 
   const openConsumption = async (buildingId: string) => {
@@ -2555,9 +2728,13 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       setRoads((current) =>
         current.filter((road) => !removedKeys.has(`${road.x},${road.y}`)),
       );
+      setOwnedRoadPositions((current) =>
+        current.filter((road) => !removedKeys.has(`${road.x},${road.y}`)),
+      );
       setPendingRoadDemolitionKeys((current) =>
         current.filter((key) => !keys.includes(key)),
       );
+      void refreshOwnedRoadCities();
       setDemolitionMessage(
         removed.length === roadsToDemolish.length
           ? `${removed.length === 1 ? 'Estrada demolida.' : `${removed.length} estradas demolidas.`}`
@@ -2736,6 +2913,8 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
           placementName={cityName}
           roadMode={isPlacingRoads}
           demolitionMode={isDemolitionMode}
+          demolitionSelection={selectedDemolitionItem}
+          ownedRoadPositions={ownedRoadPositions}
           zoneOverlay={zoneOverlay}
           influenceBuilding={showInfluence ? selectedResidence : null}          zoneEditorCityId={zoneEditorCityId}
           zoneDrawingType={isSavingZones ? null : zoneDrawingType}
@@ -3076,11 +3255,16 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
         )}
         {isDemolitionMode && (
           <div className="placement-banner demolition-banner" role="status">
-            {demolitionMessage || 'Clique numa construção para demoli-la ou clique e arraste pelas estradas. Você só pode demolir o que construiu; estradas não exigem confirmação.'}
+            {demolitionMessage || (selectedDemolitionItem
+              ? selectedDemolitionItem === 'road'
+                ? 'Clique em um tile destacado ou arraste ao longo das suas estradas para removê-los.'
+                : 'Clique em uma construção do tipo selecionado para demoli-la.'
+              : 'Selecione um tipo no painel para localizá-lo ou clique diretamente em uma construção para demoli-la.')}
             <button
               type="button"
               onClick={() => {
                 setIsDemolitionMode(false);
+                setSelectedDemolitionItem(null);
                 setDemolitionMessage('');
               }}
             >
@@ -3100,6 +3284,20 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
           />
         )}
       </section>
+      {isDemolitionMode && (
+        <DemolitionPanel
+          items={demolitionItems}
+          selectedItem={selectedDemolitionItem}
+          isLoading={isLoadingOwnedRoads}
+          message={demolitionPanelMessage}
+          onSelect={selectDemolitionItem}
+          onClose={() => {
+            setIsDemolitionMode(false);
+            setSelectedDemolitionItem(null);
+            setDemolitionMessage('');
+          }}
+        />
+      )}
       {activeCategory && (
         <section className="construction-drawer" aria-label={CATEGORY_LABELS[activeCategory]}>
           <div className="construction-drawer-heading">
@@ -3237,6 +3435,8 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
           setRoadPlacementMessage('');
           setDemolitionMessage('');
           setIsDemolitionMode((current) => !current);
+          setSelectedDemolitionItem(null);
+          setDemolitionPanelMessage('');
         }}
       />
       {isProductCatalogOpen && (

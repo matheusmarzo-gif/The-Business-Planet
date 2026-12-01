@@ -38,6 +38,7 @@ const BASE_TILE_SIZE = 24;
 const MAX_CAMERA_ZOOM = 6;
 const BUILDING_TYPE_LABEL_MIN_ZOOM = 3;
 const ASSEMBLY_ASSET = '/buildings/assembleia.jxl';
+const DEMOLITION_MARKER_ASSET = '/buildings/marcacao_vermelho.jxl';
 const ROAD_ASSETS = Array.from(
   { length: 11 },
   (_, index) => `/buildings/roads/grass_dirt${index + 1}.jxl?v=12`,
@@ -158,6 +159,8 @@ interface GameMapProps {
   placementName: string;
   roadMode: boolean;
   demolitionMode: boolean;
+  demolitionSelection: ResidenceType | 'road' | null;
+  ownedRoadPositions: RoadPosition[];
   zoneOverlay: CityZoneType | 'all' | null;
   zoneEditorCityId: string | null;
   zoneDrawingType: CityZoneType | null;
@@ -193,6 +196,8 @@ export function GameMap({
   placementName,
   roadMode,
   demolitionMode,
+  demolitionSelection,
+  ownedRoadPositions,
   zoneOverlay,
   zoneEditorCityId,
   zoneDrawingType,
@@ -219,6 +224,7 @@ export function GameMap({
   const appRef = useRef<PIXI.Application | null>(null);
   const terrainLayerRef = useRef<PIXI.Container | null>(null);
   const roadsLayerRef = useRef<PIXI.Container | null>(null);
+  const roadHighlightsLayerRef = useRef<PIXI.Container | null>(null);
   const buildingsLayerRef = useRef<PIXI.Container | null>(null);
   const previewLayerRef = useRef<PIXI.Container | null>(null);
   const roadPreviewLayerRef = useRef<PIXI.Container | null>(null);
@@ -263,11 +269,13 @@ export function GameMap({
     });
     const terrainLayer = new PIXI.Container();
     const roadsLayer = new PIXI.Container();
+    const roadHighlightsLayer = new PIXI.Container();
     const buildingsLayer = new PIXI.Container();
     const previewLayer = new PIXI.Container();
     const roadPreviewLayer = new PIXI.Container();
     const labelsLayer = new PIXI.Container();
     app.stage.addChild(terrainLayer);
+    app.stage.addChild(roadHighlightsLayer);
     app.stage.addChild(roadsLayer);
     app.stage.addChild(buildingsLayer);
     app.stage.addChild(previewLayer);
@@ -277,6 +285,7 @@ export function GameMap({
     appRef.current = app;
     terrainLayerRef.current = terrainLayer;
     roadsLayerRef.current = roadsLayer;
+    roadHighlightsLayerRef.current = roadHighlightsLayer;
     buildingsLayerRef.current = buildingsLayer;
     previewLayerRef.current = previewLayer;
     roadPreviewLayerRef.current = roadPreviewLayer;
@@ -285,6 +294,7 @@ export function GameMap({
     return () => {
       terrainLayerRef.current = null;
       roadsLayerRef.current = null;
+      roadHighlightsLayerRef.current = null;
       buildingsLayerRef.current = null;
       previewLayerRef.current = null;
       roadPreviewLayerRef.current = null;
@@ -437,6 +447,42 @@ export function GameMap({
   useEffect(() => {
     renderRoads();
   }, [renderRoads]);
+
+  const renderRoadHighlights = useCallback(() => {
+    const layer = roadHighlightsLayerRef.current;
+    const viewport = getViewport();
+    if (!layer || !viewport) return;
+    for (const child of layer.removeChildren()) {
+      child.destroy({ children: true, texture: false, baseTexture: false });
+    }
+    if (!demolitionMode || demolitionSelection !== 'road') return;
+
+    const { minX, maxX, minY, maxY, tilePixels } = viewport;
+    layer.position.set(camera.x, camera.y);
+    layer.scale.set(tilePixels);
+    const ownedRoadKeys = new Set(ownedRoadPositions.map(({ x, y }) => `${x},${y}`));
+    const texture = getCachedTexture(DEMOLITION_MARKER_ASSET);
+    for (const road of roads) {
+      if (
+        road.x < minX - 1 ||
+        road.x > maxX ||
+        road.y < minY - 1 ||
+        road.y > maxY ||
+        !ownedRoadKeys.has(`${road.x},${road.y}`)
+      ) {
+        continue;
+      }
+      const marker = new PIXI.Sprite(texture);
+      marker.position.set(road.x, road.y);
+      marker.width = 1.02;
+      marker.height = 1.02;
+      layer.addChild(marker);
+    }
+  }, [camera, demolitionMode, demolitionSelection, getViewport, ownedRoadPositions, roads]);
+
+  useEffect(() => {
+    renderRoadHighlights();
+  }, [renderRoadHighlights]);
 
   const renderBuildings = useCallback(() => {
     const layer = buildingsLayerRef.current;
@@ -1025,8 +1071,16 @@ export function GameMap({
         const roadKeys = new Set(
           roadDemolitionPathRef.current.map((position) => `${position.x},${position.y}`),
         );
+        const ownedRoadKeys = new Set(
+          ownedRoadPositions.map(({ x, y }) => `${x},${y}`),
+        );
         const roadsToDemolish = roads.filter(
-          (road) => road.cityId !== '' && roadKeys.has(`${road.x},${road.y}`),
+          (road) =>
+            road.cityId !== '' &&
+            roadKeys.has(`${road.x},${road.y}`) &&
+            (demolitionSelection !== 'road' ||
+              ownedRoadKeys.has(`${road.x},${road.y}`)) &&
+            (demolitionSelection === null || demolitionSelection === 'road'),
         );
         if (roadsToDemolish.length > 0) onRoadDemolish(roadsToDemolish);
         roadDemolitionPathRef.current = [];
@@ -1063,9 +1117,16 @@ export function GameMap({
           if (reason) onInvalidCityPlacement(reason);
           else onCityPlace(center);
         } else {
-          const residence = demolitionMode
+          const residence = demolitionMode &&
+            (demolitionSelection === null || demolitionSelection !== 'road')
             ? residentialBuildings.find((building) => {
               if (building.id.startsWith('pending-')) return false;
+              if (
+                demolitionSelection !== null &&
+                (building.type !== demolitionSelection || !building.isOwnedByCurrentUser)
+              ) {
+                return false;
+              }
               return isTileInResidenceFootprint(building, tile);
             })
             : undefined;
@@ -1085,12 +1146,17 @@ export function GameMap({
             dragRef.current = null;
             return;
           }
-          const road = demolitionMode
+          const road = demolitionMode &&
+            (demolitionSelection === null || demolitionSelection === 'road')
             ? roads.find(
                 (candidate) =>
                   candidate.x === tile.x &&
                   candidate.y === tile.y &&
-                  candidate.cityId !== '',
+                  candidate.cityId !== '' &&
+                  (demolitionSelection !== 'road' ||
+                    ownedRoadPositions.some(
+                      (position) => position.x === candidate.x && position.y === candidate.y,
+                    )),
               )
             : undefined;
           if (road) {
@@ -1105,8 +1171,11 @@ export function GameMap({
               !candidate.id.startsWith('pending-'),
           );
           if (city) {
-            if (demolitionMode) onCityDemolish(city);
-            else onCitySelect(city);
+            if (demolitionMode) {
+              if (demolitionSelection === null) onCityDemolish(city);
+            } else {
+              onCitySelect(city);
+            }
           }
           else onTileSelect(tile);
         }

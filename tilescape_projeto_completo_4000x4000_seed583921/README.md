@@ -1313,16 +1313,19 @@ médios de venda anunciados nos armazéns. O estoque usa os custos unitários
 estimados na aba **Produto**, com o mesmo fallback para preços anunciados, e
 inclui armazéns, produtos principais e insumos das construções. Produtos sem
 custo estimado nem preço anunciado contribuem com valor zero. Essa valoração
-também é usada no patrimônio por cidade, no imposto anual sobre capital e nos
-percentuais patrimoniais de elegibilidade eleitoral.
+também integra o patrimônio por cidade, usado no rateio dos impostos entre
+cidades e nos percentuais patrimoniais de elegibilidade eleitoral. Ela não
+compõe a base do imposto sobre capital, que incide apenas sobre o saldo
+monetário na carteira do jogador.
 O resumo também mantém o patrimônio total e o detalhamento por cidade:
 construções, estoques, parcela da carteira, percentual do total e quantidade
 de tiles próprios (footprints de construções e estradas). A carteira global é
 rateada pelas cidades conforme o patrimônio local positivo; se nenhuma cidade
 tiver patrimônio positivo avaliado, usa-se a proporção de tiles.
 Os impostos são cobrados no início de cada ano do jogo. O imposto sobre capital
-é progressivo, com isenção até C$ 1 milhão e alíquotas marginais de 0,5%, 0,8%,
-1,2%, 2%, 3% e 5%. O imposto territorial aplica valores progressivos por tile;
+é progressivo sobre o saldo positivo em dinheiro na carteira do jogador, com
+isenção até C$ 1 milhão e alíquotas marginais de 0,5%, 0,8%, 1,2%, 2%, 3% e 5%.
+O imposto territorial aplica valores progressivos por tile;
 nas faixas acima de 16.000 tiles, também há imposto sobre o lucro líquido do
 ano completo anterior, com alíquota definida pela maior faixa territorial
 alcançada. O valor devido é rateado entre as cidades conforme o patrimônio

@@ -858,11 +858,13 @@ mapeamento e verificar todas as curvas.
   atingida define também a alíquota sobre o lucro líquido do ano completo
   anterior. O lucro segue as categorias usadas no resumo financeiro: vendas,
   aluguéis e comércio entre jogadores, menos compras de produtos e folha.
-  Construções, estoques, carteira e tiles são avaliados no início da cobrança;
-  o saldo global é rateado entre cidades conforme o patrimônio local, usando
-  tiles como fallback quando nenhuma cidade tem patrimônio positivo
-  avaliado. Cada parcela é debitada da carteira e creditada à tesouraria da
-  cidade na mesma transação, mesmo que o saldo do jogador fique negativo. A
+  A base do imposto sobre capital é somente o saldo positivo em dinheiro na
+  carteira do jogador; construções e estoques não entram nessa base. O imposto
+  territorial usa os tiles ocupados. O total dos impostos é rateado entre as
+  cidades conforme o patrimônio local (construções, estoques e parcela da
+  carteira), usando tiles como fallback quando nenhuma cidade tem patrimônio
+  positivo avaliado. Cada parcela é debitada da carteira e creditada à
+  tesouraria da cidade na mesma transação, mesmo que o saldo do jogador fique negativo. A
   carteira da conta municipal recebe a parcela; as contas municipais são
   excluídas do cálculo de impostos anuais.
   `world_state.last_annual_tax_year` e `annual_tax_settlements` evitam cobrança
@@ -1433,8 +1435,10 @@ de sucesso.
   Valor empresarial e estoque usam os custos unitários estimados atuais do
   jogador em `player_product_costs`, com fallback para preços médios anunciados
   nos armazéns quando não houver uma estimativa. Essa valoração integra o
-  patrimônio por cidade, a base do imposto anual sobre capital e as
-  participações patrimoniais usadas para elegibilidade eleitoral.
+  patrimônio por cidade, usado no rateio dos impostos entre cidades, e as
+  participações patrimoniais usadas para elegibilidade eleitoral; não compõe a
+  base do imposto sobre capital, calculado apenas sobre o saldo monetário da
+  carteira do jogador.
 - `production_input_history` registra os produtos efetivamente consumidos por
   construções produtivas e alimenta o consumo industrial da aba **Produto**.
   `inventory_spoilage_history` registra por dia as perdas por validade nos

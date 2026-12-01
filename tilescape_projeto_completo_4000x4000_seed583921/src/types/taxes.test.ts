@@ -8,7 +8,7 @@ import {
   exceedsOwnedTileLimits,
 } from './taxes.js';
 
-test('applies capital tax progressively above the one-million exemption', () => {
+test('applies capital tax progressively to wallet balance above the one-million exemption', () => {
   assert.equal(calculateCapitalTax(1_000_000), 0);
   assert.equal(calculateCapitalTax(5_000_000), 20_000);
   assert.equal(calculateCapitalTax(6_000_000), 28_000);
@@ -46,7 +46,7 @@ test('taxes only tiles inside each territory band and uses the highest reached p
 
 test('combines all annual taxes and allocates every cent proportionally', () => {
   assert.deepEqual(calculateAnnualTaxes({
-    capital: 6_000_000,
+    walletBalance: 6_000_000,
     ownedTiles: 600,
     previousYearProfit: 10_000,
   }), {

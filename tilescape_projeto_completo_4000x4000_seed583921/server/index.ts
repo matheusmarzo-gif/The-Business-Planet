@@ -1757,7 +1757,7 @@ async function settleAnnualTaxesThroughYear(currentYear: number): Promise<void> 
 
         const previousYearProfit = await getAnnualProfit(client, userId, taxYear - 1);
         const taxes = calculateAnnualTaxes({
-          capital: property.totalPatrimony,
+          walletBalance: property.walletBalance,
           ownedTiles: property.ownedTiles,
           previousYearProfit,
         });
@@ -1786,7 +1786,7 @@ async function settleAnnualTaxesThroughYear(currentYear: number): Promise<void> 
           [
             userId,
             taxYear,
-            Math.max(0, property.totalPatrimony),
+            Math.max(0, property.walletBalance),
             property.ownedTiles,
             previousYearProfit,
             taxes.capitalTax,

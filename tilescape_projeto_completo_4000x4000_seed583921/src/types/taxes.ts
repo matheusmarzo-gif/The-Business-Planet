@@ -42,11 +42,11 @@ export interface AnnualTaxAmounts {
   profitTaxRate: number;
 }
 
-export function calculateCapitalTax(capital: number): number {
-  if (!Number.isFinite(capital)) {
-    throw new RangeError('O capital tributável precisa ser finito.');
+export function calculateCapitalTax(walletBalance: number): number {
+  if (!Number.isFinite(walletBalance)) {
+    throw new RangeError('O saldo monetário para imposto sobre capital precisa ser finito.');
   }
-  const taxableCapital = Math.max(0, capital);
+  const taxableCapital = Math.max(0, walletBalance);
   let tax = 0;
   let lower = 0;
   for (const band of CAPITAL_TAX_BANDS) {
@@ -85,11 +85,11 @@ export function calculateTerritoryAndProfitTax(
 }
 
 export function calculateAnnualTaxes(input: {
-  capital: number;
+  walletBalance: number;
   ownedTiles: number;
   previousYearProfit: number;
 }): AnnualTaxAmounts {
-  const capitalTax = calculateCapitalTax(input.capital);
+  const capitalTax = calculateCapitalTax(input.walletBalance);
   const { territoryTax, profitTax, profitTaxRate } = calculateTerritoryAndProfitTax(
     input.ownedTiles,
     input.previousYearProfit,

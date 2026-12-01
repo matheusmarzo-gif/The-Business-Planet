@@ -1041,6 +1041,7 @@ export async function runSchoolSystem(
                    teacher_count = EXCLUDED.teacher_count`,
     [
       day,
+      schools.map((school) => school.id),
       schools.map((school) => studentCountBySchool.get(school.id) ?? 0),
       schools.map((school) =>
         Math.round((studentCountBySchool.get(school.id) ?? 0) * school.price * 100) / 100,

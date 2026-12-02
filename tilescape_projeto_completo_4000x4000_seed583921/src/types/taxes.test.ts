@@ -79,6 +79,20 @@ test('combines all annual taxes and allocates every cent proportionally', () => 
   );
 });
 
+test('charges capital and territory taxes for an owner with 1,286 tiles and over one million in cash', () => {
+  assert.deepEqual(calculateAnnualTaxes({
+    walletBalance: 1_100_000,
+    ownedTiles: 1_286,
+    previousYearProfit: 0,
+  }), {
+    capitalTax: 500,
+    territoryTax: 184_400,
+    profitTax: 0,
+    totalTax: 184_900,
+    profitTaxRate: 0,
+  });
+});
+
 test('enforces per-player city and world tile limits', () => {
   assert.equal(
     exceedsOwnedTileLimits({ cityTiles: 14_999, playerTiles: 20_000, additionalTiles: 1 }),

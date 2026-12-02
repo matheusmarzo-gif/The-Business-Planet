@@ -866,7 +866,8 @@ mapeamento e verificar todas as curvas.
   positivo avaliado. Cada parcela é debitada da carteira e creditada à
   tesouraria da cidade na mesma transação, mesmo que o saldo do jogador fique negativo. A
   carteira da conta municipal recebe a parcela; as contas municipais são
-  excluídas do cálculo de impostos anuais.
+  excluídas do cálculo de impostos anuais. A conta Master não tem isenção e
+  paga os mesmos impostos que qualquer outro proprietário.
   `world_state.last_annual_tax_year` e `annual_tax_settlements` evitam cobrança
   duplicada após reinícios; `city_annual_tax_payments` registra a divisão por
   cidade. Se o processo ficar indisponível durante a virada, a cobrança é

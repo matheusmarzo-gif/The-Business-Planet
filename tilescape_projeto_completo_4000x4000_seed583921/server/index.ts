@@ -1746,7 +1746,6 @@ async function settleAnnualTaxesThroughYear(currentYear: number): Promise<void> 
     );
     for (let taxYear = settledThrough + 1; taxYear <= currentYear; taxYear += 1) {
       for (const { user_id: userId } of ownerRows) {
-        if (await isMasterUser(userId)) continue;
         const { rows: walletRows } = await client.query<{ user_id: string }>(
           `SELECT user_id FROM player_wallets WHERE user_id = $1 FOR UPDATE`,
           [userId],

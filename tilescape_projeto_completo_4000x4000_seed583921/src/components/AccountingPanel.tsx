@@ -775,32 +775,33 @@ export default function AccountingPanel({
       {error && <p role="alert" className="warehouse-error">{error}</p>}
       {activeTab === 'summary' ? (
         <>
-          <label className="accounting-period">
-            Semana do relatório
-            <select
-              value={weekOffset}
-              disabled={isLoading}
-              onChange={(event) => {
-                const offset = parseAccountingWeekOffset(event.target.value);
-                if (offset !== null) onWeekChange(offset);
-              }}
-            >
-              <option value={0}>Semana atual</option>
-              <option value={1}>Semana anterior</option>
-              <option value={2}>2 semanas antes</option>
-              <option value={3}>3 semanas antes</option>
-              <option value={4}>4 semanas antes</option>
-            </select>
-          </label>
-          {weeklySummary && (
-            <>
-              <p className="accounting-history-note">
-                Semana do jogo: {formatDay(weeklySummary.startDay)} a {formatDay(weeklySummary.endDay)}.
-                A empresa usa custos estimados dos materiais de construção; o estoque usa os custos
-                estimados por unidade da aba Produto, com fallback para o preço médio anunciado nos
-                armazéns quando não há custo estimado.
-              </p>
-              <div className="accounting-summary-grid">
+          <div className="accounting-summary-content">
+            <label className="accounting-period">
+              Semana do relatório
+              <select
+                value={weekOffset}
+                disabled={isLoading}
+                onChange={(event) => {
+                  const offset = parseAccountingWeekOffset(event.target.value);
+                  if (offset !== null) onWeekChange(offset);
+                }}
+              >
+                <option value={0}>Semana atual</option>
+                <option value={1}>Semana anterior</option>
+                <option value={2}>2 semanas antes</option>
+                <option value={3}>3 semanas antes</option>
+                <option value={4}>4 semanas antes</option>
+              </select>
+            </label>
+            {weeklySummary && (
+              <>
+                <p className="accounting-history-note">
+                  Semana do jogo: {formatDay(weeklySummary.startDay)} a {formatDay(weeklySummary.endDay)}.
+                  A empresa usa custos estimados dos materiais de construção; o estoque usa os custos
+                  estimados por unidade da aba Produto, com fallback para o preço médio anunciado nos
+                  armazéns quando não há custo estimado.
+                </p>
+                <div className="accounting-summary-grid">
                 <article>
                   <span>Lucro / prejuízo da semana</span>
                   <strong className={weeklySummary.profitLoss < 0 ? 'commerce-loss' : 'commerce-profit'}>
@@ -834,9 +835,9 @@ export default function AccountingPanel({
                     </small>
                   </article>
                 )}
-              </div>
-              {patrimony && (
-                <section className="accounting-property-section" aria-label="Patrimônio e impostos por cidade">
+                </div>
+                {patrimony && (
+                  <section className="accounting-property-section" aria-label="Patrimônio e impostos por cidade">
                   <h2>Patrimônio por cidade</h2>
                   <p className="accounting-history-note">
                     O patrimônio soma construções, estoques e a parcela da carteira global
@@ -938,10 +939,11 @@ export default function AccountingPanel({
                       Nenhuma cobrança anual foi registrada desde a ativação do sistema.
                     </p>
                   )}
-                </section>
-              )}
-            </>
-          )}
+                  </section>
+                )}
+              </>
+            )}
+          </div>
         </>
       ) : activeTab === 'shops' ? (
         <>

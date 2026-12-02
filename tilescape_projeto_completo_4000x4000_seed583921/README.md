@@ -1335,8 +1335,10 @@ ano completo anterior, com alíquota definida pela maior faixa territorial
 alcançada. O valor devido é rateado entre as cidades conforme o patrimônio
 local, debitado da carteira e creditado à tesouraria de cada prefeitura. A
 cobrança é integral mesmo que deixe o saldo negativo; a cobrança mais recente
-e sua divisão por cidade aparecem no resumo. A conta Master também paga esses
-impostos quando possui carteira ou tiles tributáveis. Cada
+e sua divisão por cidade aparecem no resumo. O Resumo também mostra uma
+previsão da próxima virada, calculada com carteira e tiles atuais e o lucro
+acumulado no ano corrente; ela pode mudar até a apuração. A conta Master também
+paga esses impostos quando possui carteira ou tiles tributáveis. Cada
 jogador pode ocupar no máximo 15.000 tiles por cidade e 850.000 no mundo,
 somando construções e estradas próprias. A aba **Lojas comerciais**
 lista todas as lojas do jogador e soma salários pagos, receita e unidades vendidas

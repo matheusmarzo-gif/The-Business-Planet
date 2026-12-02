@@ -119,6 +119,7 @@ import {
   getAccountingWeekRange,
   parseAccountingPeriodDays,
   parseAccountingWeekOffset,
+  type AccountingAnnualTaxForecast,
   type ProductUnitCostInput,
 } from '../src/types/accounting.js';
 import { rankPlayers } from '../src/types/leaderboard.js';
@@ -9296,8 +9297,9 @@ async function start() {
       return;
     }
     void (async () => {
-      const { rows: clockRows } = await pool.query<{ day: string }>(
-        `SELECT to_char(world_time AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day
+      const { rows: clockRows } = await pool.query<{ day: string; year: number }>(
+        `SELECT to_char(world_time AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
+                EXTRACT(YEAR FROM world_time AT TIME ZONE 'UTC')::int AS year
          FROM world_state WHERE id = 1`,
       );
       const day = clockRows[0]?.day;
@@ -10114,9 +10116,26 @@ async function start() {
       const propertyClient = await pool.connect();
       let propertySnapshot: PlayerPropertySnapshot;
       let latestAnnualTax: AnnualTaxSettlementView | null;
+      let annualTaxForecast: AccountingAnnualTaxForecast;
       try {
         propertySnapshot = await getPlayerPropertySnapshot(propertyClient, userId);
         latestAnnualTax = await getLatestAnnualTaxSettlement(propertyClient, userId);
+        const previousYearProfit = await getAnnualProfit(
+          propertyClient,
+          userId,
+          clockRows[0].year,
+        );
+        annualTaxForecast = {
+          taxYear: clockRows[0].year + 1,
+          walletBalance: propertySnapshot.walletBalance,
+          ownedTiles: propertySnapshot.ownedTiles,
+          previousYearProfit,
+          ...calculateAnnualTaxes({
+            walletBalance: propertySnapshot.walletBalance,
+            ownedTiles: propertySnapshot.ownedTiles,
+            previousYearProfit,
+          }),
+        };
       } finally {
         propertyClient.release();
       }
@@ -10124,7 +10143,10 @@ async function start() {
         periodDays,
         weekOffset,
         patrimony: propertySnapshot,
-        annualTax: { latestSettlement: latestAnnualTax },
+        annualTax: {
+          latestSettlement: latestAnnualTax,
+          forecast: annualTaxForecast,
+        },
         weeklySummary: {
           ...weekRange,
           revenue: roundCurrency(weeklyRevenue),

@@ -591,6 +591,7 @@ export default function AccountingPanel({
   const weeklySummary = summary?.weeklySummary;
   const patrimony = summary?.patrimony;
   const latestTax = summary?.annualTax.latestSettlement ?? null;
+  const taxForecast = summary?.annualTax.forecast ?? null;
   const lastTaxByCity = useMemo(
     () => new Map((latestTax?.cities ?? []).map((city) => [city.cityId, city])),
     [latestTax],
@@ -874,6 +875,40 @@ export default function AccountingPanel({
                     <p className="warehouse-empty">Nenhuma cidade com construções ou estradas próprias.</p>
                   )}
                   <h2>Impostos anuais</h2>
+                  {taxForecast && (
+                    <>
+                      <h3>Previsão para a virada de {taxForecast.taxYear}</h3>
+                      <p className="accounting-history-note">
+                        Estimativa com o saldo e os tiles atuais e o lucro acumulado em{' '}
+                        {taxForecast.taxYear - 1}. O valor pode mudar até a virada do ano.
+                      </p>
+                      <div className="accounting-summary-grid">
+                        <article>
+                          <span>Total estimado</span>
+                          <strong>{formatMoney(taxForecast.totalTax)}</strong>
+                          <small>Com base nos dados atuais</small>
+                        </article>
+                        <article>
+                          <span>Imposto sobre capital</span>
+                          <strong>{formatMoney(taxForecast.capitalTax)}</strong>
+                          <small>Carteira atual: {formatMoney(taxForecast.walletBalance)}</small>
+                        </article>
+                        <article>
+                          <span>Imposto territorial</span>
+                          <strong>{formatMoney(taxForecast.territoryTax)}</strong>
+                          <small>{integer.format(taxForecast.ownedTiles)} tiles atuais</small>
+                        </article>
+                        <article>
+                          <span>Imposto sobre lucro</span>
+                          <strong>{formatMoney(taxForecast.profitTax)}</strong>
+                          <small>
+                            Lucro acumulado: {formatMoney(taxForecast.previousYearProfit)} · alíquota{' '}
+                            {percent.format(taxForecast.profitTaxRate * 100)}
+                          </small>
+                        </article>
+                      </div>
+                    </>
+                  )}
                   {latestTax ? (
                     <>
                       <p className="accounting-history-note">

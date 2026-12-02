@@ -334,6 +334,7 @@ export interface AccountingSummary {
   };
   annualTax: {
     latestSettlement: AccountingAnnualTaxSettlement | null;
+    forecast: AccountingAnnualTaxForecast;
   };
   weeklySummary: {
     startDay: string;
@@ -356,6 +357,18 @@ export interface AccountingSummary {
     buildings: AccountingWarehouse[];
     products: AccountingWarehouseProduct[];
   };
+}
+
+export interface AccountingAnnualTaxForecast {
+  taxYear: number;
+  walletBalance: number;
+  ownedTiles: number;
+  previousYearProfit: number;
+  capitalTax: number;
+  territoryTax: number;
+  profitTax: number;
+  profitTaxRate: number;
+  totalTax: number;
 }
 
 export interface AccountingCityPatrimony {

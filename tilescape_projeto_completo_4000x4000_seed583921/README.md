@@ -298,7 +298,8 @@ para iniciá-los novamente, use o mesmo comando com `up -d postgres redis`.
 `docker compose --env-file .\tilescape_projeto_completo_4000x4000_seed583921\.env.docker down`
 remove os contêineres, mas preserva os dados. **Não use `down -v` para parar o
 jogo:** essa opção apaga os volumes, incluindo o banco e o estado persistente
-do mundo.
+do mundo. O relógio do jogo fica pausado enquanto o servidor está parado; ao
+reiniciar, ele continua do horário persistido, sem contar o tempo offline.
 
 ## Construções e cidades
 

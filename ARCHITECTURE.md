@@ -1356,7 +1356,10 @@ de sucesso.
 
 `server/index.ts` carrega `database/schema.sql` ao iniciar:
 
-- `world_state` guarda o relógio persistente do mundo.
+- `world_state` guarda o relógio persistente do mundo. Ao iniciar o servidor,
+  `last_real_at` é redefinido para a hora atual sem alterar `world_time`; assim,
+  o relógio fica pausado durante a indisponibilidade e volta a avançar somente
+  depois que o servidor retorna.
 - `city_assemblies` guarda nomes, centros, métricas, autorias e o salário
   mínimo diário (NUMERIC(12,2), padrão C$ 1); a alteração do piso atualiza
   salários menores em `all_buildings` na mesma transação e acumula

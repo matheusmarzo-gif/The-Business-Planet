@@ -15424,6 +15424,15 @@ async function start() {
     websocket.on('error', (error) => console.error('WebSocket:', error));
   });
 
+  const { rowCount: clockBaselineRowCount } = await pool.query(
+    `UPDATE world_state
+     SET last_real_at = clock_timestamp()
+     WHERE id = 1`,
+  );
+  if (clockBaselineRowCount !== 1) {
+    throw new Error('Não foi possível inicializar a referência do relógio global.');
+  }
+
   let tickRunning = false;
   const clockTimer = setInterval(() => {
     if (tickRunning) return;

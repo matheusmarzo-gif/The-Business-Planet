@@ -483,7 +483,8 @@ das cidades legíveis em tamanho fixo na tela.
   `necessidade × Σ((A_i / ΣA) × A_i)`. Preços são
   ponderados pelas unidades compradas. Esse total desejado por pessoa é distinto
   da meta operacional de cada loja, que pode exceder a necessidade. O painel
-  reaproveita `ConsumptionPanel`.
+  reaproveita `ConsumptionPanel`; a resposta inclui `baseConsumptionByProduct`
+  com a demanda diária configurada por produto, usada nos tooltips dos ícones.
 - Cada cidade tem uma conta técnica (`municipality:<city UUID>`) em
   `player_wallets` e uma linha em `municipality_accounts`; essa identidade não
   pode autenticar diretamente. Prefeitos existentes são inicializados como
@@ -1306,7 +1307,7 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `GET /api/cities/:id/governance` | Autenticado | Retorna prefeito/mandato, fase eleitoral, elegibilidade e candidatos da cidade, além da arrecadação anual agregada por ano. |
 | `POST /api/cities/:id/candidates` | Jogador elegível | Registra candidatura durante os anos 2 ou 3 do mandato, validando no servidor a participação patrimonial de 25% (Master isento). |
 | `POST /api/cities/:id/votes` | Eleitor elegível | Registra um voto durante o ano 4 do mandato; unicidade e participação patrimonial de 10% são validadas no servidor. |
-| `GET /api/cities/:id/consumption` | Autenticado | Retorna consumo e desejo médios por consumidor da cidade, ponderados pelas residências, além do preço médio ponderado, no último dia e nos últimos 30 dias. |
+| `GET /api/cities/:id/consumption` | Autenticado | Retorna consumo e desejo médios por consumidor da cidade, ponderados pelas residências, além do preço médio ponderado, no último dia e nos últimos 30 dias; também retorna `baseConsumptionByProduct` com a demanda diária configurada. |
 | `GET /api/residential-buildings/:id/local-demand` | Autenticado | Retorna totais agregados das residências concluídas e das vagas de trabalho próximas na mesma cidade, em até 60 tiles, mais demanda desejada, compras efetivas e preço médio ponderado por produto nos últimos 30 dias; não exige propriedade da construção. |
 | `GET /api/residential-buildings/:id/residents` | Autenticado | Retorna os dez grupos de população da residência e seus moradores extraordinários, com status, escolaridade, QA, idade e local de trabalho; aceita somente residências concluídas. |
 | `GET /api/residential-buildings/:id/school-summary` | Autenticado | Para escolas, retorna alunos matriculados, contagem de professores, progresso médio em meses, eficiência média das turmas, receita da última diária e data do último processamento. |

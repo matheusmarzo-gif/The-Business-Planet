@@ -407,8 +407,9 @@ pode editar o nome. O painel mostra população, crescimento ou decrescimento
 populacional líquido do último processamento mensal, pessoas empregadas, vagas
 de emprego ainda abertas e salário médio diário dos empregados. O botão **Consumo**
 abre o consumo médio por pessoa no último dia e nos últimos 30 dias, com as
-quantidades consumidas e desejadas por produto e o preço médio pago. A economia
-é `INTEIRO(100 × gastos residenciais com produtos nos últimos 30 dias /
+quantidades consumidas e desejadas por produto e o preço médio pago. Passe o
+mouse sobre o ícone de um produto para ver seu consumo base diário por morador.
+A economia é `INTEIRO(100 × gastos residenciais com produtos nos últimos 30 dias /
 (30 × salário médio diário × pessoas empregadas))`; sem massa salarial, vale
 zero. O rótulo da cidade mantém tamanho legível mesmo ao mudar o zoom.
 Na janela da Assembleia, a conta Master ou o prefeito em exercício pode abrir

@@ -10883,6 +10883,7 @@ async function start() {
         [request.params.id],
       );
       response.json({
+        baseConsumptionByProduct: Object.fromEntries(demandBasicByProduct),
         products: rows.map((row) => ({
           productId: row.product_id,
           lastDayPerPerson: row.last_consumers > 0

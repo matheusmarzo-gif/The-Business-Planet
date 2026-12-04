@@ -27,6 +27,7 @@ export const CONSUMED_PRODUCT_IDS = CONSUMPTION_PRODUCT_IDS;
 
 interface ConsumptionPanelProps {
   consumption: Map<string, ProductConsumption>;
+  baseConsumptionByProduct?: Readonly<Record<string, number>>;
   isLoading: boolean;
   error: string;
   scope?: 'RESIDÊNCIA' | 'CIDADE';
@@ -35,12 +36,14 @@ interface ConsumptionPanelProps {
 }
 
 const decimal = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 3 });
+const baseConsumptionDecimal = new Intl.NumberFormat('pt-BR', { maximumSignificantDigits: 12 });
 const price = (value: number | null) => (value === null ? '—' : formatMoney(value));
 const quantityWithDesired = (quantity: number, desired: number | null | undefined) =>
   `${decimal.format(quantity)} (${desired == null ? '—' : decimal.format(desired)})`;
 
 export default function ConsumptionPanel({
   consumption,
+  baseConsumptionByProduct,
   isLoading,
   error,
   scope = 'RESIDÊNCIA',
@@ -72,6 +75,7 @@ export default function ConsumptionPanel({
         </div>
         {CONSUMED_PRODUCT_IDS.map((productId) => {
           const product = PRODUCTS.find((item) => item.id === productId);
+          const baseConsumption = baseConsumptionByProduct?.[productId];
           const data = consumption.get(productId);
           const lastDayDesired = data?.lastDayDesiredPerPerson;
           const monthDesired = data?.monthDesiredPerPerson;
@@ -103,7 +107,19 @@ export default function ConsumptionPanel({
               )}
               <div className="consumption-row">
                 <span className="warehouse-product">
-                  {product && <img src={product.icon} alt="" />}
+                  {product && (
+                    <img
+                      src={product.icon}
+                      alt=""
+                      title={
+                        scope === 'CIDADE' && baseConsumption !== undefined
+                          ? `Consumo base: ${baseConsumptionDecimal.format(baseConsumption)} ${
+                              product.unit === 'liter' ? 'L' : 'un.'
+                            } por morador/dia`
+                          : undefined
+                      }
+                    />
+                  )}
                   {product?.name ?? productId}
                 </span>
                 <span>

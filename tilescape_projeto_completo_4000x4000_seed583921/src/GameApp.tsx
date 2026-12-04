@@ -589,6 +589,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   const [isConsumptionLoading, setIsConsumptionLoading] = useState(false);
   const [consumptionError, setConsumptionError] = useState('');
   const [consumption, setConsumption] = useState<Map<string, ProductConsumption>>(new Map());
+  const [baseConsumptionByProduct, setBaseConsumptionByProduct] = useState<Record<string, number>>({});
   const [consumptionScope, setConsumptionScope] = useState<'RESIDÊNCIA' | 'CIDADE'>('RESIDÊNCIA');
   const [consumptionTitle, setConsumptionTitle] = useState('Consumo da casa');
   const [returnToCityAfterConsumption, setReturnToCityAfterConsumption] = useState(false);
@@ -1476,6 +1477,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     setIsConsumptionLoading(true);
     setConsumptionError('');
     setConsumption(new Map());
+    setBaseConsumptionByProduct({});
     try {
       const result = await cityRequest<{ products: ProductConsumption[] }>(
         `/api/residential-buildings/${buildingId}/consumption`,
@@ -1505,12 +1507,17 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     setIsConsumptionLoading(true);
     setConsumptionError('');
     setConsumption(new Map());
+    setBaseConsumptionByProduct({});
     try {
-      const result = await cityRequest<{ products: ProductConsumption[] }>(
+      const result = await cityRequest<{
+        products: ProductConsumption[];
+        baseConsumptionByProduct: Record<string, number>;
+      }>(
         `/api/cities/${city.id}/consumption`,
       );
       if (consumptionRequestRef.current === requestId) {
         setConsumption(new Map(result.products.map((item) => [item.productId, item])));
+        setBaseConsumptionByProduct(result.baseConsumptionByProduct);
       }
     } catch (error) {
       if (consumptionRequestRef.current === requestId) {
@@ -3226,6 +3233,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
         {isConsumptionOpen && (
           <ConsumptionPanel
             consumption={consumption}
+            baseConsumptionByProduct={baseConsumptionByProduct}
             isLoading={isConsumptionLoading}
             error={consumptionError}
             scope={consumptionScope}

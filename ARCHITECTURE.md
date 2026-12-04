@@ -105,6 +105,9 @@ com `education_level = 0`), e as Escolas II–IV recebem quem concluiu,
 respectivamente, as Escolas I–III. Não há um nível escolar “0”. A alocação
 diária considera qualificação mínima, vagas dos professores, custo da cesta
 aplicável, renda, preço, apreço e distância.
+Para cada grupo de alunos, a participação entre escolas é ponderada pelo
+benefício associado multiplicado pelas vagas restantes nas turmas com
+professor; as vagas são recalculadas após cada alocação.
 Professores são trabalhadores normais e estão sujeitos ao QA mínimo configurado
 pelo dono. A prévia de contratação usa o mesmo limite de QA, avaliando
 moradores comuns pela média da residência e moradores extraordinários pela QA
@@ -949,12 +952,15 @@ mapeamento e verificar todas as curvas.
   atualizados a cada compra, as residências prioritárias podem consumir esses
   recursos primeiro.
   Os moradores empregados são repartidos entre as lojas do produto em 60 tiles
-  na proporção do benefício associado. O método dos maiores restos garante
+  na proporção de `benefício associado × oferta efetiva`, sendo a oferta o
+  mínimo entre estoque e capacidade de venda restantes. Lojas sem oferta
+  efetiva recebem participação zero. O método dos maiores restos garante
   alocações inteiras cuja soma é a população empregada da residência quando há
-  benefício positivo; se a base cumulativa aplicável (`RR`, `RR + RR2`,
+  peso positivo (`benefício × oferta efetiva`); se a base cumulativa aplicável
+  (`RR`, `RR + RR2`,
   `RR + RR2 + RB1`, `RR + RR2 + RB1 + RR3` ou as somas correspondentes até
-  `RB2`, `RR4`, `RB3` ou `RB4`) ou todos os benefícios forem zero, não há
-  compra. A distância define a elegibilidade no raio de 60 tiles e também
+  `RB2`, `RR4`, `RB3` ou `RB4`) ou todos os pesos forem zero, não há compra.
+  A distância define a elegibilidade no raio de 60 tiles e também
   reduz o benefício por `Dᵢ`. A quantidade desejada por loja é `trabalhadores
   alocados × necessidade diária por pessoa × benefício associado`, com
   arredondamento aleatório das frações, e pode exceder a necessidade diária.

@@ -1507,7 +1507,7 @@ describe('shop sales', () => {
     );
   });
 
-  it('distributes 32 residents across 9/10/20 fish shops before stock and capacity limits', () => {
+  it('weights resident allocation by each fish shop effective offer', () => {
     const fishShops = [
       { ...shop('fish-9', 0, 9, 7, 100), productId: 'fish', type: 'shop_fish' as const },
       { ...shop('fish-10', 8, 10, 100, 0), productId: 'fish', type: 'shop_fish' as const },
@@ -1525,16 +1525,32 @@ describe('shop sales', () => {
       averagePrices,
       () => 0,
     );
-    assert.deepEqual(
-      fishShops.map((store) =>
-        plan.transactionsByShop.get(store.id)?.[0].candidate.allocatedResidents,
-      ),
-      [13, 13, 6],
+    const candidates = fishShops.map((store) => {
+      const transaction = plan.transactionsByShop.get(store.id)?.[0];
+      assert.ok(transaction);
+      return transaction.candidate;
+    });
+    const weightedAvailability = candidates.map(
+      (candidate) => (candidate.associatedBenefit ?? 0) * candidate.available,
     );
-    assert.deepEqual(plan.purchases, [
-      { shopId: 'fish-9', residenceId: 'home-32', productId: 'fish', quantity: 5 },
-      { shopId: 'fish-20', residenceId: 'home-32', productId: 'fish', quantity: 2 },
-    ]);
+    const totalWeight = weightedAvailability.reduce((total, weight) => total + weight, 0);
+    assert.ok(totalWeight > 0);
+    candidates.forEach((candidate, index) => {
+      assert.ok(
+        Math.abs((candidate.resultShare ?? 0) - (weightedAvailability[index] ?? 0) / totalWeight) <
+          1e-12,
+      );
+    });
+    assert.deepEqual(candidates.map((candidate) => candidate.available), [7, 0, 2]);
+    assert.equal(candidates[1]?.resultShare, 0);
+    assert.equal(
+      candidates.reduce((total, candidate) => total + (candidate.allocatedResidents ?? 0), 0),
+      32,
+    );
+    assert.ok(plan.purchases.every((purchase) => {
+      const candidate = candidates[fishShops.findIndex((store) => store.id === purchase.shopId)];
+      return candidate !== undefined && purchase.quantity <= candidate.available;
+    }));
   });
 
   it('allows consumption above basic need but enforces each store stock and capacity', () => {

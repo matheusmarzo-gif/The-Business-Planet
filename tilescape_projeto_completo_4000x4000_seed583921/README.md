@@ -128,6 +128,9 @@ Escolas II, III e IV recebem quem concluiu, respectivamente, as Escolas I, II
 e III. “Sem escolaridade” é o grupo inicial da população, não um nível escolar
 0. A matrícula diária considera qualificação mínima, vagas, custo da diária,
 renda, cesta de consumo, distância e benefício associado.
+Para cada grupo de alunos, a participação entre escolas é ponderada pelo
+benefício associado multiplicado pelas vagas ainda disponíveis em turmas com
+professor; vagas são recalculadas à medida que novas matrículas são feitas.
 
 O botão **Simular número de alunos**, abaixo de **Salvar diária**, estima a
 matrícula com as configurações atuais do painel e considera professores já
@@ -1247,14 +1250,17 @@ público e os dados só são pedidos ao servidor depois do clique, limitados à 
 selecionada; o proprietário continua usando o painel completo. No painel da
 cidade, **Consumo** mostra esses mesmos dados agregados, ponderando as médias
 pelo número de consumidores de cada residência. A quantidade desejada é
-repartida entre lojas que vendem o produto conforme a participação de benefício de cada uma
-(`A_i / ΣA`) e a necessidade atendida em cada loja é multiplicada por seu
-benefício. Assim, a demanda efetiva por pessoa é
-`necessidade básica × Σ((A_i / ΣA) × A_i)`. Por exemplo, benefícios 2, 1 e 0,5
-produzem `necessidade básica × 1,5`. A meta operacional de cada loja também
-considera a alocação inteira de moradores e pode diferir ligeiramente por
-arredondamento. Quando os dados históricos de desejo ainda não existem, o valor
-aparece como indisponível.
+repartida entre lojas que vendem o produto conforme o peso `A_i × O_i`, em que
+`A_i` é o benefício associado e `O_i` é a oferta efetiva disponível (o mínimo
+entre estoque e capacidade de venda restantes). Lojas sem oferta efetiva não
+recebem participação; se todas estiverem sem oferta, nenhuma participa. A
+necessidade atendida em cada loja continua sendo
+multiplicada por seu benefício; a demanda efetiva por pessoa é
+`necessidade básica × Σ(((A_i × O_i) / Σ(A × O)) × A_i)`. Com ofertas iguais,
+benefícios 2, 1 e 0,5 produzem `necessidade básica × 1,5`. A meta operacional
+de cada loja também considera a alocação inteira de moradores e pode diferir
+ligeiramente por arredondamento. Quando os dados históricos de desejo ainda
+não existem, o valor aparece como indisponível.
 
 Use **Produtos** na barra inferior para consultar os 35 produtos especificados,
 com seus ícones, unidade de medida, peso, espaço ocupado e validade padrão.

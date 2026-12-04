@@ -637,7 +637,14 @@ function allocateSchoolEnrollments(
 
   const enrollments: SchoolEnrollment[] = [];
   for (const { source, options } of proposals) {
-    const shares = allocateSchoolEnrollmentShares(source.students, options).sort(
+    const availableOptions = options.flatMap((option) => {
+      const availableSeats = (remainingSeats.get(option.schoolId) ?? []).reduce(
+        (total, seats) => total + seats,
+        0,
+      );
+      return availableSeats > 0 ? [{ ...option, availableSeats }] : [];
+    });
+    const shares = allocateSchoolEnrollmentShares(source.students, availableOptions).sort(
       (first, second) =>
         second.associatedBenefit - first.associatedBenefit ||
         first.schoolId.localeCompare(second.schoolId),

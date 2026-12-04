@@ -1449,22 +1449,38 @@ export function planShopSalesDetailed(
             goodsNobleBasketCost,
           },
         );
-        return { shop, distance, calculation, resultShare: 0, allocatedResidents: 0 };
+        const available = Math.min(
+          remainingStock.get(shop.id) ?? 0,
+          remainingCapacity.get(shop.id) ?? 0,
+        );
+        return { shop, distance, calculation, available, resultShare: 0, allocatedResidents: 0 };
       });
 
       const infiniteCandidates = candidates.filter(
-        ({ calculation }) => calculation.logAssociatedBenefit === Number.POSITIVE_INFINITY,
+        ({ calculation, available }) =>
+          available > 0 &&
+          calculation.logAssociatedBenefit === Number.POSITIVE_INFINITY,
       );
       if (infiniteCandidates.length > 0) {
-        const share = 1 / infiniteCandidates.length;
-        for (const candidate of infiniteCandidates) candidate.resultShare = share;
+        const totalAvailable = infiniteCandidates.reduce(
+          (total, candidate) => total + candidate.available,
+          0,
+        );
+        for (const candidate of infiniteCandidates) {
+          candidate.resultShare = candidate.available / totalAvailable;
+        }
       } else {
-        const maxLog = Math.max(...candidates.map(({ calculation }) => calculation.logAssociatedBenefit));
+        const weightedLogBenefits = candidates.map(({ calculation, available }) =>
+          available > 0 && calculation.logAssociatedBenefit !== Number.NEGATIVE_INFINITY
+            ? calculation.logAssociatedBenefit + Math.log(available)
+            : Number.NEGATIVE_INFINITY,
+        );
+        const maxLog = Math.max(...weightedLogBenefits);
         if (Number.isFinite(maxLog)) {
-          const weights = candidates.map(({ calculation }) =>
-            calculation.logAssociatedBenefit === Number.NEGATIVE_INFINITY
+          const weights = weightedLogBenefits.map((logBenefit) =>
+            logBenefit === Number.NEGATIVE_INFINITY
               ? 0
-              : Math.exp(calculation.logAssociatedBenefit - maxLog),
+              : Math.exp(logBenefit - maxLog),
           );
           const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
           candidates.forEach((candidate, index) => {

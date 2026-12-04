@@ -140,9 +140,12 @@ export interface SchoolBenefitInput {
 export interface SchoolEnrollmentOption {
   schoolId: string;
   associatedBenefit: number;
+  availableSeats: number;
 }
 
-export interface SchoolEnrollmentShare extends SchoolEnrollmentOption {
+export interface SchoolEnrollmentShare {
+  schoolId: string;
+  associatedBenefit: number;
   students: number;
 }
 
@@ -361,14 +364,23 @@ export function allocateSchoolEnrollmentShares(
     throw new RangeError('A quantidade de alunos precisa ser um inteiro não negativo.');
   }
   const validOptions = options.filter(
-    (option) => Number.isFinite(option.associatedBenefit) && option.associatedBenefit > 0,
+    (option) =>
+      Number.isFinite(option.associatedBenefit) &&
+      option.associatedBenefit > 0 &&
+      Number.isFinite(option.availableSeats) &&
+      option.availableSeats > 0,
   );
-  const totalBenefit = validOptions.reduce((total, option) => total + option.associatedBenefit, 0);
-  if (studentCount === 0 || totalBenefit <= 0) return [];
+  if (studentCount === 0 || validOptions.length === 0) return [];
+  const maxBenefit = Math.max(...validOptions.map((option) => option.associatedBenefit));
+  const weights = validOptions.map(
+    (option) => (option.associatedBenefit / maxBenefit) * option.availableSeats,
+  );
+  const totalWeight = weights.reduce((total, weight) => total + weight, 0);
+  if (totalWeight <= 0) return [];
 
-  const shares = validOptions.map((option) => {
+  const shares = validOptions.map((option, index) => {
     const expected = studentCount *
-      (option.associatedBenefit / totalBenefit) *
+      (weights[index] / totalWeight) *
       Math.min(option.associatedBenefit, 1);
     const students = Math.floor(expected);
     return { ...option, students, remainder: expected - students };

@@ -119,8 +119,8 @@ test('school cycle action parser accepts only start and stop requests', () => {
 test('school enrollment shares apply the associated-benefit participation factor', () => {
   assert.deepEqual(
     allocateSchoolEnrollmentShares(100, [
-      { schoolId: 'preferred', associatedBenefit: 1.6 },
-      { schoolId: 'other', associatedBenefit: 0.4 },
+      { schoolId: 'preferred', associatedBenefit: 1.6, availableSeats: 1 },
+      { schoolId: 'other', associatedBenefit: 0.4, availableSeats: 1 },
     ]),
     [
       { schoolId: 'preferred', associatedBenefit: 1.6, students: 80 },
@@ -128,6 +128,22 @@ test('school enrollment shares apply the associated-benefit participation factor
     ],
   );
   assert.deepEqual(allocateSchoolEnrollmentShares(10, [
-    { schoolId: 'unaffordable', associatedBenefit: 0 },
+    { schoolId: 'unaffordable', associatedBenefit: 0, availableSeats: 10 },
+    { schoolId: 'full', associatedBenefit: 2, availableSeats: 0 },
   ]), []);
+});
+
+test('school enrollment shares weight associated benefit by remaining seats', () => {
+  assert.deepEqual(
+    allocateSchoolEnrollmentShares(100, [
+      { schoolId: 'school-a', associatedBenefit: 1.3, availableSeats: 5 },
+      { schoolId: 'school-b', associatedBenefit: 1.5, availableSeats: 10 },
+      { schoolId: 'school-c', associatedBenefit: 2, availableSeats: 2 },
+    ]),
+    [
+      { schoolId: 'school-c', associatedBenefit: 2, students: 16 },
+      { schoolId: 'school-b', associatedBenefit: 1.5, students: 59 },
+      { schoolId: 'school-a', associatedBenefit: 1.3, students: 25 },
+    ],
+  );
 });

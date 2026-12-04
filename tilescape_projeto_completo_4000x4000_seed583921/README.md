@@ -839,15 +839,15 @@ O consumo diário desejável por morador das **cestas básica, intermediária,
 avançada, nobre, básica de bens, intermediária de bens, avançada de bens e nobre de bens**
 pode ser ajustado em [`config/demanda_basica.txt`](./config/demanda_basica.txt).
 Na cesta básica: 0,03 de arroz, trigo, cevada, milho, batata, peixe e carne
-vermelha; e 1 litro de leite. Na cesta intermediária: 0,01 de açúcar, 0,05 de
-vegetais, 0,04 de sal e 0,01 de especiarias. Na cesta avançada: 1 pão, 0,1 queijo,
-0,02 frutas e 0,025 chocolate. Na cesta básica de bens, roupas, móveis,
-utilitários e vidros têm demanda de 0,01 cada por pessoa/dia. A cesta nobre
-inclui 0,05 azeite, 0,05 tabaco, 0,055 álcool e 0,04 vinho. A cesta
-intermediária de bens inclui 0,1 tintura, 0,1 tapete e 0,1 porcelana; a cesta
-avançada de bens inclui 0,05 artes e 0,05 jóias; a cesta nobre de bens inclui
-0,05 raridades. O servidor lê o arquivo ao iniciar; reinicie o serviço depois
-de alterá-lo.
+vermelha; e 1 litro de leite. Na cesta intermediária: 0,039 de açúcar, 0,585 de
+vegetais, 0,1096 de sal e 0,045 de especiarias. Na cesta avançada: 0,122 pão,
+0,039 queijo, 0,139 frutas e 0,0081 chocolate. Na cesta básica de bens, roupas
+usam 0,03, móveis 0,036, utilitários 0,18 e vidros 0,0125 por pessoa/dia. A
+cesta nobre inclui 0,082 azeite, 0,187 tabaco, 0,059 álcool e 0,125 vinho. A
+cesta intermediária de bens inclui 0,125 tintura, 0,02 tapete e 0,021 porcelana;
+a cesta avançada de bens inclui 0,055 artes e 0,055 jóias; a cesta nobre de
+bens inclui 0,092 raridades. O servidor lê o arquivo ao iniciar; reinicie o
+serviço depois de alterá-lo.
 
 Os novos produtos usam os seguintes dados para transporte e validade:
 

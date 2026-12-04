@@ -898,10 +898,10 @@ mapeamento e verificar todas as curvas.
   `config/demanda_basica.txt` define as necessidades diárias por trabalhador
   empregado: na
   cesta básica, arroz, trigo, cevada, milho, batata, peixe e carne vermelha
-  começam em `0.03`, leite em `1`; na cesta intermediária, açúcar `0.01`,
-  vegetais `0.05`, sal `0.04` e especiarias `0.01`; na cesta avançada, pão
-  `1`, queijo `0.1`, frutas `0.02` e chocolate `0.025`; roupas, móveis,
-  utilitários e vidros começam em `0.01` cada na cesta de bens.
+  começam em `0.03`, leite em `1`; na cesta intermediária, açúcar `0.039`,
+  vegetais `0.585`, sal `0.1096` e especiarias `0.045`; na cesta avançada, pão
+  `0.122`, queijo `0.039`, frutas `0.139` e chocolate `0.0081`; roupas `0.03`,
+  móveis `0.036`, utilitários `0.18` e vidros `0.0125` na cesta de bens.
   `commerce_history` fornece os preços e unidades vendidas nos últimos 30 dias.
   `getCityProductAveragePrices` calcula a média ponderada por unidades vendidas,
   por produto e cidade; se ainda não houve venda do produto, usa a média dos

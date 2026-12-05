@@ -20,6 +20,31 @@ const WELLBEING_POINTS_BY_PRODUCT = new Map<string, number>([
   ...NOBLE_GOODS_BASKET_PRODUCT_IDS.map((productId) => [productId, 3] as const),
 ]);
 
+export function calculateResidenceProductWellbeingContribution(
+  productId: string,
+  quantity: number,
+  consumerDays: number,
+  dailyDemand: number,
+): number {
+  if (
+    !Number.isFinite(quantity) ||
+    quantity < 0 ||
+    !Number.isFinite(consumerDays) ||
+    consumerDays < 0
+  ) {
+    throw new RangeError('O histórico de consumo residencial contém valores inválidos.');
+  }
+  if (!Number.isFinite(dailyDemand) || dailyDemand < 0) {
+    throw new RangeError(`A demanda diária de ${productId} é inválida.`);
+  }
+
+  const points = WELLBEING_POINTS_BY_PRODUCT.get(productId);
+  if (points === undefined || dailyDemand === 0 || consumerDays === 0) return 0;
+
+  const fulfilledRatio = Math.min(1, quantity / (consumerDays * dailyDemand));
+  return points * fulfilledRatio;
+}
+
 export const MAX_RESIDENCE_WELLBEING = [...WELLBEING_POINTS_BY_PRODUCT.values()]
   .reduce((total, points) => total + points, 0);
 
@@ -69,23 +94,18 @@ export function calculateResidenceWellbeing(
   }
 
   let wellbeing = 0;
-  for (const [productId, points] of WELLBEING_POINTS_BY_PRODUCT) {
+  for (const productId of WELLBEING_POINTS_BY_PRODUCT.keys()) {
     const dailyDemand = dailyDemandByProduct.get(productId);
     if (dailyDemand === undefined) {
       throw new Error(`A demanda diária não está configurada para ${productId}.`);
     }
-    if (!Number.isFinite(dailyDemand) || dailyDemand < 0) {
-      throw new RangeError(`A demanda diária de ${productId} é inválida.`);
-    }
-    if (dailyDemand === 0) continue;
-
     const totals = consumedByProduct.get(productId);
-    if (!totals || totals.consumerDays === 0) continue;
-    const fulfilledRatio = Math.min(
-      1,
-      totals.quantity / (totals.consumerDays * dailyDemand),
+    wellbeing += calculateResidenceProductWellbeingContribution(
+      productId,
+      totals?.quantity ?? 0,
+      totals?.consumerDays ?? 0,
+      dailyDemand,
     );
-    wellbeing += points * fulfilledRatio;
   }
   return wellbeing;
 }

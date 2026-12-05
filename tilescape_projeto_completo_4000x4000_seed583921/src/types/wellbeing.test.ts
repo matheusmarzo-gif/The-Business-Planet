@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   getAverageWellbeing,
   calculateResidenceWellbeing,
+  calculateResidenceProductWellbeingContribution,
   getWorkerTechnique,
   MAX_RESIDENCE_WELLBEING,
 } from './wellbeing.js';
@@ -50,6 +51,12 @@ const dailyNeeds = new Map([
   ['jewelry', 0.05],
   ['rarities', 0.05],
 ]);
+
+test('calculates a household product wellbeing contribution with the same cap as the total score', () => {
+  assert.equal(calculateResidenceProductWellbeingContribution('rice', 0.015, 1, 0.03), 6.25);
+  assert.equal(calculateResidenceProductWellbeingContribution('rice', 0.06, 1, 0.03), 12.5);
+  assert.equal(calculateResidenceProductWellbeingContribution('rice', 1, 0, 0.03), 0);
+});
 
 test('scores consumption proportionally, capped at each product need', () => {
   const score = calculateResidenceWellbeing(

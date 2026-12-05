@@ -28,6 +28,7 @@ export const CONSUMED_PRODUCT_IDS = CONSUMPTION_PRODUCT_IDS;
 interface ConsumptionPanelProps {
   consumption: Map<string, ProductConsumption>;
   baseConsumptionByProduct?: Readonly<Record<string, number>>;
+  wellbeingContributionByProduct?: Readonly<Record<string, number>>;
   isLoading: boolean;
   error: string;
   scope?: 'RESIDÊNCIA' | 'CIDADE';
@@ -37,6 +38,7 @@ interface ConsumptionPanelProps {
 
 const decimal = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 3 });
 const baseConsumptionDecimal = new Intl.NumberFormat('pt-BR', { maximumSignificantDigits: 12 });
+const wellbeingContributionDecimal = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
 const price = (value: number | null) => (value === null ? '—' : formatMoney(value));
 const quantityWithDesired = (quantity: number, desired: number | null | undefined) =>
   `${decimal.format(quantity)} (${desired == null ? '—' : decimal.format(desired)})`;
@@ -44,6 +46,7 @@ const quantityWithDesired = (quantity: number, desired: number | null | undefine
 export default function ConsumptionPanel({
   consumption,
   baseConsumptionByProduct,
+  wellbeingContributionByProduct,
   isLoading,
   error,
   scope = 'RESIDÊNCIA',
@@ -76,6 +79,7 @@ export default function ConsumptionPanel({
         {CONSUMED_PRODUCT_IDS.map((productId) => {
           const product = PRODUCTS.find((item) => item.id === productId);
           const baseConsumption = baseConsumptionByProduct?.[productId];
+          const wellbeingContribution = wellbeingContributionByProduct?.[productId];
           const data = consumption.get(productId);
           const lastDayDesired = data?.lastDayDesiredPerPerson;
           const monthDesired = data?.monthDesiredPerPerson;
@@ -116,7 +120,11 @@ export default function ConsumptionPanel({
                           ? `Consumo base: ${baseConsumptionDecimal.format(baseConsumption)} ${
                               product.unit === 'liter' ? 'L' : 'un.'
                             } por morador/dia`
-                          : undefined
+                          : scope === 'RESIDÊNCIA' && wellbeingContribution !== undefined
+                            ? `Contribuição atual ao bem-estar: ${wellbeingContributionDecimal.format(
+                                wellbeingContribution,
+                              )} pontos nos últimos 30 dias`
+                            : undefined
                       }
                     />
                   )}

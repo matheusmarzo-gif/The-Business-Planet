@@ -1246,10 +1246,13 @@ bens (tinturas, tapetes e porcelana), avançada de bens (artes e jóias) e nobre
 de bens (raridades). A cesta nobre aparece antes da cesta básica de bens no
 painel. O consumo é mostrado no
 último dia e a média diária por pessoa nos últimos 30 dias, além do preço médio
-pago no dia e no mês. Para casas de outros jogadores, o botão aparece no resumo
-público e os dados só são pedidos ao servidor depois do clique, limitados à casa
-selecionada; o proprietário continua usando o painel completo. No painel da
-cidade, **Consumo** mostra esses mesmos dados agregados, ponderando as médias
+pago no dia e no mês. Em **Ver consumo da casa**, passe o mouse sobre o ícone de
+um produto para consultar quantos pontos ele contribui atualmente para o
+bem-estar da residência, calculados pelos últimos 30 dias. Para casas de outros
+jogadores, o botão aparece no resumo público e os dados só são pedidos ao
+servidor depois do clique, limitados à casa selecionada; o proprietário continua
+usando o painel completo. No painel da cidade, **Consumo** mostra esses mesmos
+dados agregados, ponderando as médias
 pelo número de consumidores de cada residência. A quantidade desejada é
 repartida entre lojas que vendem o produto conforme o peso `A_i × O_i`, em que
 `A_i` é o benefício associado e `O_i` é a oferta efetiva disponível (o mínimo

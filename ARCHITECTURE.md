@@ -1095,7 +1095,11 @@ mapeamento e verificar todas as curvas.
   pessoa no último dia e como média diária nos últimos 30 dias. Residências
   agregadas na cidade são ponderadas pelo número de consumidores em cada dia;
   os períodos anteriores à disponibilidade de dados desejados aparecem como
-  indisponíveis. Preços médios continuam ponderados pelas unidades compradas.
+  indisponíveis. A rota residencial também retorna `wellbeingContributionByProduct`,
+  com a contribuição atual em pontos por produto usando a mesma média móvel de
+  30 dias e a mesma regra de satisfação limitada a 100% usada no bem-estar
+  persistido; o painel mostra esse valor no tooltip do ícone. Preços médios
+  continuam ponderados pelas unidades compradas.
   Jogadores que não são proprietários recebem somente `ResidentialBuildingSummary`
   na sincronização do mundo, sem dados de consumo. Em residências concluídas,
   `Ver consumo da casa` solicita ao servidor, após o clique, o consumo apenas

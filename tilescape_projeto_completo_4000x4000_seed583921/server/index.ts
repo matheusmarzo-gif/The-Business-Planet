@@ -191,6 +191,7 @@ import { getDairyFarmEfficiency } from '../src/types/dairy.js';
 import { parseBasicDemandConfig } from '../src/types/commerceDemand.js';
 import {
   calculateResidenceWellbeing,
+  calculateResidenceProductWellbeingContribution,
   getAverageWellbeing,
   getWorkerTechnique,
   type ResidenceProductConsumption,
@@ -11970,7 +11971,23 @@ async function start() {
         [request.params.id],
       )
       .then(({ rows }) => {
+        const consumptionByProduct = new Map(rows.map((row) => [row.product_id, row]));
+        const wellbeingContributionByProduct = Object.fromEntries(
+          [...demandBasicByProduct].map(([productId, dailyDemand]) => {
+            const row = consumptionByProduct.get(productId);
+            return [
+              productId,
+              calculateResidenceProductWellbeingContribution(
+                productId,
+                Number(row?.month_consumer_quantity ?? 0),
+                row?.month_consumers ?? 0,
+                dailyDemand,
+              ),
+            ];
+          }),
+        );
         response.json({
+          wellbeingContributionByProduct,
           products: rows.map((row) => ({
             productId: row.product_id,
             lastDayPerPerson: row.last_consumers > 0

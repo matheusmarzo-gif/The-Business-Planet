@@ -3,13 +3,22 @@ import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import LocalDemandPanel from './LocalDemandPanel.js';
+import { CONSUMPTION_PRODUCT_IDS } from '../types/commerceDemand.js';
 import { calculateLocalDemandSummary } from '../types/localDemand.js';
 
 test('shows local indicators and baskets in consumption order', () => {
   const summary = calculateLocalDemandSummary(
-    [{ id: 'home', occupants: 12, employed: 5, wageTotal: 50 }],
+    [{
+      id: 'home',
+      occupants: 12,
+      activeResidents: 8,
+      dependentResidents: 4,
+      employed: 5,
+      wageTotal: 50,
+    }],
     [],
     3,
+    new Map(CONSUMPTION_PRODUCT_IDS.map((productId) => [productId, 0.03] as const)),
   );
   const markup = renderToStaticMarkup(
     createElement(LocalDemandPanel, {
@@ -20,7 +29,8 @@ test('shows local indicators and baskets in consumption order', () => {
     }),
   );
 
-  assert.match(markup, /Moradores no raio/);
+  assert.match(markup, /Moradores ativos/);
+  assert.match(markup, /Moradores dependentes/);
   assert.match(markup, /Moradores empregados/);
   assert.match(markup, /Vagas de emprego/);
   assert.match(markup, /Salário médio diário/);
@@ -39,5 +49,6 @@ test('shows local indicators and baskets in consumption order', () => {
   assert.deepEqual(basketPositions, [...basketPositions].sort((a, b) => a - b));
   assert.match(markup, /Demanda total/);
   assert.match(markup, /Oferta total/);
+  assert.match(markup, /100% para as necessidades/);
   assert.match(markup, /Preço ponderado/);
 });

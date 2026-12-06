@@ -22,6 +22,7 @@ interface LocalDemandPanelProps {
 }
 
 const quantity = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 3 });
+const needQuantity = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 4 });
 const money = (value: number | null) => value === null ? '—' : formatMoney(value);
 
 export default function LocalDemandPanel({
@@ -32,7 +33,8 @@ export default function LocalDemandPanel({
 }: LocalDemandPanelProps) {
   const products = new Map(summary?.products.map((item) => [item.productId, item]) ?? []);
   const stats = [
-    { label: 'Moradores no raio', value: summary ? quantity.format(summary.population) : '—' },
+    { label: 'Moradores ativos', value: summary ? quantity.format(summary.activeResidents) : '—' },
+    { label: 'Moradores dependentes', value: summary ? quantity.format(summary.dependentResidents) : '—' },
     { label: 'Moradores empregados', value: summary ? quantity.format(summary.employedResidents) : '—' },
     { label: 'Vagas de emprego', value: summary ? quantity.format(summary.openJobOffers) : '—' },
     { label: 'Salário médio diário', value: summary ? money(summary.averageWage) : '—' },
@@ -56,9 +58,10 @@ export default function LocalDemandPanel({
         ))}
       </div>
       <p className="warehouse-summary">
-        Demanda e oferta são médias diárias dos últimos 30 dias, ponderadas pelos
-        empregados atuais das residências próximas. A demanda usa a quantidade
-        desejada; a oferta usa a quantidade efetivamente comprada.
+        Demanda e oferta são médias diárias dos últimos 30 dias, escaladas pelos
+        empregados atuais de cada residência. A demanda usa o desejado por
+        consumidor-dia; a oferta usa o comprado por consumidor-dia, não o estoque.
+        100% usa os moradores no raio e a demanda diária configurada por pessoa.
         {isLoading && ' Carregando…'}
       </p>
       {error && <p role="alert" className="warehouse-error">{error}</p>}
@@ -67,6 +70,9 @@ export default function LocalDemandPanel({
           <span>Produto</span>
           <span>Demanda total</span>
           <span>Oferta total</span>
+          <span title="Quantidade diária para atender 100% da demanda configurada por morador.">
+            100% para as necessidades
+          </span>
           <span>Preço ponderado</span>
         </div>
         {CONSUMPTION_PRODUCT_IDS.map((productId) => {
@@ -105,6 +111,7 @@ export default function LocalDemandPanel({
                 </span>
                 <span>{summary ? quantity.format(data?.demandTotal ?? 0) : '—'}</span>
                 <span>{summary ? quantity.format(data?.offerTotal ?? 0) : '—'}</span>
+                <span>{summary ? needQuantity.format(data?.fullNeedQuantity ?? 0) : '—'}</span>
                 <span>{money(data?.weightedPrice ?? null)}</span>
               </div>
             </Fragment>

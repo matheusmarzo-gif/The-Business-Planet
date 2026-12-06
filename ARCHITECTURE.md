@@ -172,10 +172,13 @@ O botão **Demanda Local** aparece nas construções concluídas das categorias
 artesanais, comerciais, recursos e indústrias, próprias ou de outros jogadores.
 `GET /api/residential-buildings/:id/local-demand` agrega, em
 um snapshot somente de leitura, as residências concluídas da mesma cidade a até
-60 tiles: moradores, empregados e folha salarial, além das vagas de trabalho
-próximas. Para cada produto, a demanda usa a média diária desejada por pessoa
-nos últimos 30 dias multiplicada pelos empregados atuais da residência; a
-oferta usa a média diária efetivamente comprada pelo mesmo número de empregados.
+60 tiles: moradores ativos e dependentes, empregados e folha salarial, além das
+vagas de trabalho próximas. Para cada produto, a quantidade diária para atender
+100% das necessidades usa o total de moradores multiplicado pela demanda diária
+configurada por pessoa. A demanda total usa, por residência, a média diária
+desejada por consumidor-dia nos últimos 30 dias multiplicada pelos empregados
+atuais daquela residência; a oferta total usa a média diária efetivamente
+comprada pelo mesmo número de empregados e não representa estoque disponível.
 O preço ponderado é o total gasto dividido pelas unidades compradas no período.
 A resposta contém somente totais agregados e não exige que o jogador seja dono
 da construção.

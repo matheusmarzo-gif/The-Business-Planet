@@ -1,13 +1,32 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { CONSUMPTION_PRODUCT_IDS } from './commerceDemand.js';
 import { calculateLocalDemandSummary } from './localDemand.js';
 
 describe('local demand', () => {
+  const dailyDemandByProduct = new Map(
+    CONSUMPTION_PRODUCT_IDS.map((productId) => [productId, 0.03] as const),
+  );
+
   it('scales monthly per-person demand and realized purchases by current local employment', () => {
     const summary = calculateLocalDemandSummary(
       [
-        { id: 'home-a', occupants: 10, employed: 4, wageTotal: 40 },
-        { id: 'home-b', occupants: 20, employed: 2, wageTotal: 30 },
+        {
+          id: 'home-a',
+          occupants: 10,
+          activeResidents: 7,
+          dependentResidents: 3,
+          employed: 4,
+          wageTotal: 40,
+        },
+        {
+          id: 'home-b',
+          occupants: 20,
+          activeResidents: 10,
+          dependentResidents: 10,
+          employed: 2,
+          wageTotal: 30,
+        },
       ],
       [
         {
@@ -32,9 +51,12 @@ describe('local demand', () => {
         },
       ],
       7,
+      dailyDemandByProduct,
     );
 
     assert.equal(summary.population, 30);
+    assert.equal(summary.activeResidents, 17);
+    assert.equal(summary.dependentResidents, 13);
     assert.equal(summary.employedResidents, 6);
     assert.equal(summary.openJobOffers, 7);
     assert.equal(summary.averageWage, 70 / 6);
@@ -42,6 +64,7 @@ describe('local demand', () => {
       productId: 'rice',
       demandTotal: 26,
       offerTotal: 14,
+      fullNeedQuantity: 30 * 0.03,
       weightedPrice: 190 / 50,
     });
     assert.deepEqual(summary.products.map((product) => product.productId), [
@@ -54,15 +77,24 @@ describe('local demand', () => {
 
   it('returns zero demand and offer without consumer history and no price without sales', () => {
     const summary = calculateLocalDemandSummary(
-      [{ id: 'home', occupants: 1, employed: 1, wageTotal: 0 }],
+      [{
+        id: 'home',
+        occupants: 1,
+        activeResidents: 1,
+        dependentResidents: 0,
+        employed: 1,
+        wageTotal: 0,
+      }],
       [],
       0,
+      dailyDemandByProduct,
     );
 
     assert.deepEqual(summary.products[0], {
       productId: 'rice',
       demandTotal: 0,
       offerTotal: 0,
+      fullNeedQuantity: 0.03,
       weightedPrice: null,
     });
   });

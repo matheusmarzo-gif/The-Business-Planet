@@ -12061,6 +12061,8 @@ async function start() {
           tile_y: number;
           status: ResidentialBuilding['status'];
           occupants: number;
+          active_residents: number;
+          dependent_residents: number;
           desired_workers: number;
           wage: number;
           workplace_employed: number;
@@ -12070,6 +12072,8 @@ async function start() {
           `SELECT building.id, building.building_type, building.tile_x, building.tile_y,
                   building.status, building.occupants, building.desired_workers,
                   building.wage::float8 AS wage,
+                  resident_counts.active_residents,
+                  resident_counts.dependent_residents,
                   COALESCE((
                     SELECT SUM(assignment.count)::int
                     FROM job_assignments assignment
@@ -12087,6 +12091,21 @@ async function start() {
                     WHERE assignment.residence_id = building.id
                   ), 0)::float8 AS residence_wage_total
            FROM all_buildings building
+           LEFT JOIN LATERAL (
+             SELECT COALESCE(SUM(population.people)
+                       FILTER (WHERE population.status = 'active'), 0)::int AS active_residents,
+                    COALESCE(SUM(population.people)
+                       FILTER (WHERE population.status = 'dependent'), 0)::int AS dependent_residents
+             FROM (
+               SELECT population.status, population.people
+               FROM resident_population_groups population
+               WHERE population.residence_id = building.id
+               UNION ALL
+               SELECT person.status, 1::int AS people
+               FROM extraordinary_residents person
+               WHERE person.residence_id = building.id
+             ) population
+           ) resident_counts ON TRUE
            WHERE building.city_id = $1
              AND building.tile_x BETWEEN $2::int - $4::int AND $2::int + $4::int
              AND building.tile_y BETWEEN $3::int - $4::int AND $3::int + $4::int`,
@@ -12112,6 +12131,8 @@ async function start() {
           .map((building) => ({
             id: building.id,
             occupants: building.occupants,
+            activeResidents: building.active_residents,
+            dependentResidents: building.dependent_residents,
             employed: building.residence_employed,
             wageTotal: building.residence_wage_total,
           }));
@@ -12172,6 +12193,7 @@ async function start() {
           residences,
           localHistory,
           openJobOffers,
+          demandBasicByProduct,
         );
         await client.query('COMMIT');
         response.json(summary);

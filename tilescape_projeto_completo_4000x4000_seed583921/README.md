@@ -195,12 +195,15 @@ residência.
 Em construções concluídas das categorias **artesanais**, **comerciais**,
 **recursos** e **indústrias**, próprias ou de outro jogador, abra **Demanda
 Local** para consultar as residências e vagas de trabalho da mesma cidade em um
-raio de 60 tiles. O painel mostra moradores, moradores empregados, vagas de
-emprego e salário médio diário. A tabela agrupa os produtos por cesta:
-a demanda é a média diária desejada por pessoa nos últimos 30 dias multiplicada
-pelos empregados atuais de cada residência; a oferta é a média diária realmente
-comprada, ponderada pelos mesmos empregados. O preço ponderado considera o
-valor e a quantidade das compras residenciais do período. Os dados são
+raio de 60 tiles. O painel mostra moradores ativos e dependentes, moradores
+empregados, vagas de emprego e salário médio diário. A coluna **100% para as
+necessidades** estima o total diário por produto como moradores no raio
+multiplicados pela demanda diária configurada por pessoa. A tabela agrupa os
+produtos por cesta: a demanda total é a soma, por residência, da média desejada
+por consumidor-dia nos últimos 30 dias multiplicada pelos empregados atuais
+daquela residência; a oferta total usa o mesmo cálculo com as quantidades
+realmente compradas (não representa estoque disponível). O preço ponderado é
+o total gasto dividido pela quantidade comprada no período. Os dados são
 agregados no servidor; informações individuais de outras residências não são
 expostas.
 

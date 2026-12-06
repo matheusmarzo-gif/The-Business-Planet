@@ -72,8 +72,11 @@ da mesma cidade pelo benefício associado. Uma alteração de aluguel recalcula
 imediatamente essa distribuição para a cidade da residência alterada. O cálculo
 do benefício considera os próprios custos, renda e apreço de cada residência;
 moradias vazias usam a renda média municipal. A imigração diária para cidades
-pequenas e a transferência de emigrantes para cidades vizinhas continuam usando
-seus critérios de destino existentes. A alteração do aluguel é validada pelo
+com menos de 1.000 habitantes adiciona imigrantes ativos e sem escolaridade
+(nível 0), distribuídos pelas residências concluídas com vaga segundo os
+critérios de custo e apreço existentes; o crescimento natural continua
+adicionando dependentes. A transferência de emigrantes para cidades vizinhas
+continua usando seus critérios de destino. A alteração do aluguel é validada pelo
 servidor: se o aluguel atual for igual ou
 superior à média dos aluguéis das residências concluídas da cidade, um aumento
 não pode exceder duas vezes o aluguel atual. A gravação do aluguel, da nova

@@ -545,8 +545,9 @@ pela média atual dos trabalhadores (ou técnica 10 sem empregados), respeitando
 o salário mínimo municipal. A carga horária continua editável (4 a 14 h). O
 dono também define o aluguel por pessoa (mínimo
 C$ 0,01, com até duas casas decimais) da residência. Todo dia às 00:00 do reino,
-cidades com menos de 1.000 habitantes recebem 40 imigrantes, que ocupam as
-residências concluídas mais baratas com vaga (empate: maior apreço). A população
+cidades com menos de 1.000 habitantes recebem 40 imigrantes ativos e sem
+escolaridade, que ocupam as residências concluídas mais baratas com vaga
+(empate: maior apreço). A população
 da cidade é a soma dos ocupantes das suas residências, e o bem-estar municipal é
 a média do bem-estar das residências ponderada pelo número de moradores. Todo dia às 00:00 do
 relógio do jogo, o aluguel por pessoa é multiplicado pelos moradores e creditado

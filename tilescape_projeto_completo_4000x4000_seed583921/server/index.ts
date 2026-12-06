@@ -256,7 +256,7 @@ import {
   type ResidenceRelocation,
 } from '../src/types/residence-relocation.js';
 import {
-  addNewDependentsToResidence,
+  addNewResidentsToResidence,
   evacuateResidentsFromResidence,
   ensureInitialExtraordinaryResidents,
   getActiveResidentCounts,
@@ -3796,7 +3796,7 @@ async function runDailyImmigration(): Promise<boolean> {
           home.occupants += added;
           changed = true;
           affectedCities.add(home.cityId);
-          await addNewDependentsToResidence(client, home.id, added);
+          await addNewResidentsToResidence(client, home.id, added, 'active');
           await client.query('UPDATE all_buildings SET occupants = $2 WHERE id = $1', [
             home.id,
             home.occupants,
@@ -4319,7 +4319,7 @@ async function runMonthlyPopulationChange(): Promise<boolean> {
             const previousOccupants = previousOccupantsByResidence.get(residenceId) ?? occupants;
             const change = occupants - previousOccupants;
             if (change > 0) {
-              await addNewDependentsToResidence(client, residenceId, change);
+              await addNewResidentsToResidence(client, residenceId, change, 'dependent');
             } else if (change < 0) {
               const cityId = cityIdsByResidence.get(residenceId);
               if (!cityId) throw new Error(`Não foi possível localizar a cidade da residência ${residenceId}.`);

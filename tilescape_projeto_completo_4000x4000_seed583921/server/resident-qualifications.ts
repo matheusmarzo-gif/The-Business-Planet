@@ -202,15 +202,16 @@ function mergeResidentGroups(groups: readonly ResidentGroup[]): ResidentGroup[] 
   return [...merged.values()];
 }
 
-export async function addNewDependentsToResidence(
+export async function addNewResidentsToResidence(
   client: PoolClient,
   residenceId: string,
   people: number,
+  status: ResidentStatus,
 ): Promise<void> {
   if (!Number.isSafeInteger(people) || people < 0) {
-    throw new RangeError('A quantidade de novos dependentes precisa ser não negativa.');
+    throw new RangeError('A quantidade de novos moradores precisa ser não negativa.');
   }
-  await insertResidentGroup(client, residenceId, 'dependent', 0, people, 5);
+  await insertResidentGroup(client, residenceId, status, 0, people, 5);
 }
 
 export async function removeOrdinaryResidentsFromCity(

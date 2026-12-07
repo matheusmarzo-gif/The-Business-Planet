@@ -22,7 +22,7 @@ export interface LocalDemandProductHistory {
 
 export interface LocalDemandProduct {
   productId: string;
-  demandTotal: number;
+  potentialDemandTotal: number;
   offerTotal: number;
   fullNeedQuantity: number;
   weightedPrice: number | null;
@@ -80,7 +80,7 @@ export function calculateLocalDemandSummary(
   const totalsByProduct = new Map<
     string,
     {
-      demandTotal: number;
+      potentialDemandTotal: number;
       offerTotal: number;
       quantity: number;
       spent: number;
@@ -88,7 +88,7 @@ export function calculateLocalDemandSummary(
   >();
   for (const productId of CONSUMPTION_PRODUCT_IDS) {
     totalsByProduct.set(productId, {
-      demandTotal: 0,
+      potentialDemandTotal: 0,
       offerTotal: 0,
       quantity: 0,
       spent: 0,
@@ -120,7 +120,7 @@ export function calculateLocalDemandSummary(
         (entry.monthConsumedQuantity / entry.monthConsumerDays) * residence.employed;
     }
     if (entry.monthDesiredConsumerDays > 0) {
-      totals.demandTotal +=
+      totals.potentialDemandTotal +=
         (entry.monthDesiredQuantity / entry.monthDesiredConsumerDays) * residence.employed;
     }
     totals.quantity += entry.monthQuantity;
@@ -148,7 +148,7 @@ export function calculateLocalDemandSummary(
       }
       return {
         productId,
-        demandTotal: totals.demandTotal,
+        potentialDemandTotal: totals.potentialDemandTotal,
         offerTotal: totals.offerTotal,
         fullNeedQuantity: population * dailyNeedPerResident,
         weightedPrice: totals.quantity > 0 ? totals.spent / totals.quantity : null,

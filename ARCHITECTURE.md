@@ -175,9 +175,11 @@ um snapshot somente de leitura, as residências concluídas da mesma cidade a at
 60 tiles: moradores ativos e dependentes, empregados e folha salarial, além das
 vagas de trabalho próximas. Para cada produto, a quantidade diária para atender
 100% das necessidades usa o total de moradores multiplicado pela demanda diária
-configurada por pessoa. A demanda total usa, por residência, a média diária
-desejada por consumidor-dia nos últimos 30 dias multiplicada pelos empregados
-atuais daquela residência; a oferta total usa a média diária efetivamente
+configurada por pessoa. A Demanda Potencial Total usa, por residência, a média
+diária desejada por consumidor-dia nos últimos 30 dias multiplicada pelos
+empregados atuais daquela residência. O desejado usa o rateio compartilhado de
+benefício associado × oferta efetiva entre lojas, mas não é limitado pelas
+compras nem pela oferta da loja. A oferta total usa a média diária efetivamente
 comprada pelo mesmo número de empregados e não representa estoque disponível.
 O preço ponderado é o total gasto dividido pelas unidades compradas no período.
 A resposta contém somente totais agregados e não exige que o jogador seja dono

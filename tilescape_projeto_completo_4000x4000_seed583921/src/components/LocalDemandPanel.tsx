@@ -58,9 +58,11 @@ export default function LocalDemandPanel({
         ))}
       </div>
       <p className="warehouse-summary">
-        Demanda e oferta são médias diárias dos últimos 30 dias, escaladas pelos
-        empregados atuais de cada residência. A demanda usa o desejado por
-        consumidor-dia; a oferta usa o comprado por consumidor-dia, não o estoque.
+        A demanda potencial usa o desejado por consumidor-dia nos últimos 30 dias,
+        escalado pelos empregados atuais de cada residência. O rateio entre lojas
+        segue o benefício e a oferta efetiva, como em concorrência; o total não é
+        limitado pelas compras ou oferta da loja. A oferta total usa o comprado por
+        consumidor-dia, não o estoque.
         100% usa os moradores no raio e a demanda diária configurada por pessoa.
         {isLoading && ' Carregando…'}
       </p>
@@ -68,7 +70,7 @@ export default function LocalDemandPanel({
       <div className="warehouse-list local-demand-list">
         <div className="local-demand-row warehouse-head">
           <span>Produto</span>
-          <span>Demanda total</span>
+          <span>Demanda Potencial Total</span>
           <span>Oferta total</span>
           <span title="Quantidade diária para atender 100% da demanda configurada por morador.">
             100% para as necessidades
@@ -109,7 +111,7 @@ export default function LocalDemandPanel({
                   {product && <img src={product.icon} alt="" />}
                   {product?.name ?? productId}
                 </span>
-                <span>{summary ? quantity.format(data?.demandTotal ?? 0) : '—'}</span>
+                <span>{summary ? quantity.format(data?.potentialDemandTotal ?? 0) : '—'}</span>
                 <span>{summary ? quantity.format(data?.offerTotal ?? 0) : '—'}</span>
                 <span>{summary ? needQuantity.format(data?.fullNeedQuantity ?? 0) : '—'}</span>
                 <span>{money(data?.weightedPrice ?? null)}</span>

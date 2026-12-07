@@ -199,13 +199,15 @@ raio de 60 tiles. O painel mostra moradores ativos e dependentes, moradores
 empregados, vagas de emprego e salário médio diário. A coluna **100% para as
 necessidades** estima o total diário por produto como moradores no raio
 multiplicados pela demanda diária configurada por pessoa. A tabela agrupa os
-produtos por cesta: a demanda total é a soma, por residência, da média desejada
-por consumidor-dia nos últimos 30 dias multiplicada pelos empregados atuais
-daquela residência; a oferta total usa o mesmo cálculo com as quantidades
-realmente compradas (não representa estoque disponível). O preço ponderado é
-o total gasto dividido pela quantidade comprada no período. Os dados são
-agregados no servidor; informações individuais de outras residências não são
-expostas.
+produtos por cesta: **Demanda Potencial Total** é a soma, por residência, da média
+desejada por consumidor-dia nos últimos 30 dias multiplicada pelos empregados
+atuais daquela residência. O rateio entre lojas segue a mesma lógica de
+benefício associado e oferta efetiva usada em **Ver concorrência**, mas o total
+potencial não é limitado pelas compras nem pela oferta da loja. **Oferta total**
+usa as quantidades realmente compradas por consumidor-dia (não representa
+estoque disponível). O preço ponderado é o total gasto dividido pela quantidade
+comprada no período. Os dados são agregados no servidor; informações individuais
+de outras residências não são expostas.
 
 ### Concorrência das lojas
 

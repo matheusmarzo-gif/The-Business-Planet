@@ -8,7 +8,7 @@ describe('local demand', () => {
     CONSUMPTION_PRODUCT_IDS.map((productId) => [productId, 0.03] as const),
   );
 
-  it('scales monthly per-person demand and realized purchases by current local employment', () => {
+  it('scales potential demand and realized purchases by current local employment', () => {
     const summary = calculateLocalDemandSummary(
       [
         {
@@ -62,11 +62,12 @@ describe('local demand', () => {
     assert.equal(summary.averageWage, 70 / 6);
     assert.deepEqual(summary.products[0], {
       productId: 'rice',
-      demandTotal: 26,
+      potentialDemandTotal: 26,
       offerTotal: 14,
       fullNeedQuantity: 30 * 0.03,
       weightedPrice: 190 / 50,
     });
+    assert.ok(summary.products[0]!.potentialDemandTotal > summary.products[0]!.offerTotal);
     assert.deepEqual(summary.products.map((product) => product.productId), [
       'rice', 'wheat', 'barley', 'corn', 'potato', 'fish', 'red_meat', 'milk',
       'sugar', 'vegetables', 'salt', 'spices', 'bread', 'cheese', 'fruit', 'chocolate',
@@ -92,7 +93,7 @@ describe('local demand', () => {
 
     assert.deepEqual(summary.products[0], {
       productId: 'rice',
-      demandTotal: 0,
+      potentialDemandTotal: 0,
       offerTotal: 0,
       fullNeedQuantity: 0.03,
       weightedPrice: null,

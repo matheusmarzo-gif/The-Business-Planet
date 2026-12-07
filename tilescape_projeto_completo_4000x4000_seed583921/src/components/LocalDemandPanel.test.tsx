@@ -47,7 +47,7 @@ test('shows local indicators and baskets in consumption order', () => {
   const basketPositions = basketNames.map((name) => markup.indexOf(name));
   assert.ok(basketPositions.every((position) => position >= 0));
   assert.deepEqual(basketPositions, [...basketPositions].sort((a, b) => a - b));
-  assert.match(markup, /Demanda total/);
+  assert.match(markup, /Demanda Potencial Total/);
   assert.match(markup, /Oferta total/);
   assert.match(markup, /100% para as necessidades/);
   assert.match(markup, /Preço ponderado/);

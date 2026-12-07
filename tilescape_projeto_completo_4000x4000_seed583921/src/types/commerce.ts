@@ -153,7 +153,7 @@ export interface CompetitionResidence {
   type: ResidenceType;
   x: number;
   y: number;
-  occupants: number;
+  consumers: number;
   averageIncome: number;
 }
 
@@ -166,7 +166,7 @@ export interface ShopCompetitionRow {
   capacityAvailable: number;
   offer: number;
   averageAssociatedBenefit: number;
-  expectedDemand: number;
+  potentialDemand: number;
 }
 
 export interface ShopCompetitionSummary {
@@ -997,6 +997,48 @@ function getExpectedStoreDemand(
   );
 }
 
+function getBenefitOfferShares(
+  candidates: readonly { available: number; logAssociatedBenefit: number }[],
+): number[] {
+  const shares = candidates.map(() => 0);
+  const infiniteCandidates = candidates
+    .map((candidate, index) => ({ ...candidate, index }))
+    .filter(
+      (candidate) =>
+        candidate.available > 0 &&
+        candidate.logAssociatedBenefit === Number.POSITIVE_INFINITY,
+    );
+  if (infiniteCandidates.length > 0) {
+    const totalAvailable = infiniteCandidates.reduce(
+      (total, candidate) => total + candidate.available,
+      0,
+    );
+    for (const candidate of infiniteCandidates) {
+      shares[candidate.index] = candidate.available / totalAvailable;
+    }
+    return shares;
+  }
+
+  const weightedLogBenefits = candidates.map(({ logAssociatedBenefit, available }) =>
+    available > 0 && logAssociatedBenefit !== Number.NEGATIVE_INFINITY
+      ? logAssociatedBenefit + Math.log(available)
+      : Number.NEGATIVE_INFINITY,
+  );
+  const maxLog = Math.max(...weightedLogBenefits);
+  if (Number.isFinite(maxLog)) {
+    const weights = weightedLogBenefits.map((logBenefit) =>
+      logBenefit === Number.NEGATIVE_INFINITY ? 0 : Math.exp(logBenefit - maxLog),
+    );
+    const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+    if (totalWeight > 0) {
+      weights.forEach((weight, index) => {
+        shares[index] = weight / totalWeight;
+      });
+    }
+  }
+  return shares;
+}
+
 export function getPurchaseBenefitCalculation(
   income: number,
   price: number,
@@ -1372,57 +1414,80 @@ export function calculateShopCompetition(
 
   const radius = GAME_RULES.consumption.distance.radiusTiles;
   const basketType = getProductBasketType(anchorShop.productId);
-  const breakdownByCity = new Map<string, BasketProductBreakdown[]>();
-  const competingShops = shops.filter(
+  const productShops = shops.filter(
     (shop) =>
       shop.cityId === anchorShop.cityId &&
-      shop.productId === anchorShop.productId &&
-      getDistanceBetweenBuildings(anchorShop, shop) <= radius,
+      shop.productId === anchorShop.productId,
   );
+  const competingShops = productShops.filter(
+    (shop) => getDistanceBetweenBuildings(anchorShop, shop) <= radius,
+  );
+  const summaries = new Map(
+    competingShops.map((shop) => [
+      shop.id,
+      { weightedBenefit: 0, employed: 0, potentialDemand: 0 },
+    ]),
+  );
+  const breakdown = getBasketBreakdown(
+    anchorShop.cityId,
+    demandByProduct,
+    averagePrices,
+    [...shops],
+    [...history],
+  );
+  const costs = {
+    intermediateBasketCost: getBasketCost(breakdown, 'intermediate'),
+    advancedBasketCost: getBasketCost(breakdown, 'advanced'),
+    goodsBasketCost: getBasketCost(breakdown, 'goods'),
+    nobleBasketCost: getBasketCost(breakdown, 'noble'),
+    goodsIntermediateBasketCost: getBasketCost(breakdown, 'goodsIntermediate'),
+    goodsAdvancedBasketCost: getBasketCost(breakdown, 'goodsAdvanced'),
+    goodsNobleBasketCost: getBasketCost(breakdown, 'goodsNoble'),
+  };
+  const referenceBasketCost = getBasketCost(breakdown, 'basic');
 
-  return {
-    productId: anchorShop.productId,
-    shops: competingShops.map((shop) => {
-      let breakdown = breakdownByCity.get(shop.cityId);
-      if (!breakdown) {
-        breakdown = getBasketBreakdown(
-          shop.cityId,
-          demandByProduct,
-          averagePrices,
-          [...shops],
-          [...history],
-        );
-        breakdownByCity.set(shop.cityId, breakdown);
-      }
-      const costs = {
-        intermediateBasketCost: getBasketCost(breakdown, 'intermediate'),
-        advancedBasketCost: getBasketCost(breakdown, 'advanced'),
-        goodsBasketCost: getBasketCost(breakdown, 'goods'),
-        nobleBasketCost: getBasketCost(breakdown, 'noble'),
-        goodsIntermediateBasketCost: getBasketCost(breakdown, 'goodsIntermediate'),
-        goodsAdvancedBasketCost: getBasketCost(breakdown, 'goodsAdvanced'),
-        goodsNobleBasketCost: getBasketCost(breakdown, 'goodsNoble'),
-      };
-      const referenceBasketCost = getBasketCost(breakdown, 'basic');
-      const nearbyResidences = residences.filter(
-        (residence) =>
-          residence.cityId === shop.cityId &&
-          getDistanceBetweenBuildings(shop, residence) <= radius,
-      );
-      let totalBenefit = 0;
-      let expectedDemand = 0;
-      for (const residence of nearbyResidences) {
-        const benefit = getPurchaseBenefitCalculation(
+  for (const residence of residences) {
+    if (residence.cityId !== anchorShop.cityId || residence.consumers <= 0) continue;
+    const candidates = productShops
+      .filter((shop) => getDistanceBetweenBuildings(shop, residence) <= radius)
+      .map((shop) => {
+        const calculation = getPurchaseBenefitCalculation(
           residence.averageIncome,
           shop.price,
           basicNeedPerPerson,
           referenceBasketCost,
           getDistanceBetweenBuildings(shop, residence),
           { ...costs, basketType },
-        ).associatedBenefit;
-        totalBenefit += benefit;
-        expectedDemand += benefit * residence.occupants;
-      }
+        );
+        return {
+          shop,
+          available: Math.min(shop.stock, shop.capacity),
+          calculation,
+        };
+      });
+    const shares = getBenefitOfferShares(
+      candidates.map(({ available, calculation }) => ({
+        available,
+        logAssociatedBenefit: calculation.logAssociatedBenefit,
+      })),
+    );
+    candidates.forEach((candidate, index) => {
+      const summary = summaries.get(candidate.shop.id);
+      if (!summary) return;
+      const benefit = candidate.calculation.associatedBenefit;
+      const share = shares[index] ?? 0;
+      summary.weightedBenefit += benefit * residence.consumers;
+      summary.employed += residence.consumers;
+      summary.potentialDemand +=
+        residence.consumers * share * basicNeedPerPerson * benefit;
+    });
+  }
+
+  return {
+    productId: anchorShop.productId,
+    shops: competingShops.map((shop) => {
+      const summary = summaries.get(shop.id);
+      if (!summary) throw new Error(`A loja ${shop.id} não tem agregação de concorrência.`);
       return {
         id: shop.id,
         type: shop.type,
@@ -1432,8 +1497,8 @@ export function calculateShopCompetition(
         capacityAvailable: shop.capacity,
         offer: Math.min(shop.stock, shop.capacity),
         averageAssociatedBenefit:
-          nearbyResidences.length > 0 ? totalBenefit / nearbyResidences.length : 0,
-        expectedDemand,
+          summary.employed > 0 ? summary.weightedBenefit / summary.employed : 0,
+        potentialDemand: summary.potentialDemand,
       };
     }),
   };
@@ -1566,38 +1631,15 @@ export function planShopSalesDetailed(
         return { shop, distance, calculation, available, resultShare: 0, allocatedResidents: 0 };
       });
 
-      const infiniteCandidates = candidates.filter(
-        ({ calculation, available }) =>
-          available > 0 &&
-          calculation.logAssociatedBenefit === Number.POSITIVE_INFINITY,
+      const shares = getBenefitOfferShares(
+        candidates.map(({ calculation, available }) => ({
+          available,
+          logAssociatedBenefit: calculation.logAssociatedBenefit,
+        })),
       );
-      if (infiniteCandidates.length > 0) {
-        const totalAvailable = infiniteCandidates.reduce(
-          (total, candidate) => total + candidate.available,
-          0,
-        );
-        for (const candidate of infiniteCandidates) {
-          candidate.resultShare = candidate.available / totalAvailable;
-        }
-      } else {
-        const weightedLogBenefits = candidates.map(({ calculation, available }) =>
-          available > 0 && calculation.logAssociatedBenefit !== Number.NEGATIVE_INFINITY
-            ? calculation.logAssociatedBenefit + Math.log(available)
-            : Number.NEGATIVE_INFINITY,
-        );
-        const maxLog = Math.max(...weightedLogBenefits);
-        if (Number.isFinite(maxLog)) {
-          const weights = weightedLogBenefits.map((logBenefit) =>
-            logBenefit === Number.NEGATIVE_INFINITY
-              ? 0
-              : Math.exp(logBenefit - maxLog),
-          );
-          const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
-          candidates.forEach((candidate, index) => {
-            candidate.resultShare = weights[index] / totalWeight;
-          });
-        }
-      }
+      candidates.forEach((candidate, index) => {
+        candidate.resultShare = shares[index] ?? 0;
+      });
 
       const eligible = candidates.filter((candidate) => candidate.resultShare > 0);
       const effectiveNeedPerPerson =

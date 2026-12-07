@@ -145,7 +145,7 @@ test('orders the noble basket before the basic goods basket in consumption lists
   );
 });
 
-test('calculates competition offers and expected demand without rounding fractions', () => {
+test('calculates weighted benefits and uncapped potential demand from fractional shop shares', () => {
   const shops = [
     {
       id: 'shop-a',
@@ -156,8 +156,8 @@ test('calculates competition offers and expected demand without rounding fractio
       x: 10,
       y: 10,
       price: 1,
-      stock: 5,
-      capacity: 3.75,
+      stock: 1,
+      capacity: 5,
     },
     {
       id: 'shop-b',
@@ -165,11 +165,11 @@ test('calculates competition offers and expected demand without rounding fractio
       productId: 'rice',
       type: 'shop_rice' as const,
       buildingNumber: 2,
-      x: 15,
+      x: 14,
       y: 10,
-      price: 1.5,
-      stock: 2,
-      capacity: 8,
+      price: 1,
+      stock: 4,
+      capacity: 3,
     },
     {
       id: 'shop-other-city',
@@ -190,7 +190,15 @@ test('calculates competition offers and expected demand without rounding fractio
     type: 'house_poor1' as const,
     x: 12,
     y: 12,
-    occupants: 17,
+    consumers: 1_000,
+    averageIncome: 50,
+  }, {
+    id: 'home-b',
+    cityId: 'city-a',
+    type: 'house_poor1' as const,
+    x: 12,
+    y: 12,
+    consumers: 9_000,
     averageIncome: 100,
   }];
   const demand = new Map(CONSUMPTION_PRODUCT_IDS.map((productId) => [productId, 0.03]));
@@ -198,20 +206,49 @@ test('calculates competition offers and expected demand without rounding fractio
     CONSUMPTION_PRODUCT_IDS.map((productId) => [getCityProductKey('city-a', productId), 1]),
   );
 
-  const summary = calculateShopCompetition(
+  const competition = calculateShopCompetition(
     'shop-a',
     shops,
     residences,
     demand,
     prices,
   );
+  const residenceA = calculateShopCompetition(
+    'shop-a',
+    [shops[0]!],
+    [residences[0]!],
+    demand,
+    prices,
+  ).shops[0]!;
+  const residenceB = calculateShopCompetition(
+    'shop-a',
+    [shops[0]!],
+    [residences[1]!],
+    demand,
+    prices,
+  ).shops[0]!;
 
-  assert.equal(summary.shops.length, 2);
-  assert.equal(summary.shops[0]?.offer, 3.75);
-  assert.equal(summary.shops[1]?.offer, 2);
-  assert.ok((summary.shops[0]?.expectedDemand ?? 0) > 0);
-  assert.notEqual(
-    summary.shops[0]?.expectedDemand,
-    Math.round(summary.shops[0]?.expectedDemand ?? 0),
+  assert.equal(competition.shops.length, 2);
+  assert.equal(competition.shops[0]?.offer, 1);
+  assert.equal(competition.shops[1]?.offer, 3);
+  assert.ok((competition.shops[0]?.potentialDemand ?? 0) > 1);
+  assert.ok((competition.shops[0]?.potentialDemand ?? 0) % 1 !== 0);
+  assert.ok(
+    Math.abs(
+      (competition.shops[0]?.averageAssociatedBenefit ?? 0) -
+        (residenceA.averageAssociatedBenefit + residenceB.averageAssociatedBenefit * 9) / 10,
+    ) < 1e-12,
+  );
+  assert.ok(
+    Math.abs(
+      (competition.shops[0]?.potentialDemand ?? 0) -
+        (residenceA.potentialDemand + residenceB.potentialDemand) / 4,
+    ) < 1e-10,
+  );
+  assert.ok(
+    Math.abs(
+      (competition.shops[1]?.potentialDemand ?? 0) -
+        (residenceA.potentialDemand + residenceB.potentialDemand) * 3 / 4,
+    ) < 1e-10,
   );
 });

@@ -40,8 +40,9 @@ export default function ShopCompetitionPanel({
         </button>
       </div>
       <p className="warehouse-summary">
-        A demanda esperada soma o benefício associado de cada residência multiplicado pelos
-        moradores. A oferta é o menor valor entre o estoque e a capacidade diária de venda.
+        O benefício médio é ponderado pelos empregados das residências. A demanda potencial
+        distribui consumidores entre as lojas pelo benefício associado e oferta efetiva,
+        aplica a demanda base por pessoa e não é limitada pela oferta da loja.
       </p>
       {isLoading && <p className="warehouse-summary">Carregando concorrência…</p>}
       {error && <p role="alert" className="warehouse-error">{error}</p>}
@@ -53,7 +54,7 @@ export default function ShopCompetitionPanel({
                 <th scope="col">Loja</th>
                 <th scope="col">Oferta</th>
                 <th scope="col">Benefício médio</th>
-                <th scope="col">Demanda esperada</th>
+                <th scope="col">Demanda potencial</th>
                 <th scope="col">Preço</th>
                 <th scope="col">Ação</th>
               </tr>
@@ -68,7 +69,7 @@ export default function ShopCompetitionPanel({
                     {quantity.format(shop.offer)}
                   </td>
                   <td>{quantity.format(shop.averageAssociatedBenefit)}</td>
-                  <td>{quantity.format(shop.expectedDemand)}</td>
+                  <td>{quantity.format(shop.potentialDemand)}</td>
                   <td>{formatMoney(shop.price)}</td>
                   <td>
                     <button

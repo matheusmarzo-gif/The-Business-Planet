@@ -12298,10 +12298,15 @@ async function start() {
         );
         const averageTechniques = mapAverageWorkerTechniques(assignmentRows);
         const workersByShop = new Map<string, number>();
+        const consumersByResidence = new Map<string, number>();
         for (const assignment of assignmentRows) {
           workersByShop.set(
             assignment.workplace_id,
             (workersByShop.get(assignment.workplace_id) ?? 0) + assignment.count,
+          );
+          consumersByResidence.set(
+            assignment.residence_id,
+            (consumersByResidence.get(assignment.residence_id) ?? 0) + assignment.count,
           );
         }
         const shopRows = buildingRows.filter(
@@ -12341,7 +12346,7 @@ async function start() {
           type: building.building_type,
           x: building.tile_x,
           y: building.tile_y,
-          occupants: building.occupants,
+          consumers: consumersByResidence.get(building.id) ?? 0,
           averageIncome: incomeByResidence.get(building.id) ?? 0,
         }));
         const { rows: worldRows } = await client.query<{ day: string }>(

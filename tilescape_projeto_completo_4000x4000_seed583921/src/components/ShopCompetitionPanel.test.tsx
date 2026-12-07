@@ -18,7 +18,7 @@ test('renders fractional competition values and a view action for each shop', ()
           capacityAvailable: 2.75,
           offer: 2.75,
           averageAssociatedBenefit: 0.123456789123,
-          expectedDemand: 3.70370367369,
+          potentialDemand: 3.70370367369,
         }],
       },
       isLoading: false,
@@ -29,7 +29,7 @@ test('renders fractional competition values and a view action for each shop', ()
   );
 
   assert.match(markup, /Benefício médio/);
-  assert.match(markup, /Demanda esperada/);
+  assert.match(markup, /Demanda potencial/);
   assert.match(markup, /0,123456789123/);
   assert.match(markup, /3,70370367369/);
   assert.match(markup, />Ver</);

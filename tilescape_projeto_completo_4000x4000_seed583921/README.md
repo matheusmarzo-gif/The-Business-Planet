@@ -213,10 +213,13 @@ Em uma loja concluída, **Ver concorrência** abre uma tabela com as lojas
 concluídas da mesma cidade que vendem o mesmo produto e estão a até 60 tiles da
 loja selecionada. **Oferta** é o menor valor entre o estoque atual e a
 capacidade diária de venda calculada pelos funcionários e Work Points.
-**Benefício médio** é a média do benefício associado calculado para cada
-residência concluída no raio de cada loja. **Demanda esperada** soma, sem
-arredondamento para unidades inteiras, o benefício associado de cada residência
-multiplicado por seus moradores. O benefício usa a mesma fórmula das compras,
+**Benefício médio** é a média ponderada pelo número de empregados de cada
+residência no raio de cada loja. **Demanda potencial** usa os consumidores
+empregados e a demanda base diária por pessoa. Em cada residência, a
+participação é distribuída entre lojas acessíveis do mesmo produto, ponderada
+pelo benefício associado e pela oferta efetiva de cada loja; a quantidade
+resultante usa benefício × demanda base, mantém frações e não é limitada pela
+oferta da própria loja. O benefício usa a mesma fórmula das compras,
 considerando renda, preço, cesta e distância. **Ver** centraliza o mapa e abre
 os detalhes daquela loja.
 

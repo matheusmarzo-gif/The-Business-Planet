@@ -153,6 +153,7 @@ test('calculates weighted benefits and uncapped potential demand from fractional
       productId: 'rice',
       type: 'shop_rice' as const,
       buildingNumber: 1,
+      ownerName: 'Jogador Um',
       x: 10,
       y: 10,
       price: 1,
@@ -165,6 +166,7 @@ test('calculates weighted benefits and uncapped potential demand from fractional
       productId: 'rice',
       type: 'shop_rice' as const,
       buildingNumber: 2,
+      ownerName: 'Jogador Dois',
       x: 14,
       y: 10,
       price: 1,
@@ -177,6 +179,7 @@ test('calculates weighted benefits and uncapped potential demand from fractional
       productId: 'rice',
       type: 'shop_rice' as const,
       buildingNumber: 1,
+      ownerName: 'Outro Jogador',
       x: 11,
       y: 10,
       price: 1,
@@ -229,6 +232,8 @@ test('calculates weighted benefits and uncapped potential demand from fractional
   ).shops[0]!;
 
   assert.equal(competition.shops.length, 2);
+  assert.equal(competition.shops[0]?.ownerName, 'Jogador Um');
+  assert.equal(competition.shops[1]?.ownerName, 'Jogador Dois');
   assert.equal(competition.shops[0]?.offer, 1);
   assert.equal(competition.shops[1]?.offer, 3);
   assert.ok((competition.shops[0]?.potentialDemand ?? 0) > 1);

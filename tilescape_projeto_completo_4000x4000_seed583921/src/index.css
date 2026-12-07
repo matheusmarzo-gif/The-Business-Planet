@@ -289,7 +289,7 @@ button { color: inherit; }
 .warehouse-row-actions { display: flex; gap: 4px; }
 .shop-competition-panel { width: min(1040px, calc(100vw - 32px)); }
 .shop-competition-table-wrap { min-height: 0; overflow: auto; }
-.shop-competition-table { width: 100%; min-width: 720px; border-collapse: collapse; font-size: 11px; }
+.shop-competition-table { width: 100%; min-width: 820px; border-collapse: collapse; font-size: 11px; }
 .shop-competition-table th, .shop-competition-table td { padding: 9px 8px; border-bottom: 1px solid rgba(219,201,158,.12); text-align: right; white-space: nowrap; }
 .shop-competition-table th:first-child, .shop-competition-table td:first-child { text-align: left; }
 .shop-competition-table thead th { position: sticky; top: 0; background: #131c17; color: #b29a66; font-size: 10px; }

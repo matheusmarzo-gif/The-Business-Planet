@@ -12255,6 +12255,7 @@ async function start() {
           tile_x: number;
           tile_y: number;
           status: ResidentialBuilding['status'];
+          created_by: string;
           price: number;
           stock: number;
           wage: number;
@@ -12262,7 +12263,7 @@ async function start() {
           occupants: number;
           wellbeing: number;
         }>(
-          `SELECT id, building_number, city_id, building_type, tile_x, tile_y, status,
+          `SELECT id, building_number, city_id, building_type, tile_x, tile_y, status, created_by,
                   price::float8 AS price, stock, wage::float8 AS wage,
                   work_hours_per_day, occupants, wellbeing::float8 AS wellbeing
            FROM all_buildings WHERE city_id = $1`,
@@ -12314,6 +12315,7 @@ async function start() {
             building.status === 'completed' &&
             getResidenceDefinition(building.building_type)?.kind === 'shop',
         );
+        const ownerNames = await getPlayerNames(shopRows.map((shop) => shop.created_by));
         const shops: CompetitionShop[] = shopRows.flatMap((building) => {
           const definition = getResidenceDefinition(building.building_type);
           if (!definition?.stockProductId) return [];
@@ -12324,6 +12326,7 @@ async function start() {
             productId: definition.stockProductId,
             type: building.building_type,
             buildingNumber: building.building_number,
+            ownerName: ownerNames.get(building.created_by) ?? 'Jogador',
             x: building.tile_x,
             y: building.tile_y,
             price: building.price,

@@ -52,6 +52,7 @@ export default function ShopCompetitionPanel({
             <thead>
               <tr>
                 <th scope="col">Loja</th>
+                <th scope="col">Dono</th>
                 <th scope="col">Oferta</th>
                 <th scope="col">Benefício médio</th>
                 <th scope="col">Demanda potencial</th>
@@ -63,6 +64,7 @@ export default function ShopCompetitionPanel({
               {summary.shops.map((shop) => (
                 <tr key={shop.id}>
                   <th scope="row">{getResidentialBuildingName(shop.type, shop.buildingNumber)}</th>
+                  <td>{shop.ownerName}</td>
                   <td
                     title={`Estoque ${quantity.format(shop.stockAvailable)} · capacidade ${quantity.format(shop.capacityAvailable)}`}
                   >
@@ -84,7 +86,7 @@ export default function ShopCompetitionPanel({
               ))}
               {summary.shops.length === 0 && !isLoading && (
                 <tr>
-                  <td colSpan={6}>Nenhuma loja concorrente foi encontrada no raio.</td>
+                  <td colSpan={7}>Nenhuma loja concorrente foi encontrada no raio.</td>
                 </tr>
               )}
             </tbody>

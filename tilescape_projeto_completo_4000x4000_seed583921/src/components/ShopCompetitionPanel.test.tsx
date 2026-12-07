@@ -13,6 +13,7 @@ test('renders fractional competition values and a view action for each shop', ()
           id: 'shop-id',
           type: 'shop_alcohol',
           buildingNumber: 2,
+          ownerName: 'Jogador Exemplo',
           price: 3.5,
           stockAvailable: 4,
           capacityAvailable: 2.75,
@@ -30,6 +31,8 @@ test('renders fractional competition values and a view action for each shop', ()
 
   assert.match(markup, /Benefício médio/);
   assert.match(markup, /Demanda potencial/);
+  assert.match(markup, /<th scope="col">Dono<\/th>/);
+  assert.match(markup, /Jogador Exemplo/);
   assert.match(markup, /0,123456789123/);
   assert.match(markup, /3,70370367369/);
   assert.match(markup, />Ver</);

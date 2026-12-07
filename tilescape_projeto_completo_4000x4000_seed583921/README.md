@@ -213,6 +213,7 @@ Em uma loja concluída, **Ver concorrência** abre uma tabela com as lojas
 concluídas da mesma cidade que vendem o mesmo produto e estão a até 60 tiles da
 loja selecionada. **Oferta** é o menor valor entre o estoque atual e a
 capacidade diária de venda calculada pelos funcionários e Work Points.
+**Dono** mostra o nome do jogador proprietário de cada loja.
 **Benefício médio** é a média ponderada pelo número de empregados de cada
 residência no raio de cada loja. **Demanda potencial** usa os consumidores
 empregados e a demanda base diária por pessoa. Em cada residência, a

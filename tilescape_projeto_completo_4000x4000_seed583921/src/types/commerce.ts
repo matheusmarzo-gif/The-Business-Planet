@@ -145,6 +145,7 @@ export interface SalesResidence {
 
 export interface CompetitionShop extends SalesShop {
   buildingNumber: number;
+  ownerName: string;
 }
 
 export interface CompetitionResidence {
@@ -161,6 +162,7 @@ export interface ShopCompetitionRow {
   id: string;
   type: ResidenceType;
   buildingNumber: number;
+  ownerName: string;
   price: number;
   stockAvailable: number;
   capacityAvailable: number;
@@ -1492,6 +1494,7 @@ export function calculateShopCompetition(
         id: shop.id,
         type: shop.type,
         buildingNumber: shop.buildingNumber,
+        ownerName: shop.ownerName,
         price: shop.price,
         stockAvailable: shop.stock,
         capacityAvailable: shop.capacity,

@@ -39,6 +39,7 @@ import { GameMap } from './game/GameMap';
 import type { ResidenceResidentDetails } from './types/resident-qualification';
 import { getAccessToken } from './auth/authClient';
 import type { LocalDemandSummary } from './types/localDemand';
+import type { ResidenceProductWellbeingContribution } from './types/wellbeing';
 import { connectToWorld, WorldSnapshot } from './game/worldClient';
 import {
   CityAssembly,
@@ -603,6 +604,8 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   const [wellbeingContributionByProduct, setWellbeingContributionByProduct] = useState<
     Record<string, number>
   >({});
+  const [wellbeingContributionDetailsByProduct, setWellbeingContributionDetailsByProduct] =
+    useState<Record<string, Omit<ResidenceProductWellbeingContribution, 'totalContribution'>>>({});
   const [consumptionScope, setConsumptionScope] = useState<'RESIDÊNCIA' | 'CIDADE'>('RESIDÊNCIA');
   const [consumptionTitle, setConsumptionTitle] = useState('Consumo da casa');
   const [returnToCityAfterConsumption, setReturnToCityAfterConsumption] = useState(false);
@@ -1492,16 +1495,22 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     setConsumption(new Map());
     setBaseConsumptionByProduct({});
     setWellbeingContributionByProduct({});
+    setWellbeingContributionDetailsByProduct({});
     try {
       const result = await cityRequest<{
         products: ProductConsumption[];
         wellbeingContributionByProduct: Record<string, number>;
+        wellbeingContributionDetailsByProduct: Record<
+          string,
+          Omit<ResidenceProductWellbeingContribution, 'totalContribution'>
+        >;
       }>(
         `/api/residential-buildings/${buildingId}/consumption`,
       );
       if (consumptionRequestRef.current === requestId) {
         setConsumption(new Map(result.products.map((item) => [item.productId, item])));
         setWellbeingContributionByProduct(result.wellbeingContributionByProduct);
+        setWellbeingContributionDetailsByProduct(result.wellbeingContributionDetailsByProduct);
       }
     } catch (error) {
       if (consumptionRequestRef.current === requestId) {
@@ -1527,6 +1536,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     setConsumption(new Map());
     setBaseConsumptionByProduct({});
     setWellbeingContributionByProduct({});
+    setWellbeingContributionDetailsByProduct({});
     try {
       const result = await cityRequest<{
         products: ProductConsumption[];
@@ -3312,6 +3322,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
             consumption={consumption}
             baseConsumptionByProduct={baseConsumptionByProduct}
             wellbeingContributionByProduct={wellbeingContributionByProduct}
+            wellbeingContributionDetailsByProduct={wellbeingContributionDetailsByProduct}
             isLoading={isConsumptionLoading}
             error={consumptionError}
             scope={consumptionScope}

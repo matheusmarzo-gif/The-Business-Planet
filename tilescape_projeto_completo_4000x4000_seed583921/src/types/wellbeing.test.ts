@@ -4,6 +4,7 @@ import {
   getAverageWellbeing,
   calculateResidenceWellbeing,
   calculateResidenceProductWellbeingContribution,
+  calculateResidenceProductWellbeingContributions,
   getWorkerTechnique,
   MAX_RESIDENCE_WELLBEING,
 } from './wellbeing.js';
@@ -62,13 +63,66 @@ test('scores consumption proportionally, capped at each product need', () => {
   const score = calculateResidenceWellbeing(
     [
       { productId: 'rice', quantity: 0.015, consumerDays: 1 },
-      { productId: 'sugar', quantity: 0.02, consumerDays: 1 },
+      { productId: 'sugar', quantity: 0.01, consumerDays: 1 },
       { productId: 'bread', quantity: 0.5, consumerDays: 1 },
       { productId: 'clothing', quantity: 0.01, consumerDays: 1 },
     ],
     dailyNeeds,
   );
   assert.equal(score, 6.25 + 6.25 + 1.5 + 6.25);
+});
+
+test('allows fulfilled basket items to cover missing wellbeing points at incremental cost', () => {
+  const consumption = [
+    { productId: 'rice', quantity: 0.09, consumerDays: 1 },
+    ...['wheat', 'barley', 'corn', 'potato', 'fish', 'milk'].map((productId) => ({
+      productId,
+      quantity: dailyNeeds.get(productId) ?? 0,
+      consumerDays: 1,
+    })),
+  ];
+  const contributions = calculateResidenceProductWellbeingContributions(
+    consumption,
+    dailyNeeds,
+  );
+
+  assert.equal(calculateResidenceWellbeing(consumption, dailyNeeds), 100);
+  assert.deepEqual(contributions.get('rice'), {
+    ownContribution: 12.5,
+    totalContribution: 25,
+    substitutions: [{ productId: 'red_meat', contribution: 12.5 }],
+  });
+  assert.equal(contributions.get('red_meat')?.totalContribution, 0);
+});
+
+test('distributes surplus proportionally across missing products and caps each basket', () => {
+  const contributions = calculateResidenceProductWellbeingContributions(
+    [
+      { productId: 'rice', quantity: 0.09, consumerDays: 1 },
+      { productId: 'wheat', quantity: 0.09, consumerDays: 1 },
+      ...['potato', 'fish', 'red_meat', 'milk'].map((productId) => ({
+        productId,
+        quantity: dailyNeeds.get(productId) ?? 0,
+        consumerDays: 1,
+      })),
+    ],
+    dailyNeeds,
+  );
+  const rice = contributions.get('rice');
+  const wheat = contributions.get('wheat');
+  assert.equal(rice?.totalContribution, 25);
+  assert.equal(wheat?.totalContribution, 25);
+  assert.deepEqual(rice?.substitutions, [
+    { productId: 'barley', contribution: 6.25 },
+    { productId: 'corn', contribution: 6.25 },
+  ]);
+  assert.equal(contributions.get('barley')?.totalContribution, 0);
+
+  const oneItemCoversBasket = calculateResidenceWellbeing(
+    [{ productId: 'rice', quantity: 0.45, consumerDays: 1 }],
+    dailyNeeds,
+  );
+  assert.equal(oneItemCoversBasket, 100);
 });
 
 test('scores the maximum of 200 and does not award points without consumers', () => {

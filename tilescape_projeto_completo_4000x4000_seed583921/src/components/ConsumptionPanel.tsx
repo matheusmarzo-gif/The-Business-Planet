@@ -1,6 +1,7 @@
 import { Fragment } from 'react';
 import { PRODUCTS } from '../types/product';
 import { formatMoney } from '../types/wallet';
+import type { ResidenceProductWellbeingContribution } from '../types/wellbeing';
 import {
   BASIC_BASKET_PRODUCT_IDS,
   CONSUMPTION_PRODUCT_IDS,
@@ -29,6 +30,9 @@ interface ConsumptionPanelProps {
   consumption: Map<string, ProductConsumption>;
   baseConsumptionByProduct?: Readonly<Record<string, number>>;
   wellbeingContributionByProduct?: Readonly<Record<string, number>>;
+  wellbeingContributionDetailsByProduct?: Readonly<
+    Record<string, Omit<ResidenceProductWellbeingContribution, 'totalContribution'>>
+  >;
   isLoading: boolean;
   error: string;
   scope?: 'RESIDÊNCIA' | 'CIDADE';
@@ -47,6 +51,7 @@ export default function ConsumptionPanel({
   consumption,
   baseConsumptionByProduct,
   wellbeingContributionByProduct,
+  wellbeingContributionDetailsByProduct,
   isLoading,
   error,
   scope = 'RESIDÊNCIA',
@@ -80,6 +85,7 @@ export default function ConsumptionPanel({
           const product = PRODUCTS.find((item) => item.id === productId);
           const baseConsumption = baseConsumptionByProduct?.[productId];
           const wellbeingContribution = wellbeingContributionByProduct?.[productId];
+          const wellbeingDetails = wellbeingContributionDetailsByProduct?.[productId];
           const data = consumption.get(productId);
           const lastDayDesired = data?.lastDayDesiredPerPerson;
           const monthDesired = data?.monthDesiredPerPerson;
@@ -121,9 +127,22 @@ export default function ConsumptionPanel({
                               product.unit === 'liter' ? 'L' : 'un.'
                             } por morador/dia`
                           : scope === 'RESIDÊNCIA' && wellbeingContribution !== undefined
-                            ? `Contribuição atual ao bem-estar: ${wellbeingContributionDecimal.format(
-                                wellbeingContribution,
-                              )} pontos nos últimos 30 dias`
+                            ? [
+                                `Contribuição atual ao bem-estar: ${wellbeingContributionDecimal.format(
+                                  wellbeingContribution,
+                                )} pontos nos últimos 30 dias.`,
+                                wellbeingDetails
+                                  ? `Contribuição própria: ${wellbeingContributionDecimal.format(
+                                      wellbeingDetails.ownContribution,
+                                    )} pontos.`
+                                  : '',
+                                ...(wellbeingDetails?.substitutions.map(({ productId: coveredId, contribution }) =>
+                                  `Contribui com ${wellbeingContributionDecimal.format(contribution)} pontos para ${
+                                    PRODUCTS.find((coveredProduct) => coveredProduct.id === coveredId)?.name
+                                      ?? coveredId
+                                  }.`,
+                                ) ?? []),
+                              ].filter(Boolean).join(' ')
                             : undefined
                       }
                     />

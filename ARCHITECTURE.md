@@ -995,7 +995,12 @@ mapeamento e verificar todas as curvas.
   produto nos últimos 30 dias, limitada a 100% da necessidade: cada básico vale
   12,5; cada intermediário e bem de `RB1`, 6,25; cada avançado ou nobre da
   cesta de consumo, 3; cada bem de `RB2`, 5; cada bem de `RB3`, 4; e cada bem
-  de `RB4`, 3 (máximo 200). O valor é persistido em `all_buildings.wellbeing`,
+  de `RB4`, 3 (máximo 200). O excedente de um produto após atender seu próprio
+  consumo-base pode cobrir, dentro da mesma cesta, déficits dos demais itens:
+  cada duas vezes o consumo-base adicional do doador cobre pontos na proporção
+  do valor máximo de bem-estar desse produto. O excedente é distribuído entre
+  os déficits proporcionalmente aos pontos faltantes, e a contribuição total
+  de cada cesta nunca ultrapassa a soma de seus pontos. O valor é persistido em `all_buildings.wellbeing`,
   cuja constraint permite 0–200 também em bancos já existentes. A técnica
   residencial vai de 10 a 80; Bn 100, 125, 150, 162, 177, 189, 197 e 200
   correspondem, respectivamente, às técnicas 15, 20, 30, 40, 50, 60, 70 e 80,
@@ -1104,10 +1109,11 @@ mapeamento e verificar todas as curvas.
   pessoa no último dia e como média diária nos últimos 30 dias. Residências
   agregadas na cidade são ponderadas pelo número de consumidores em cada dia;
   os períodos anteriores à disponibilidade de dados desejados aparecem como
-  indisponíveis. A rota residencial também retorna `wellbeingContributionByProduct`,
-  com a contribuição atual em pontos por produto usando a mesma média móvel de
-  30 dias e a mesma regra de satisfação limitada a 100% usada no bem-estar
-  persistido; o painel mostra esse valor no tooltip do ícone. Preços médios
+  indisponíveis. A rota residencial também retorna
+  `wellbeingContributionByProduct` e `wellbeingContributionDetailsByProduct`:
+  pontos próprios e pontos que cada produto doador direciona aos itens faltantes
+  da mesma cesta. O cálculo usa a mesma média móvel de 30 dias do bem-estar
+  persistido; o tooltip do ícone mostra ambas as parcelas. Preços médios
   continuam ponderados pelas unidades compradas.
   Jogadores que não são proprietários recebem somente `ResidentialBuildingSummary`
   na sincronização do mundo, sem dados de consumo. Em residências concluídas,

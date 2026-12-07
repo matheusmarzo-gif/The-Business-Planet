@@ -1152,12 +1152,18 @@ moradores não são cobrados.
 Cada residência concluída tem um bem-estar calculado pela média móvel dos
 últimos 30 dias do jogo. Para cada produto, a satisfação é a quantidade
 consumida dividida pela necessidade diária multiplicada pelos dias-consumidor
-registrados; cada produto conta no máximo como 100% suprido. Os pesos são 12,5
-pontos para cada produto básico, 6,25 para cada produto intermediário e para
-cada bem básico, e 3 para cada produto avançado e da cesta nobre. Os bens
-intermediários valem 5 pontos cada, os bens avançados 4 e os bens nobres 3,
-totalizando até 200 pontos. O painel da residência mostra o bem-estar e a
-técnica média dos trabalhadores: 10 × (1 + Bn/200) até Bn 100; 10 ×
+registrados; cada produto conta no máximo como 100% suprido pelo consumo-base.
+O excedente de um item já suprido pode complementar itens faltantes da mesma
+cesta. Para cada pontuação máxima do item doador, é necessário consumir mais
+duas vezes seu consumo-base; os pontos disponíveis são distribuídos
+proporcionalmente aos pontos faltantes e não ultrapassam o máximo da cesta.
+Por exemplo, com consumo-base de 0,03, 0,09 de arroz fornece 12,5 pontos pelo
+próprio arroz e pode cobrir mais 12,5 pontos de outro item faltante.
+Os pesos são 12,5 pontos para cada produto básico, 6,25 para cada produto
+intermediário e para cada bem básico, e 3 para cada produto avançado e da cesta
+nobre. Os bens intermediários valem 5 pontos cada, os bens avançados 4 e os
+bens nobres 3, totalizando até 200 pontos. O painel da residência mostra o
+bem-estar e a técnica média dos trabalhadores: 10 × (1 + Bn/200) até Bn 100; 10 ×
 (1,5 + (Bn−100)/50) até 125; 10 × (2 + (Bn−125)/25) até 150; 10 ×
 (3 + (Bn−150)/12) até 162; 10 × (4 + (Bn−162)/15) até 177; 10 ×
 (5 + (Bn−177)/12) até 189; 10 × (6 + (Bn−189)/8) até 197; e 10 ×
@@ -1271,7 +1277,10 @@ painel. O consumo é mostrado no
 último dia e a média diária por pessoa nos últimos 30 dias, além do preço médio
 pago no dia e no mês. Em **Ver consumo da casa**, passe o mouse sobre o ícone de
 um produto para consultar quantos pontos ele contribui atualmente para o
-bem-estar da residência, calculados pelos últimos 30 dias. Para casas de outros
+bem-estar da residência, calculados pelos últimos 30 dias, e os itens da mesma
+cesta que ajuda a suprir com seu excedente. A pontuação do ícone doador inclui
+sua contribuição própria e a parcela destinada aos outros itens; os produtos
+beneficiados continuam exibindo a contribuição própria. Para casas de outros
 jogadores, o botão aparece no resumo público e os dados só são pedidos ao
 servidor depois do clique, limitados à casa selecionada; o proprietário continua
 usando o painel completo. No painel da cidade, **Consumo** mostra esses mesmos

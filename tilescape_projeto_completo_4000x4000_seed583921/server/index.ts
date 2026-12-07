@@ -194,7 +194,7 @@ import { getDairyFarmEfficiency } from '../src/types/dairy.js';
 import { parseBasicDemandConfig } from '../src/types/commerceDemand.js';
 import {
   calculateResidenceWellbeing,
-  calculateResidenceProductWellbeingContribution,
+  calculateResidenceProductWellbeingContributions,
   getAverageWellbeing,
   getWorkerTechnique,
   type ResidenceProductConsumption,
@@ -11975,22 +11975,35 @@ async function start() {
       )
       .then(({ rows }) => {
         const consumptionByProduct = new Map(rows.map((row) => [row.product_id, row]));
-        const wellbeingContributionByProduct = Object.fromEntries(
-          [...demandBasicByProduct].map(([productId, dailyDemand]) => {
+        const wellbeingContributions = calculateResidenceProductWellbeingContributions(
+          [...demandBasicByProduct.keys()].map((productId) => {
             const row = consumptionByProduct.get(productId);
-            return [
+            return {
               productId,
-              calculateResidenceProductWellbeingContribution(
-                productId,
-                Number(row?.month_consumer_quantity ?? 0),
-                row?.month_consumers ?? 0,
-                dailyDemand,
-              ),
-            ];
+              quantity: Number(row?.month_consumer_quantity ?? 0),
+              consumerDays: row?.month_consumers ?? 0,
+            };
           }),
+          demandBasicByProduct,
+        );
+        const wellbeingContributionByProduct = Object.fromEntries(
+          [...wellbeingContributions].map(([productId, contribution]) => [
+            productId,
+            contribution.totalContribution,
+          ]),
+        );
+        const wellbeingContributionDetailsByProduct = Object.fromEntries(
+          [...wellbeingContributions].map(([productId, contribution]) => [
+            productId,
+            {
+              ownContribution: contribution.ownContribution,
+              substitutions: contribution.substitutions,
+            },
+          ]),
         );
         response.json({
           wellbeingContributionByProduct,
+          wellbeingContributionDetailsByProduct,
           products: rows.map((row) => ({
             productId: row.product_id,
             lastDayPerPerson: row.last_consumers > 0

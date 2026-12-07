@@ -9,6 +9,17 @@ import {
   NOBLE_GOODS_BASKET_PRODUCT_IDS,
 } from './commerceDemand.js';
 
+const WELLBEING_BASKETS = [
+  BASIC_BASKET_PRODUCT_IDS,
+  INTERMEDIATE_BASKET_PRODUCT_IDS,
+  ADVANCED_BASKET_PRODUCT_IDS,
+  NOBLE_BASKET_PRODUCT_IDS,
+  GOODS_BASKET_PRODUCT_IDS,
+  INTERMEDIATE_GOODS_BASKET_PRODUCT_IDS,
+  ADVANCED_GOODS_BASKET_PRODUCT_IDS,
+  NOBLE_GOODS_BASKET_PRODUCT_IDS,
+] as const;
+
 const WELLBEING_POINTS_BY_PRODUCT = new Map<string, number>([
   ...BASIC_BASKET_PRODUCT_IDS.map((productId) => [productId, 12.5] as const),
   ...INTERMEDIATE_BASKET_PRODUCT_IDS.map((productId) => [productId, 6.25] as const),
@@ -54,6 +65,105 @@ export interface ResidenceProductConsumption {
   consumerDays: number;
 }
 
+export interface ResidenceProductWellbeingContribution {
+  ownContribution: number;
+  totalContribution: number;
+  substitutions: { productId: string; contribution: number }[];
+}
+
+export function calculateResidenceProductWellbeingContributions(
+  consumption: readonly ResidenceProductConsumption[],
+  dailyDemandByProduct: ReadonlyMap<string, number>,
+): Map<string, ResidenceProductWellbeingContribution> {
+  const consumedByProduct = new Map<string, { quantity: number; consumerDays: number }>();
+  for (const entry of consumption) {
+    if (
+      !Number.isFinite(entry.quantity) ||
+      entry.quantity < 0 ||
+      !Number.isFinite(entry.consumerDays) ||
+      entry.consumerDays < 0
+    ) {
+      throw new RangeError('O histórico de consumo residencial contém valores inválidos.');
+    }
+    const totals = consumedByProduct.get(entry.productId) ?? { quantity: 0, consumerDays: 0 };
+    totals.quantity += entry.quantity;
+    totals.consumerDays += entry.consumerDays;
+    consumedByProduct.set(entry.productId, totals);
+  }
+
+  const contributions = new Map<string, ResidenceProductWellbeingContribution>();
+  const supportByProduct = new Map<string, number>();
+  for (const [productId, points] of WELLBEING_POINTS_BY_PRODUCT) {
+    const dailyDemand = dailyDemandByProduct.get(productId);
+    if (dailyDemand === undefined) {
+      throw new Error(`A demanda diária não está configurada para ${productId}.`);
+    }
+    const totals = consumedByProduct.get(productId) ?? { quantity: 0, consumerDays: 0 };
+    const ownContribution = calculateResidenceProductWellbeingContribution(
+      productId,
+      totals.quantity,
+      totals.consumerDays,
+      dailyDemand,
+    );
+    const averageDailyQuantity = totals.consumerDays > 0
+      ? totals.quantity / totals.consumerDays
+      : 0;
+    const surplusQuantity = dailyDemand > 0
+      ? Math.max(0, averageDailyQuantity - dailyDemand)
+      : 0;
+    contributions.set(productId, {
+      ownContribution,
+      totalContribution: ownContribution,
+      substitutions: [],
+    });
+    supportByProduct.set(
+      productId,
+      dailyDemand > 0
+        ? Math.min(MAX_RESIDENCE_WELLBEING, surplusQuantity / (2 * dailyDemand) * points)
+        : 0,
+    );
+  }
+
+  for (const basket of WELLBEING_BASKETS) {
+    const donors = basket.flatMap((productId) => {
+      const support = supportByProduct.get(productId) ?? 0;
+      return support > 0 ? [{ productId, support }] : [];
+    });
+    const deficits = basket.flatMap((productId) => {
+      const points = WELLBEING_POINTS_BY_PRODUCT.get(productId);
+      const contribution = contributions.get(productId);
+      if (points === undefined || !contribution) {
+        throw new Error(`O bem-estar do produto ${productId} não está configurado.`);
+      }
+      const deficit = points - contribution.ownContribution;
+      return deficit > 0 ? [{ productId, deficit }] : [];
+    });
+    const totalSupport = donors.reduce((total, donor) => total + donor.support, 0);
+    const totalDeficit = deficits.reduce((total, item) => total + item.deficit, 0);
+    const allocatedPoints = Math.min(totalSupport, totalDeficit);
+    if (allocatedPoints <= 0 || totalSupport <= 0 || totalDeficit <= 0) continue;
+
+    for (const donor of donors) {
+      const contribution = contributions.get(donor.productId);
+      if (!contribution) {
+        throw new Error(`O bem-estar do produto ${donor.productId} não está configurado.`);
+      }
+      const donorPoints = allocatedPoints * donor.support / totalSupport;
+      for (const deficit of deficits) {
+        const substitutedPoints = donorPoints * deficit.deficit / totalDeficit;
+        if (substitutedPoints <= 0) continue;
+        contribution.totalContribution += substitutedPoints;
+        contribution.substitutions.push({
+          productId: deficit.productId,
+          contribution: substitutedPoints,
+        });
+      }
+    }
+  }
+
+  return contributions;
+}
+
 export function getAverageWellbeing(
   residences: readonly { occupants: number; wellbeing: number }[],
 ): number {
@@ -77,37 +187,9 @@ export function calculateResidenceWellbeing(
   consumption: readonly ResidenceProductConsumption[],
   dailyDemandByProduct: ReadonlyMap<string, number>,
 ): number {
-  const consumedByProduct = new Map<string, { quantity: number; consumerDays: number }>();
-  for (const entry of consumption) {
-    if (
-      !Number.isFinite(entry.quantity) ||
-      entry.quantity < 0 ||
-      !Number.isFinite(entry.consumerDays) ||
-      entry.consumerDays < 0
-    ) {
-      throw new RangeError('O histórico de consumo residencial contém valores inválidos.');
-    }
-    const total = consumedByProduct.get(entry.productId) ?? { quantity: 0, consumerDays: 0 };
-    total.quantity += entry.quantity;
-    total.consumerDays += entry.consumerDays;
-    consumedByProduct.set(entry.productId, total);
-  }
-
-  let wellbeing = 0;
-  for (const productId of WELLBEING_POINTS_BY_PRODUCT.keys()) {
-    const dailyDemand = dailyDemandByProduct.get(productId);
-    if (dailyDemand === undefined) {
-      throw new Error(`A demanda diária não está configurada para ${productId}.`);
-    }
-    const totals = consumedByProduct.get(productId);
-    wellbeing += calculateResidenceProductWellbeingContribution(
-      productId,
-      totals?.quantity ?? 0,
-      totals?.consumerDays ?? 0,
-      dailyDemand,
-    );
-  }
-  return wellbeing;
+  return [...calculateResidenceProductWellbeingContributions(consumption, dailyDemandByProduct)
+    .values()]
+    .reduce((total, contribution) => total + contribution.totalContribution, 0);
 }
 
 export function getWorkerTechnique(wellbeing: number): number {

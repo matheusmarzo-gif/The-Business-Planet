@@ -207,11 +207,11 @@ total** soma a oferta efetiva de cada loja (o mínimo entre estoque e capacidade
 de venda). O **Preço ponderado** usa como peso de cada loja o mínimo entre sua
 oferta e demanda potencial. Os dados são agregados no servidor; informações
 individuais de outras residências não são expostas. **Bem-estar médio** mostra,
-por produto, a média aritmética dos pontos que ele contribuiu para cada
-residência concluída no raio nos últimos 30 dias, usando o mesmo cálculo de
-**Ver consumo da casa** (inclusive substituições entre itens da cesta). Cada
-residência tem o mesmo peso; as sem histórico contam como zero. Sem residências
-no raio, a tabela mostra “—”.
+por produto, a média dos pontos que ele contribuiu nos últimos 30 dias,
+ponderada pelo número de moradores empregados em cada residência concluída no
+raio. Usa o mesmo cálculo de **Ver consumo da casa** (inclusive substituições
+entre itens da cesta). Residências sem moradores empregados não contribuem para
+a média; se não houver moradores empregados no raio, a tabela mostra “—”.
 
 ### Concorrência das lojas
 

@@ -15,7 +15,7 @@ describe('local demand', () => {
       ] as const),
     );
 
-  it('sums shop demand and effective offer and weights price by fulfilled potential demand', () => {
+  it('aggregates shop demand and weights price and wellbeing by their respective weights', () => {
     const summary = calculateLocalDemandSummary(
       [
         {
@@ -57,7 +57,7 @@ describe('local demand', () => {
       offerTotal: 14,
       fullNeedQuantity: 30 * 0.03,
       weightedPrice: 1050 / 11,
-      averageWellbeingContribution: 6,
+      averageWellbeingContribution: 44 / 6,
     });
     assert.ok(summary.products[0]!.potentialDemandTotal > summary.products[0]!.offerTotal);
     assert.deepEqual(summary.products.map((product) => product.productId), [
@@ -113,5 +113,24 @@ describe('local demand', () => {
       weightedPrice: null,
       averageWellbeingContribution: null,
     });
+  });
+
+  it('returns no weighted wellbeing average when no nearby residents are employed', () => {
+    const summary = calculateLocalDemandSummary(
+      [{
+        id: 'unemployed-home',
+        occupants: 4,
+        activeResidents: 2,
+        dependentResidents: 2,
+        employed: 0,
+        wageTotal: 0,
+        wellbeingContributionByProduct: wellbeingContributionByProduct(12.5),
+      }],
+      [],
+      0,
+      dailyDemandByProduct,
+    );
+
+    assert.equal(summary.products[0]!.averageWellbeingContribution, null);
   });
 });

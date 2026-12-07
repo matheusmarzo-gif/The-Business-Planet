@@ -51,7 +51,7 @@ export function calculateLocalDemandSummary(
   let dependentResidents = 0;
   let employedResidents = 0;
   let wageTotal = 0;
-  const wellbeingContributionTotals = new Map<string, number>(
+  const weightedWellbeingContributionTotals = new Map<string, number>(
     CONSUMPTION_PRODUCT_IDS.map((productId) => [productId, 0] as const),
   );
   for (const residence of residences) {
@@ -82,9 +82,10 @@ export function calculateLocalDemandSummary(
       if (!Number.isFinite(contribution) || contribution < 0) {
         throw new RangeError(`A contribuição de bem-estar de ${productId} é inválida.`);
       }
-      wellbeingContributionTotals.set(
+      weightedWellbeingContributionTotals.set(
         productId,
-        (wellbeingContributionTotals.get(productId) ?? 0) + contribution,
+        (weightedWellbeingContributionTotals.get(productId) ?? 0) +
+          contribution * residence.employed,
       );
     }
   }
@@ -155,8 +156,8 @@ export function calculateLocalDemandSummary(
         weightedPrice:
           totals.priceWeight > 0 ? totals.weightedRevenue / totals.priceWeight : null,
         averageWellbeingContribution:
-          residences.length > 0
-            ? (wellbeingContributionTotals.get(productId) ?? 0) / residences.length
+          employedResidents > 0
+            ? (weightedWellbeingContributionTotals.get(productId) ?? 0) / employedResidents
             : null,
       };
     }),

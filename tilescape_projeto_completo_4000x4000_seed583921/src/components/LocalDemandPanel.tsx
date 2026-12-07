@@ -65,16 +65,16 @@ export default function LocalDemandPanel({
         (mínimo entre estoque e capacidade de venda) dessas lojas. O preço ponderado
         usa como peso o mínimo entre a oferta e a demanda potencial de cada loja.
         100% usa os moradores no raio e a demanda diária configurada por pessoa.
-        Bem-estar médio é a média por residência dos pontos que cada produto
-        contribuiu nos últimos 30 dias; cada casa concluída no raio tem o mesmo peso.
-        Sem residências no raio, a média aparece como —.
+        Bem-estar médio é ponderado pelo número de moradores empregados em cada
+        residência, com base nos pontos que cada produto contribuiu nos últimos
+        30 dias. Sem moradores empregados no raio, a média aparece como —.
         {isLoading && ' Carregando…'}
       </p>
       {error && <p role="alert" className="warehouse-error">{error}</p>}
       <div className="warehouse-list local-demand-list">
         <div className="local-demand-row warehouse-head">
           <span>Produto</span>
-          <span title="Média aritmética dos pontos de bem-estar atribuídos a cada residência concluída no raio, nos últimos 30 dias.">
+          <span title="Média ponderada pelo número de moradores empregados em cada residência concluída no raio, nos últimos 30 dias.">
             Bem-estar médio
           </span>
           <span>Demanda Potencial Total</span>

@@ -7,6 +7,13 @@ describe('local demand', () => {
   const dailyDemandByProduct = new Map(
     CONSUMPTION_PRODUCT_IDS.map((productId) => [productId, 0.03] as const),
   );
+  const wellbeingContributionByProduct = (riceContribution: number) =>
+    new Map(
+      CONSUMPTION_PRODUCT_IDS.map((productId) => [
+        productId,
+        productId === 'rice' ? riceContribution : 0,
+      ] as const),
+    );
 
   it('sums shop demand and effective offer and weights price by fulfilled potential demand', () => {
     const summary = calculateLocalDemandSummary(
@@ -18,6 +25,7 @@ describe('local demand', () => {
           dependentResidents: 3,
           employed: 4,
           wageTotal: 40,
+          wellbeingContributionByProduct: wellbeingContributionByProduct(10),
         },
         {
           id: 'home-b',
@@ -26,6 +34,7 @@ describe('local demand', () => {
           dependentResidents: 10,
           employed: 2,
           wageTotal: 30,
+          wellbeingContributionByProduct: wellbeingContributionByProduct(2),
         },
       ],
       [
@@ -48,6 +57,7 @@ describe('local demand', () => {
       offerTotal: 14,
       fullNeedQuantity: 30 * 0.03,
       weightedPrice: 1050 / 11,
+      averageWellbeingContribution: 6,
     });
     assert.ok(summary.products[0]!.potentialDemandTotal > summary.products[0]!.offerTotal);
     assert.deepEqual(summary.products.map((product) => product.productId), [
@@ -67,6 +77,7 @@ describe('local demand', () => {
         dependentResidents: 0,
         employed: 1,
         wageTotal: 0,
+        wellbeingContributionByProduct: wellbeingContributionByProduct(0),
       }],
       [],
       0,
@@ -79,6 +90,7 @@ describe('local demand', () => {
       offerTotal: 0,
       fullNeedQuantity: 0.03,
       weightedPrice: null,
+      averageWellbeingContribution: 0,
     });
   });
 
@@ -99,6 +111,7 @@ describe('local demand', () => {
       offerTotal: 5,
       fullNeedQuantity: 0,
       weightedPrice: null,
+      averageWellbeingContribution: null,
     });
   });
 });

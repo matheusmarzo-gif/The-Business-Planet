@@ -12220,7 +12220,7 @@ async function start() {
           );
         }
         const averageTechniques = mapAverageWorkerTechniques(assignmentRows);
-        const residences = nearbyBuildings
+        const localResidences = nearbyBuildings
           .filter(
             (building) =>
               building.status === 'completed' &&
@@ -12234,6 +12234,51 @@ async function start() {
             employed: employedByResidence.get(building.id) ?? 0,
             wageTotal: wageTotalByResidence.get(building.id) ?? 0,
           }));
+        const localResidenceIds = localResidences.map((residence) => residence.id);
+        const { rows: residenceConsumptionRows } = localResidenceIds.length > 0
+          ? await client.query<{
+              residence_id: string;
+              product_id: string;
+              month_consumer_quantity: number;
+              month_consumers: number;
+            }>(
+              `SELECT building_id::text AS residence_id, product_id,
+                      COALESCE(SUM(quantity)
+                        FILTER (WHERE consumers IS NOT NULL), 0)::float8
+                        AS month_consumer_quantity,
+                      COALESCE(SUM(consumers), 0)::float8 AS month_consumers
+               FROM residence_consumption
+               WHERE building_id = ANY($1::uuid[])
+                 AND day > $2::date - 30
+               GROUP BY building_id, product_id`,
+              [localResidenceIds, anchor.day],
+            )
+          : { rows: [] };
+        const consumptionByResidence = new Map<string, ResidenceProductConsumption[]>();
+        for (const row of residenceConsumptionRows) {
+          const entries = consumptionByResidence.get(row.residence_id) ?? [];
+          entries.push({
+            productId: row.product_id,
+            quantity: row.month_consumer_quantity,
+            consumerDays: row.month_consumers,
+          });
+          consumptionByResidence.set(row.residence_id, entries);
+        }
+        const residences: LocalDemandResidence[] = localResidences.map((residence) => {
+          const wellbeingContributions = calculateResidenceProductWellbeingContributions(
+            consumptionByResidence.get(residence.id) ?? [],
+            demandBasicByProduct,
+          );
+          return {
+            ...residence,
+            wellbeingContributionByProduct: new Map(
+              [...wellbeingContributions].map(([productId, contribution]) => [
+                productId,
+                contribution.totalContribution,
+              ]),
+            ),
+          };
+        });
         const openJobOffers = nearbyBuildings.reduce((total, building) => {
           const definition = getResidenceDefinition(building.building_type);
           if (!definition || (definition.kind === 'residence' && building.status !== 'under_construction')) {

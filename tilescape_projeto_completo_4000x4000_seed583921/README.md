@@ -206,7 +206,12 @@ rateio de benefício associado e oferta efetiva de **Ver concorrência**. **Ofer
 total** soma a oferta efetiva de cada loja (o mínimo entre estoque e capacidade
 de venda). O **Preço ponderado** usa como peso de cada loja o mínimo entre sua
 oferta e demanda potencial. Os dados são agregados no servidor; informações
-individuais de outras residências não são expostas.
+individuais de outras residências não são expostas. **Bem-estar médio** mostra,
+por produto, a média aritmética dos pontos que ele contribuiu para cada
+residência concluída no raio nos últimos 30 dias, usando o mesmo cálculo de
+**Ver consumo da casa** (inclusive substituições entre itens da cesta). Cada
+residência tem o mesmo peso; as sem histórico contam como zero. Sem residências
+no raio, a tabela mostra “—”.
 
 ### Concorrência das lojas
 

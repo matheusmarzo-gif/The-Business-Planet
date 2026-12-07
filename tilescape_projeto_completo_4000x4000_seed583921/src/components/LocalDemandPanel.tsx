@@ -23,6 +23,7 @@ interface LocalDemandPanelProps {
 
 const quantity = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 3 });
 const needQuantity = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 4 });
+const wellbeingPoints = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
 const money = (value: number | null) => value === null ? '—' : formatMoney(value);
 
 export default function LocalDemandPanel({
@@ -64,12 +65,18 @@ export default function LocalDemandPanel({
         (mínimo entre estoque e capacidade de venda) dessas lojas. O preço ponderado
         usa como peso o mínimo entre a oferta e a demanda potencial de cada loja.
         100% usa os moradores no raio e a demanda diária configurada por pessoa.
+        Bem-estar médio é a média por residência dos pontos que cada produto
+        contribuiu nos últimos 30 dias; cada casa concluída no raio tem o mesmo peso.
+        Sem residências no raio, a média aparece como —.
         {isLoading && ' Carregando…'}
       </p>
       {error && <p role="alert" className="warehouse-error">{error}</p>}
       <div className="warehouse-list local-demand-list">
         <div className="local-demand-row warehouse-head">
           <span>Produto</span>
+          <span title="Média aritmética dos pontos de bem-estar atribuídos a cada residência concluída no raio, nos últimos 30 dias.">
+            Bem-estar médio
+          </span>
           <span>Demanda Potencial Total</span>
           <span>Oferta total</span>
           <span title="Quantidade diária para atender 100% da demanda configurada por morador.">
@@ -80,6 +87,7 @@ export default function LocalDemandPanel({
         {CONSUMPTION_PRODUCT_IDS.map((productId) => {
           const product = PRODUCTS.find((item) => item.id === productId);
           const data = products.get(productId);
+          const averageWellbeingContribution = data?.averageWellbeingContribution;
           return (
             <Fragment key={productId}>
               {productId === BASIC_BASKET_PRODUCT_IDS[0] && (
@@ -110,6 +118,12 @@ export default function LocalDemandPanel({
                 <span className="warehouse-product">
                   {product && <img src={product.icon} alt="" />}
                   {product?.name ?? productId}
+                </span>
+                <span>
+                  {summary && averageWellbeingContribution !== null &&
+                  averageWellbeingContribution !== undefined
+                    ? `${wellbeingPoints.format(averageWellbeingContribution)} pts`
+                    : '—'}
                 </span>
                 <span>{summary ? quantity.format(data?.potentialDemandTotal ?? 0) : '—'}</span>
                 <span>{summary ? quantity.format(data?.offerTotal ?? 0) : '—'}</span>

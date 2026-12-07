@@ -15,6 +15,12 @@ test('shows local indicators and baskets in consumption order', () => {
       dependentResidents: 4,
       employed: 5,
       wageTotal: 50,
+      wellbeingContributionByProduct: new Map(
+        CONSUMPTION_PRODUCT_IDS.map((productId) => [
+          productId,
+          productId === 'rice' ? 12.5 : 0,
+        ] as const),
+      ),
     }],
     [],
     3,
@@ -51,4 +57,6 @@ test('shows local indicators and baskets in consumption order', () => {
   assert.match(markup, /Oferta total/);
   assert.match(markup, /100% para as necessidades/);
   assert.match(markup, /Preço ponderado/);
+  assert.match(markup, /Bem-estar médio/);
+  assert.match(markup, /12,5 pts/);
 });

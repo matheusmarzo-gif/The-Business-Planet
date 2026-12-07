@@ -295,6 +295,7 @@ Os comandos de npm devem ser executados nessa pasta.
 | `src/components/ProductCatalog.tsx` | Interface pesquisável para consultar as fichas de produtos. |
 | `src/components/CommerceHistoryPanel.tsx` | Histórico diário de despesas, vendas e resultado dos comércios. |
 | `src/components/LocalDemandPanel.tsx` | Exibe população, empregos e agregados de demanda local por produto, agrupados por cesta. |
+| `src/components/ShopCompetitionPanel.tsx` | Tabela de lojas do mesmo produto, com oferta diária, benefício e demanda esperada por residência. |
 | `src/components/AccountingPanel.tsx` | Relatórios agregados do jogador autenticado; lojas são agrupadas por cesta e têm filtros e totais; lojas e construções produtivas expandem configuração de funcionários, técnica e preços comerciais. |
 | `src/types/accounting.ts` | Tipos dos dados contábeis de construção, estimadores de custo unitário e agregação dos totais das lojas exibidas. |
 | `src/components/PerformanceLogPanel.tsx` | Exibição das etapas do processamento, métricas WebSocket e volume estimado de respostas SQL. |
@@ -1339,6 +1340,7 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `POST /api/residential-buildings/:id/warehouse/suppliers` | Dono do armazém | Executa compras imediatas do armazém especificado pelo mesmo planejador das rodadas automáticas. |
 | `GET /api/residential-buildings/:id/production-history` | Autenticado | Retorna `{ days: [{ day, workPoints, produced, transported, efficiency }] }` dos últimos 30 dias (tabela `production_history`, gravada às 00:00 pelas etapas de produção, fazendas e transporte; `transported` conta só envios ao armazém). |
 | `GET /api/residential-buildings/:id/commerce-history` | Dono do comércio | Retorna os últimos 30 dias de dados financeiros, unidades perdidas por validade e diagnósticos diários persistidos em `commerce_history`; o cliente usa cache local somente como fallback para dias anteriores à migração. |
+| `GET /api/residential-buildings/:id/competition` | Autenticado | Para uma loja concluída, retorna lojas concluídas da mesma cidade que vendem o mesmo produto e estão a até 60 tiles. Oferta é o mínimo entre estoque e capacidade diária derivada de trabalhadores/Work Points; benefício médio é a média por residência na área de cada loja, e demanda esperada soma benefício associado × ocupantes sem arredondar. O cálculo usa a fórmula compartilhada de benefício das compras e preços médios atuais/históricos da cidade. |
 | `GET /api/master/online-players` | Master | Lista `{ players: [{ id, name, email, connections }] }` a partir da presença no Redis (`userId|uuid`) e de `neon_auth."user"`. |
 | `POST /api/master/time-scale` | Master | `{ timeScale }` validado por `isValidTimeScale` (`src/types/worldClock.ts`: 15, 30, 60, 240); avança o relógio com a velocidade antiga, grava `world_state.time_scale` e republica o snapshot. |
 | `POST /api/master/grant-money` | Master | `{ amount }` (C$ 0,01 a C$ 1.000.000.000, com até duas casas decimais, `parseMasterGrant`) creditado na carteira do próprio Master; retorna `{ balance }`. |
@@ -1422,6 +1424,13 @@ de sucesso.
   Se ele ainda não tiver um comércio desse tipo, usa a média do mesmo tipo na
   cidade, considerando todos os jogadores. Sem referência na cidade, o preço
   inicial é C$ 10. A decisão ocorre dentro da transação de conclusão.
+- `calculateShopCompetition` reutiliza os cálculos de cestas e benefício
+  associado da economia comercial para comparar lojas concluídas do mesmo
+  produto. A elegibilidade e o raio de clientes seguem as regras da economia:
+  residências e lojas precisam pertencer à mesma cidade e os centros dos
+  footprints ficam a até 60 tiles. A oferta estimada não reserva estoque nem
+  capacidade; é uma leitura atual do estoque e da capacidade diária baseada nos
+  funcionários e Work Points.
 - `all_buildings` guarda tipo, footprint, cidade, status, autoria e
   horários de início/conclusão, `wage`, `work_hours_per_day`, `desired_workers`, `rent` e
   `occupants`, o estado do ciclo agrícola e as preferências de automação das

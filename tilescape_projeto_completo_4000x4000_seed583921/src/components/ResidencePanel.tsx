@@ -112,6 +112,7 @@ interface ResidencePanelProps {
   onOpenConsumption: () => void;
   onLoadResidents: () => Promise<ResidenceResidentDetails>;
   onOpenLocalDemand: () => void;
+  onOpenCompetition: () => void;
   onOpenProductionHistory: () => void;
   onOpenCommerceHistory: () => void;
   onOpenWarehouseLog: () => void;
@@ -258,6 +259,7 @@ export default function ResidencePanel({
   onOpenConsumption,
   onLoadResidents,
   onOpenLocalDemand,
+  onOpenCompetition,
   onOpenProductionHistory,
   onOpenCommerceHistory,
   onOpenWarehouseLog,
@@ -856,6 +858,13 @@ export default function ResidencePanel({
           Demanda Local
         </button>
       )}
+      {building.status === 'completed' &&
+        definition.kind === 'shop' &&
+        definition.stockProductId && (
+          <button type="button" className="warehouse-open" onClick={onOpenCompetition}>
+            Ver concorrência
+          </button>
+        )}
       {['farm', 'resource', 'fishery', 'workshop', 'industry'].includes(definition.kind) && building.status === 'completed' && (
         <button type="button" className="warehouse-open" onClick={onOpenProductionHistory}>
           Histórico de produção

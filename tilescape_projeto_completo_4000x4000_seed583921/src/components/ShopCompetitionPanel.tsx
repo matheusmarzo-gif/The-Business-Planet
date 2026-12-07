@@ -1,0 +1,95 @@
+import { getResidentialBuildingName } from '../types/residence';
+import type { ShopCompetitionSummary } from '../types/commerce';
+import { PRODUCTS } from '../types/product';
+import { formatMoney } from '../types/wallet';
+
+interface ShopCompetitionPanelProps {
+  summary: ShopCompetitionSummary | null;
+  isLoading: boolean;
+  error: string;
+  onViewBuilding: (buildingId: string) => void;
+  onClose: () => void;
+}
+
+const quantity = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 20 });
+
+export default function ShopCompetitionPanel({
+  summary,
+  isLoading,
+  error,
+  onViewBuilding,
+  onClose,
+}: ShopCompetitionPanelProps) {
+  const productName = PRODUCTS.find((product) => product.id === summary?.productId)?.name
+    ?? summary?.productId
+    ?? '';
+
+  return (
+    <section className="warehouse-panel shop-competition-panel" aria-label="Concorrência das lojas">
+      <div className="panel-title">
+        <div className="eyebrow">MESMA CIDADE · RAIO DE 60 TILES</div>
+        <h1>Concorrência</h1>
+        {productName && <p>{productName}</p>}
+        <button
+          type="button"
+          className="panel-close"
+          aria-label="Fechar concorrência"
+          onClick={onClose}
+        >
+          ×
+        </button>
+      </div>
+      <p className="warehouse-summary">
+        A demanda esperada soma o benefício associado de cada residência multiplicado pelos
+        moradores. A oferta é o menor valor entre o estoque e a capacidade diária de venda.
+      </p>
+      {isLoading && <p className="warehouse-summary">Carregando concorrência…</p>}
+      {error && <p role="alert" className="warehouse-error">{error}</p>}
+      {summary && (
+        <div className="shop-competition-table-wrap">
+          <table className="shop-competition-table">
+            <thead>
+              <tr>
+                <th scope="col">Loja</th>
+                <th scope="col">Oferta</th>
+                <th scope="col">Benefício médio</th>
+                <th scope="col">Demanda esperada</th>
+                <th scope="col">Preço</th>
+                <th scope="col">Ação</th>
+              </tr>
+            </thead>
+            <tbody>
+              {summary.shops.map((shop) => (
+                <tr key={shop.id}>
+                  <th scope="row">{getResidentialBuildingName(shop.type, shop.buildingNumber)}</th>
+                  <td
+                    title={`Estoque ${quantity.format(shop.stockAvailable)} · capacidade ${quantity.format(shop.capacityAvailable)}`}
+                  >
+                    {quantity.format(shop.offer)}
+                  </td>
+                  <td>{quantity.format(shop.averageAssociatedBenefit)}</td>
+                  <td>{quantity.format(shop.expectedDemand)}</td>
+                  <td>{formatMoney(shop.price)}</td>
+                  <td>
+                    <button
+                      type="button"
+                      className="shop-competition-view"
+                      onClick={() => onViewBuilding(shop.id)}
+                    >
+                      Ver
+                    </button>
+                  </td>
+                </tr>
+              ))}
+              {summary.shops.length === 0 && !isLoading && (
+                <tr>
+                  <td colSpan={6}>Nenhuma loja concorrente foi encontrada no raio.</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}

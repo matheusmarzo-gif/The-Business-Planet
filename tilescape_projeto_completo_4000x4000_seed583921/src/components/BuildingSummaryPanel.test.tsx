@@ -29,6 +29,7 @@ function renderPanel(
       cityName: 'Test City',
       onOpenConsumption: () => undefined,
       onOpenLocalDemand: () => undefined,
+      onOpenCompetition: () => undefined,
       onClose: () => undefined,
     }),
   );
@@ -45,6 +46,12 @@ test('offers local demand for eligible completed public businesses only', () => 
   assert.match(renderPanel('shop_alcohol'), /Demanda Local/);
   assert.doesNotMatch(renderPanel('farm_barley'), /Demanda Local/);
   assert.doesNotMatch(renderPanel('shop_alcohol', 'under_construction'), /Demanda Local/);
+});
+
+test('offers competition details only for completed shops', () => {
+  assert.match(renderPanel('shop_alcohol'), /Ver concorrência/);
+  assert.doesNotMatch(renderPanel('farm_barley'), /Ver concorrência/);
+  assert.doesNotMatch(renderPanel('shop_alcohol', 'under_construction'), /Ver concorrência/);
 });
 
 test('does not offer consumption for buildings without completed residence data', () => {

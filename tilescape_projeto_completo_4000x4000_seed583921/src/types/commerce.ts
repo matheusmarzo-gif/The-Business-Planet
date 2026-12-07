@@ -21,7 +21,7 @@ export const SHOP_SALES_WORK_POINTS_PER_UNIT =
 export const MILK_SALES_WORK_POINTS_PER_LITER =
   GAME_RULES.consumption.salesCapacity.literWorkPointsPerSale;
 const MAX_DIAGNOSTIC_VALUE = Number.MAX_SAFE_INTEGER;
-type BasketType =
+export type BasketType =
   | 'basic'
   | 'intermediate'
   | 'advanced'
@@ -141,6 +141,37 @@ export interface SalesResidence {
   consumers: number;
   averageIncome: number;
   wellbeing: number;
+}
+
+export interface CompetitionShop extends SalesShop {
+  buildingNumber: number;
+}
+
+export interface CompetitionResidence {
+  id: string;
+  cityId: string;
+  type: ResidenceType;
+  x: number;
+  y: number;
+  occupants: number;
+  averageIncome: number;
+}
+
+export interface ShopCompetitionRow {
+  id: string;
+  type: ResidenceType;
+  buildingNumber: number;
+  price: number;
+  stockAvailable: number;
+  capacityAvailable: number;
+  offer: number;
+  averageAssociatedBenefit: number;
+  expectedDemand: number;
+}
+
+export interface ShopCompetitionSummary {
+  productId: string;
+  shops: ShopCompetitionRow[];
 }
 
 export interface StorePurchase {
@@ -936,7 +967,7 @@ function logAbsolutePositiveSum(logPositiveTerm: number, other: number): number 
   return max + Math.log1p(-Math.exp(min - max));
 }
 
-function getBasketCost(
+export function getBasketCost(
   breakdown: readonly BasketProductBreakdown[],
   basketType: BasketType,
 ): number {
@@ -1313,6 +1344,101 @@ export function getDistanceBetweenBuildings(
   return Math.hypot(dx, dy);
 }
 
+export function getProductBasketType(productId: string): BasketType {
+  if ((NOBLE_GOODS_BASKET_PRODUCT_IDS as readonly string[]).includes(productId)) return 'goodsNoble';
+  if ((ADVANCED_GOODS_BASKET_PRODUCT_IDS as readonly string[]).includes(productId)) return 'goodsAdvanced';
+  if ((INTERMEDIATE_GOODS_BASKET_PRODUCT_IDS as readonly string[]).includes(productId)) return 'goodsIntermediate';
+  if ((NOBLE_BASKET_PRODUCT_IDS as readonly string[]).includes(productId)) return 'noble';
+  if ((GOODS_BASKET_PRODUCT_IDS as readonly string[]).includes(productId)) return 'goods';
+  if ((ADVANCED_BASKET_PRODUCT_IDS as readonly string[]).includes(productId)) return 'advanced';
+  if ((INTERMEDIATE_BASKET_PRODUCT_IDS as readonly string[]).includes(productId)) return 'intermediate';
+  return 'basic';
+}
+
+export function calculateShopCompetition(
+  anchorShopId: string,
+  shops: readonly CompetitionShop[],
+  residences: readonly CompetitionResidence[],
+  demandByProduct: ReadonlyMap<string, number>,
+  averagePrices: ReadonlyMap<string, number>,
+  history: readonly CityProductSale[] = [],
+): ShopCompetitionSummary {
+  const anchorShop = shops.find((shop) => shop.id === anchorShopId);
+  if (!anchorShop) throw new Error(`A loja ${anchorShopId} não está disponível para concorrência.`);
+  const basicNeedPerPerson = demandByProduct.get(anchorShop.productId);
+  if (basicNeedPerPerson === undefined) {
+    throw new Error(`A demanda básica não está configurada para ${anchorShop.productId}.`);
+  }
+
+  const radius = GAME_RULES.consumption.distance.radiusTiles;
+  const basketType = getProductBasketType(anchorShop.productId);
+  const breakdownByCity = new Map<string, BasketProductBreakdown[]>();
+  const competingShops = shops.filter(
+    (shop) =>
+      shop.cityId === anchorShop.cityId &&
+      shop.productId === anchorShop.productId &&
+      getDistanceBetweenBuildings(anchorShop, shop) <= radius,
+  );
+
+  return {
+    productId: anchorShop.productId,
+    shops: competingShops.map((shop) => {
+      let breakdown = breakdownByCity.get(shop.cityId);
+      if (!breakdown) {
+        breakdown = getBasketBreakdown(
+          shop.cityId,
+          demandByProduct,
+          averagePrices,
+          [...shops],
+          [...history],
+        );
+        breakdownByCity.set(shop.cityId, breakdown);
+      }
+      const costs = {
+        intermediateBasketCost: getBasketCost(breakdown, 'intermediate'),
+        advancedBasketCost: getBasketCost(breakdown, 'advanced'),
+        goodsBasketCost: getBasketCost(breakdown, 'goods'),
+        nobleBasketCost: getBasketCost(breakdown, 'noble'),
+        goodsIntermediateBasketCost: getBasketCost(breakdown, 'goodsIntermediate'),
+        goodsAdvancedBasketCost: getBasketCost(breakdown, 'goodsAdvanced'),
+        goodsNobleBasketCost: getBasketCost(breakdown, 'goodsNoble'),
+      };
+      const referenceBasketCost = getBasketCost(breakdown, 'basic');
+      const nearbyResidences = residences.filter(
+        (residence) =>
+          residence.cityId === shop.cityId &&
+          getDistanceBetweenBuildings(shop, residence) <= radius,
+      );
+      let totalBenefit = 0;
+      let expectedDemand = 0;
+      for (const residence of nearbyResidences) {
+        const benefit = getPurchaseBenefitCalculation(
+          residence.averageIncome,
+          shop.price,
+          basicNeedPerPerson,
+          referenceBasketCost,
+          getDistanceBetweenBuildings(shop, residence),
+          { ...costs, basketType },
+        ).associatedBenefit;
+        totalBenefit += benefit;
+        expectedDemand += benefit * residence.occupants;
+      }
+      return {
+        id: shop.id,
+        type: shop.type,
+        buildingNumber: shop.buildingNumber,
+        price: shop.price,
+        stockAvailable: shop.stock,
+        capacityAvailable: shop.capacity,
+        offer: Math.min(shop.stock, shop.capacity),
+        averageAssociatedBenefit:
+          nearbyResidences.length > 0 ? totalBenefit / nearbyResidences.length : 0,
+        expectedDemand,
+      };
+    }),
+  };
+}
+
 /**
  * Distribui moradores entre lojas por produto, proporcionalmente ao benefício
  * associado, e limita as compras pelo estoque e capacidade diários.
@@ -1402,23 +1528,7 @@ export function planShopSalesDetailed(
       const goodsIntermediateBasketCost = getBasketCost(basketBreakdown, 'goodsIntermediate');
       const goodsAdvancedBasketCost = getBasketCost(basketBreakdown, 'goodsAdvanced');
       const goodsNobleBasketCost = getBasketCost(basketBreakdown, 'goodsNoble');
-      const basketType: BasketType = (NOBLE_GOODS_BASKET_PRODUCT_IDS as readonly string[]).includes(
-        productId,
-      )
-        ? 'goodsNoble'
-        : (ADVANCED_GOODS_BASKET_PRODUCT_IDS as readonly string[]).includes(productId)
-          ? 'goodsAdvanced'
-          : (INTERMEDIATE_GOODS_BASKET_PRODUCT_IDS as readonly string[]).includes(productId)
-            ? 'goodsIntermediate'
-            : (NOBLE_BASKET_PRODUCT_IDS as readonly string[]).includes(productId)
-              ? 'noble'
-              : (GOODS_BASKET_PRODUCT_IDS as readonly string[]).includes(productId)
-                ? 'goods'
-                : (ADVANCED_BASKET_PRODUCT_IDS as readonly string[]).includes(productId)
-                  ? 'advanced'
-                  : (INTERMEDIATE_BASKET_PRODUCT_IDS as readonly string[]).includes(productId)
-                    ? 'intermediate'
-                    : 'basic';
+      const basketType = getProductBasketType(productId);
       const calculationBasketCost = getCumulativeBasketCosts(referenceBasketCost, {
         intermediateBasketCost,
         advancedBasketCost,

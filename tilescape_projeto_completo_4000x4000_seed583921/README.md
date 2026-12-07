@@ -207,6 +207,19 @@ o total gasto dividido pela quantidade comprada no período. Os dados são
 agregados no servidor; informações individuais de outras residências não são
 expostas.
 
+### Concorrência das lojas
+
+Em uma loja concluída, **Ver concorrência** abre uma tabela com as lojas
+concluídas da mesma cidade que vendem o mesmo produto e estão a até 60 tiles da
+loja selecionada. **Oferta** é o menor valor entre o estoque atual e a
+capacidade diária de venda calculada pelos funcionários e Work Points.
+**Benefício médio** é a média do benefício associado calculado para cada
+residência concluída no raio de cada loja. **Demanda esperada** soma, sem
+arredondamento para unidades inteiras, o benefício associado de cada residência
+multiplicado por seus moradores. O benefício usa a mesma fórmula das compras,
+considerando renda, preço, cesta e distância. **Ver** centraliza o mapa e abre
+os detalhes daquela loja.
+
 6. Adicione o domínio público do app à lista de domínios confiáveis do Neon Auth:
 
    ```powershell

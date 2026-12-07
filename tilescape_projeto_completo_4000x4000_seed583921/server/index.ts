@@ -157,6 +157,7 @@ import {
   type JobAssignment,
 } from '../src/types/employment.js';
 import {
+  calculateShopCompetition,
   getCityProductAveragePrices,
   getInitialShopPrice,
   getShopDailyFinancials,
@@ -166,6 +167,8 @@ import {
   planShopSalesDetailed,
   simulateShopSales,
   type CityProductSale,
+  type CompetitionResidence,
+  type CompetitionShop,
   type SalesResidence,
   type SalesShop,
   type ShopSalesSimulation,
@@ -12206,6 +12209,201 @@ async function start() {
     }).catch((error: unknown) => {
       console.error('Não foi possível consultar a demanda local:', error);
       response.status(503).json({ error: 'local_demand_unavailable' });
+    });
+  });
+  app.get('/api/residential-buildings/:id/competition', requireAuth, (request, response) => {
+    if (!residenceIdPattern.test(request.params.id)) {
+      response.status(400).json({ error: 'invalid_building' });
+      return;
+    }
+
+    void pool.connect().then(async (client) => {
+      try {
+        await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+        const { rows: anchorRows } = await client.query<{
+          id: string;
+          city_id: string;
+          building_type: ResidenceType;
+          status: ResidentialBuilding['status'];
+        }>(
+          `SELECT id, city_id, building_type, status
+           FROM all_buildings WHERE id = $1`,
+          [request.params.id],
+        );
+        const anchor = anchorRows[0];
+        if (!anchor) {
+          await client.query('COMMIT');
+          response.status(404).json({ error: 'building_not_found' });
+          return;
+        }
+        const anchorDefinition = getResidenceDefinition(anchor.building_type);
+        if (
+          anchor.status !== 'completed' ||
+          anchorDefinition?.kind !== 'shop' ||
+          !anchorDefinition.stockProductId
+        ) {
+          await client.query('COMMIT');
+          response.status(400).json({ error: 'not_a_completed_shop' });
+          return;
+        }
+
+        const { rows: buildingRows } = await client.query<{
+          id: string;
+          building_number: number;
+          city_id: string;
+          building_type: ResidenceType;
+          tile_x: number;
+          tile_y: number;
+          status: ResidentialBuilding['status'];
+          price: number;
+          stock: number;
+          wage: number;
+          work_hours_per_day: number;
+          occupants: number;
+          wellbeing: number;
+        }>(
+          `SELECT id, building_number, city_id, building_type, tile_x, tile_y, status,
+                  price::float8 AS price, stock, wage::float8 AS wage,
+                  work_hours_per_day, occupants, wellbeing::float8 AS wellbeing
+           FROM all_buildings WHERE city_id = $1`,
+          [anchor.city_id],
+        );
+        const { rows: assignmentRows } = await client.query<{
+          workplace_id: string;
+          residence_id: string;
+          count: number;
+          residence_wellbeing: number;
+        }>(
+          `SELECT assignments.workplace_id, assignments.residence_id, assignments.count,
+                  COALESCE(residence.wellbeing, 0)::float8 AS residence_wellbeing
+           FROM job_assignments assignments
+           JOIN all_buildings workplace ON workplace.id = assignments.workplace_id
+           JOIN all_buildings residence ON residence.id = assignments.residence_id
+           WHERE workplace.city_id = $1 AND residence.city_id = $1`,
+          [anchor.city_id],
+        );
+        const completedResidences = buildingRows.filter(
+          (building) =>
+            building.status === 'completed' &&
+            getResidenceDefinition(building.building_type)?.kind === 'residence',
+        );
+        const incomeByResidence = getAverageIncomes(
+          completedResidences.map((residence) => ({ id: residence.id })),
+          new Map(buildingRows.map((building) => [building.id, building.wage])),
+          assignmentRows.map((assignment) => ({
+            workplaceId: assignment.workplace_id,
+            residenceId: assignment.residence_id,
+            count: assignment.count,
+          })),
+        );
+        const averageTechniques = mapAverageWorkerTechniques(assignmentRows);
+        const workersByShop = new Map<string, number>();
+        for (const assignment of assignmentRows) {
+          workersByShop.set(
+            assignment.workplace_id,
+            (workersByShop.get(assignment.workplace_id) ?? 0) + assignment.count,
+          );
+        }
+        const shopRows = buildingRows.filter(
+          (building) =>
+            building.status === 'completed' &&
+            getResidenceDefinition(building.building_type)?.kind === 'shop',
+        );
+        const shops: CompetitionShop[] = shopRows.flatMap((building) => {
+          const definition = getResidenceDefinition(building.building_type);
+          if (!definition?.stockProductId) return [];
+          const workers = workersByShop.get(building.id) ?? 0;
+          return [{
+            id: building.id,
+            cityId: building.city_id,
+            productId: definition.stockProductId,
+            type: building.building_type,
+            buildingNumber: building.building_number,
+            x: building.tile_x,
+            y: building.tile_y,
+            price: building.price,
+            stock: building.stock,
+            capacity: getShopSalesCapacity(
+              building.building_type,
+              workers *
+                getDailyWorkPoints(
+                  building.work_hours_per_day,
+                  RESIDENCE_STATS.health,
+                  averageTechniques.get(building.id) ?? 10,
+                ),
+              workers,
+            ),
+          }];
+        });
+        const residences: CompetitionResidence[] = completedResidences.map((building) => ({
+          id: building.id,
+          cityId: building.city_id,
+          type: building.building_type,
+          x: building.tile_x,
+          y: building.tile_y,
+          occupants: building.occupants,
+          averageIncome: incomeByResidence.get(building.id) ?? 0,
+        }));
+        const { rows: worldRows } = await client.query<{ day: string }>(
+          `SELECT to_char(world_time AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day
+           FROM world_state WHERE id = 1`,
+        );
+        const world = worldRows[0];
+        if (!world) throw new Error('O relógio do mundo não está disponível para a concorrência.');
+        const shopTypes = [...new Set(shopRows.map((shop) => shop.building_type))];
+        const { rows: monthlySalesRows } = shopTypes.length > 0
+          ? await client.query<{
+              building_type: ResidenceType;
+              units_sold: number;
+              sale_price: number;
+            }>(
+              `SELECT shop.building_type, history.units_sold, history.sale_price
+               FROM commerce_history history
+               JOIN all_buildings shop ON shop.id = history.building_id
+               WHERE shop.city_id = $1
+                 AND history.day >= $2::date - $4::integer
+                 AND history.day < $2::date
+                 AND shop.status = 'completed'
+                 AND shop.building_type = ANY($3::text[])`,
+              [
+                anchor.city_id,
+                world.day,
+                shopTypes,
+                GAME_RULES.consumption.averagePriceWindowDays,
+              ],
+            )
+          : { rows: [] };
+        const monthlySales: CityProductSale[] = monthlySalesRows.flatMap((sale) => {
+          const productId = getResidenceDefinition(sale.building_type)?.stockProductId;
+          return productId
+            ? [{
+                cityId: anchor.city_id,
+                productId,
+                unitsSold: sale.units_sold,
+                price: sale.sale_price,
+              }]
+            : [];
+        });
+        const averagePrices = getCityProductAveragePrices(shops, monthlySales);
+        const summary = calculateShopCompetition(
+          anchor.id,
+          shops,
+          residences,
+          demandBasicByProduct,
+          averagePrices,
+          monthlySales,
+        );
+        await client.query('COMMIT');
+        response.json(summary);
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
+      }
+    }).catch((error: unknown) => {
+      console.error('Não foi possível consultar a concorrência comercial:', error);
+      response.status(503).json({ error: 'shop_competition_unavailable' });
     });
   });
   app.get('/api/residential-buildings/:id/warehouse-transfer-quote', requireAuth, (request, response) => {

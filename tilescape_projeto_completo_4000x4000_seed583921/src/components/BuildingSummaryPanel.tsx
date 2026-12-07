@@ -10,6 +10,7 @@ interface BuildingSummaryPanelProps {
   cityName: string;
   onOpenConsumption: () => void;
   onOpenLocalDemand: () => void;
+  onOpenCompetition: () => void;
   onClose: () => void;
 }
 
@@ -18,6 +19,7 @@ export default function BuildingSummaryPanel({
   cityName,
   onOpenConsumption,
   onOpenLocalDemand,
+  onOpenCompetition,
   onClose,
 }: BuildingSummaryPanelProps) {
   return (
@@ -63,6 +65,13 @@ export default function BuildingSummaryPanel({
           Demanda Local
         </button>
       )}
+      {building.status === 'completed' &&
+        RESIDENCES[building.type].kind === 'shop' &&
+        RESIDENCES[building.type].stockProductId && (
+          <button type="button" className="warehouse-open" onClick={onOpenCompetition}>
+            Ver concorrência
+          </button>
+        )}
     </aside>
   );
 }

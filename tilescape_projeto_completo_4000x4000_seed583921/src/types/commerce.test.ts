@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   DEFAULT_SHOP_PRICE,
+  calculateShopCompetition,
+  getCityProductKey,
   getInitialShopPrice,
   getPurchaseBenefitCalculation,
 } from './commerce.js';
@@ -140,5 +142,76 @@ test('orders the noble basket before the basic goods basket in consumption lists
   assert.ok(
     CONSUMPTION_PRODUCT_IDS.indexOf(NOBLE_BASKET_PRODUCT_IDS[0]) <
       CONSUMPTION_PRODUCT_IDS.indexOf(GOODS_BASKET_PRODUCT_IDS[0]),
+  );
+});
+
+test('calculates competition offers and expected demand without rounding fractions', () => {
+  const shops = [
+    {
+      id: 'shop-a',
+      cityId: 'city-a',
+      productId: 'rice',
+      type: 'shop_rice' as const,
+      buildingNumber: 1,
+      x: 10,
+      y: 10,
+      price: 1,
+      stock: 5,
+      capacity: 3.75,
+    },
+    {
+      id: 'shop-b',
+      cityId: 'city-a',
+      productId: 'rice',
+      type: 'shop_rice' as const,
+      buildingNumber: 2,
+      x: 15,
+      y: 10,
+      price: 1.5,
+      stock: 2,
+      capacity: 8,
+    },
+    {
+      id: 'shop-other-city',
+      cityId: 'city-b',
+      productId: 'rice',
+      type: 'shop_rice' as const,
+      buildingNumber: 1,
+      x: 11,
+      y: 10,
+      price: 1,
+      stock: 5,
+      capacity: 5,
+    },
+  ];
+  const residences = [{
+    id: 'home-a',
+    cityId: 'city-a',
+    type: 'house_poor1' as const,
+    x: 12,
+    y: 12,
+    occupants: 17,
+    averageIncome: 100,
+  }];
+  const demand = new Map(CONSUMPTION_PRODUCT_IDS.map((productId) => [productId, 0.03]));
+  const prices = new Map(
+    CONSUMPTION_PRODUCT_IDS.map((productId) => [getCityProductKey('city-a', productId), 1]),
+  );
+
+  const summary = calculateShopCompetition(
+    'shop-a',
+    shops,
+    residences,
+    demand,
+    prices,
+  );
+
+  assert.equal(summary.shops.length, 2);
+  assert.equal(summary.shops[0]?.offer, 3.75);
+  assert.equal(summary.shops[1]?.offer, 2);
+  assert.ok((summary.shops[0]?.expectedDemand ?? 0) > 0);
+  assert.notEqual(
+    summary.shops[0]?.expectedDemand,
+    Math.round(summary.shops[0]?.expectedDemand ?? 0),
   );
 });

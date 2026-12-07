@@ -23,6 +23,7 @@ import DemolitionPanel, {
 } from './components/DemolitionPanel';
 import ConsumptionPanel, { type ProductConsumption } from './components/ConsumptionPanel';
 import LocalDemandPanel from './components/LocalDemandPanel';
+import ShopCompetitionPanel from './components/ShopCompetitionPanel';
 import ProductionHistoryPanel, { type ProductionDay } from './components/ProductionHistoryPanel';
 import CommerceHistoryPanel, { type CommerceDay } from './components/CommerceHistoryPanel';
 import WarehouseLogPanel, { type WarehouseLogDay, type WarehouseLogEvent } from './components/WarehouseLogPanel';
@@ -49,7 +50,11 @@ import {
   getRequiredCityZone,
   MAX_CITY_ZONES,
 } from './types/city';
-import { DEFAULT_SHOP_PRICE, type ShopSalesSimulation } from './types/commerce';
+import {
+  DEFAULT_SHOP_PRICE,
+  type ShopCompetitionSummary,
+  type ShopSalesSimulation,
+} from './types/commerce';
 import { LINK_RADIUS } from './types/logistics';
 import {
   type AccountingBuildingPosition,
@@ -517,6 +522,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   const localResourceRequestRef = useRef(0);
   const consumptionRequestRef = useRef(0);
   const localDemandRequestRef = useRef(0);
+  const competitionRequestRef = useRef(0);
   const warehouseSelectionRequestRef = useRef(0);
   const [hoveredTile, setHoveredTile] = useState<TileInfo | null>(null);
   const [selectedTile, setSelectedTile] = useState<TileInfo | null>(null);
@@ -553,6 +559,10 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   const [isLocalDemandLoading, setIsLocalDemandLoading] = useState(false);
   const [localDemandError, setLocalDemandError] = useState('');
   const [localDemandSummary, setLocalDemandSummary] = useState<LocalDemandSummary | null>(null);
+  const [isCompetitionOpen, setIsCompetitionOpen] = useState(false);
+  const [isCompetitionLoading, setIsCompetitionLoading] = useState(false);
+  const [competitionError, setCompetitionError] = useState('');
+  const [competitionSummary, setCompetitionSummary] = useState<ShopCompetitionSummary | null>(null);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isHistoryLoading, setIsHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState('');
@@ -1579,6 +1589,62 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     localDemandRequestRef.current += 1;
     setIsLocalDemandOpen(false);
     setIsLocalDemandLoading(false);
+  };
+
+  const openShopCompetition = async (buildingId: string) => {
+    consumptionRequestRef.current += 1;
+    localDemandRequestRef.current += 1;
+    setIsConsumptionOpen(false);
+    setIsConsumptionLoading(false);
+    setIsLocalDemandOpen(false);
+    setIsLocalDemandLoading(false);
+    const requestId = ++competitionRequestRef.current;
+    setIsCompetitionOpen(true);
+    setIsCompetitionLoading(true);
+    setCompetitionError('');
+    setCompetitionSummary(null);
+    try {
+      const result = await cityRequest<ShopCompetitionSummary>(
+        `/api/residential-buildings/${buildingId}/competition`,
+      );
+      if (competitionRequestRef.current === requestId) setCompetitionSummary(result);
+    } catch (error) {
+      if (competitionRequestRef.current === requestId) {
+        setCompetitionError(
+          error instanceof Error ? error.message : 'Não foi possível carregar a concorrência.',
+        );
+      }
+    } finally {
+      if (competitionRequestRef.current === requestId) setIsCompetitionLoading(false);
+    }
+  };
+
+  const closeShopCompetition = () => {
+    competitionRequestRef.current += 1;
+    setIsCompetitionOpen(false);
+    setIsCompetitionLoading(false);
+  };
+
+  const viewCompetitionBuilding = (buildingId: string) => {
+    const building = visibleResidentialBuildings.find((item) => item.id === buildingId);
+    if (!building) {
+      setCompetitionError('Essa loja não está disponível no mapa. Atualize a página e tente novamente.');
+      return;
+    }
+    const stage = worldStageRef.current;
+    if (stage) {
+      const { width, height } = RESIDENCES[building.type];
+      const tilePixels = BASE_TILE_SIZE * camera.zoom;
+      setCamera({
+        x: stage.clientWidth / 2 - (building.x + width / 2) * tilePixels,
+        y: stage.clientHeight / 2 - (building.y + height / 2) * tilePixels,
+        zoom: camera.zoom,
+      });
+    }
+    closeShopCompetition();
+    setSelectedTile(null);
+    setHoveredTile(null);
+    setSelectedResidenceId(building.id);
   };
 
   const refreshWarehouse = async (buildingId: string, includeSettings = false): Promise<boolean> => {
@@ -3092,6 +3158,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
             cityName={cities.find((city) => city.id === selectedBuildingSummary.cityId)?.name ?? '—'}
             onOpenConsumption={() => void openConsumption(selectedBuildingSummary.id)}
             onOpenLocalDemand={() => void openLocalDemand(selectedBuildingSummary.id)}
+            onOpenCompetition={() => void openShopCompetition(selectedBuildingSummary.id)}
             onClose={() => setSelectedResidenceId(null)}
           />
         )}
@@ -3149,6 +3216,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
               )
             }
             onOpenLocalDemand={() => void openLocalDemand(selectedResidence.id)}
+            onOpenCompetition={() => void openShopCompetition(selectedResidence.id)}
             onOpenProductionHistory={() => void openProductionHistory(selectedResidence.id)}
             onOpenCommerceHistory={() => void openCommerceHistory(selectedResidence.id)}
             onOpenWarehouseLog={() => void openWarehouseLog(selectedResidence.id)}
@@ -3257,6 +3325,15 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
             isLoading={isLocalDemandLoading}
             error={localDemandError}
             onClose={closeLocalDemand}
+          />
+        )}
+        {isCompetitionOpen && (
+          <ShopCompetitionPanel
+            summary={competitionSummary}
+            isLoading={isCompetitionLoading}
+            error={competitionError}
+            onViewBuilding={viewCompetitionBuilding}
+            onClose={closeShopCompetition}
           />
         )}
         {isAccountingOpen && (

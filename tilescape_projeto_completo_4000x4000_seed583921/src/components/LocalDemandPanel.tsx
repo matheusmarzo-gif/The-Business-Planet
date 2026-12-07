@@ -58,11 +58,11 @@ export default function LocalDemandPanel({
         ))}
       </div>
       <p className="warehouse-summary">
-        A demanda potencial usa o desejado por consumidor-dia nos últimos 30 dias,
-        escalado pelos empregados atuais de cada residência. O rateio entre lojas
-        segue o benefício e a oferta efetiva, como em concorrência; o total não é
-        limitado pelas compras ou oferta da loja. A oferta total usa o comprado por
-        consumidor-dia, não o estoque.
+        A demanda potencial total soma a demanda potencial de cada loja do produto
+        a até 60 tiles desta construção, calculada pelo benefício e pela oferta
+        efetiva como em Ver concorrência. A oferta total soma a oferta efetiva
+        (mínimo entre estoque e capacidade de venda) dessas lojas. O preço ponderado
+        usa como peso o mínimo entre a oferta e a demanda potencial de cada loja.
         100% usa os moradores no raio e a demanda diária configurada por pessoa.
         {isLoading && ' Carregando…'}
       </p>

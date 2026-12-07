@@ -8,7 +8,7 @@ describe('local demand', () => {
     CONSUMPTION_PRODUCT_IDS.map((productId) => [productId, 0.03] as const),
   );
 
-  it('scales potential demand and realized purchases by current local employment', () => {
+  it('sums shop demand and effective offer and weights price by fulfilled potential demand', () => {
     const summary = calculateLocalDemandSummary(
       [
         {
@@ -29,26 +29,8 @@ describe('local demand', () => {
         },
       ],
       [
-        {
-          residenceId: 'home-a',
-          productId: 'rice',
-          monthQuantity: 30,
-          monthSpent: 90,
-          monthConsumedQuantity: 36,
-          monthConsumerDays: 12,
-          monthDesiredQuantity: 60,
-          monthDesiredConsumerDays: 12,
-        },
-        {
-          residenceId: 'home-b',
-          productId: 'rice',
-          monthQuantity: 20,
-          monthSpent: 100,
-          monthConsumedQuantity: 6,
-          monthConsumerDays: 6,
-          monthDesiredQuantity: 18,
-          monthDesiredConsumerDays: 6,
-        },
+        { productId: 'rice', offer: 5, potentialDemand: 20, price: 90 },
+        { productId: 'rice', offer: 9, potentialDemand: 6, price: 100 },
       ],
       7,
       dailyDemandByProduct,
@@ -65,7 +47,7 @@ describe('local demand', () => {
       potentialDemandTotal: 26,
       offerTotal: 14,
       fullNeedQuantity: 30 * 0.03,
-      weightedPrice: 190 / 50,
+      weightedPrice: 1050 / 11,
     });
     assert.ok(summary.products[0]!.potentialDemandTotal > summary.products[0]!.offerTotal);
     assert.deepEqual(summary.products.map((product) => product.productId), [
@@ -76,7 +58,7 @@ describe('local demand', () => {
     ]);
   });
 
-  it('returns zero demand and offer without consumer history and no price without sales', () => {
+  it('returns zero demand and offer without nearby shops and no weighted price', () => {
     const summary = calculateLocalDemandSummary(
       [{
         id: 'home',
@@ -96,6 +78,26 @@ describe('local demand', () => {
       potentialDemandTotal: 0,
       offerTotal: 0,
       fullNeedQuantity: 0.03,
+      weightedPrice: null,
+    });
+  });
+
+  it('does not weight prices when a shop has no effective offer or potential demand', () => {
+    const summary = calculateLocalDemandSummary(
+      [],
+      [
+        { productId: 'rice', offer: 0, potentialDemand: 10, price: 999 },
+        { productId: 'rice', offer: 5, potentialDemand: 0, price: 1 },
+      ],
+      0,
+      dailyDemandByProduct,
+    );
+
+    assert.deepEqual(summary.products[0], {
+      productId: 'rice',
+      potentialDemandTotal: 10,
+      offerTotal: 5,
+      fullNeedQuantity: 0,
       weightedPrice: null,
     });
   });

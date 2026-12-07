@@ -9,15 +9,11 @@ export interface LocalDemandResidence {
   wageTotal: number;
 }
 
-export interface LocalDemandProductHistory {
-  residenceId: string;
+export interface LocalDemandShop {
   productId: string;
-  monthQuantity: number;
-  monthSpent: number;
-  monthConsumedQuantity: number;
-  monthConsumerDays: number;
-  monthDesiredQuantity: number;
-  monthDesiredConsumerDays: number;
+  offer: number;
+  potentialDemand: number;
+  price: number;
 }
 
 export interface LocalDemandProduct {
@@ -40,7 +36,7 @@ export interface LocalDemandSummary {
 
 export function calculateLocalDemandSummary(
   residences: readonly LocalDemandResidence[],
-  history: readonly LocalDemandProductHistory[],
+  shops: readonly LocalDemandShop[],
   openJobOffers: number,
   dailyDemandByProduct: ReadonlyMap<string, number>,
 ): LocalDemandSummary {
@@ -48,7 +44,6 @@ export function calculateLocalDemandSummary(
     throw new RangeError('O total de vagas locais é inválido.');
   }
 
-  const residencesById = new Map<string, LocalDemandResidence>();
   let population = 0;
   let activeResidents = 0;
   let dependentResidents = 0;
@@ -69,7 +64,6 @@ export function calculateLocalDemandSummary(
     ) {
       throw new RangeError('Os dados de população ou emprego locais são inválidos.');
     }
-    residencesById.set(residence.id, residence);
     population += residence.occupants;
     activeResidents += residence.activeResidents;
     dependentResidents += residence.dependentResidents;
@@ -82,49 +76,38 @@ export function calculateLocalDemandSummary(
     {
       potentialDemandTotal: number;
       offerTotal: number;
-      quantity: number;
-      spent: number;
+      weightedRevenue: number;
+      priceWeight: number;
     }
-  >();
-  for (const productId of CONSUMPTION_PRODUCT_IDS) {
-    totalsByProduct.set(productId, {
-      potentialDemandTotal: 0,
-      offerTotal: 0,
-      quantity: 0,
-      spent: 0,
-    });
-  }
-
-  for (const entry of history) {
-    const residence = residencesById.get(entry.residenceId);
-    const totals = totalsByProduct.get(entry.productId);
-    if (!residence || !totals) continue;
+  >(
+    CONSUMPTION_PRODUCT_IDS.map((productId) => [
+      productId,
+      {
+        potentialDemandTotal: 0,
+        offerTotal: 0,
+        weightedRevenue: 0,
+        priceWeight: 0,
+      },
+    ]),
+  );
+  for (const shop of shops) {
+    const totals = totalsByProduct.get(shop.productId);
+    if (!totals) continue;
     if (
-      !Number.isFinite(entry.monthQuantity) ||
-      entry.monthQuantity < 0 ||
-      !Number.isFinite(entry.monthSpent) ||
-      entry.monthSpent < 0 ||
-      !Number.isFinite(entry.monthConsumedQuantity) ||
-      entry.monthConsumedQuantity < 0 ||
-      !Number.isFinite(entry.monthConsumerDays) ||
-      entry.monthConsumerDays < 0 ||
-      !Number.isFinite(entry.monthDesiredQuantity) ||
-      entry.monthDesiredQuantity < 0 ||
-      !Number.isFinite(entry.monthDesiredConsumerDays) ||
-      entry.monthDesiredConsumerDays < 0
+      !Number.isFinite(shop.offer) ||
+      shop.offer < 0 ||
+      !Number.isFinite(shop.potentialDemand) ||
+      shop.potentialDemand < 0 ||
+      !Number.isFinite(shop.price) ||
+      shop.price < 0
     ) {
-      throw new RangeError('O histórico de consumo local contém valores inválidos.');
+      throw new RangeError('Os dados de oferta ou demanda das lojas locais são inválidos.');
     }
-    if (entry.monthConsumerDays > 0) {
-      totals.offerTotal +=
-        (entry.monthConsumedQuantity / entry.monthConsumerDays) * residence.employed;
-    }
-    if (entry.monthDesiredConsumerDays > 0) {
-      totals.potentialDemandTotal +=
-        (entry.monthDesiredQuantity / entry.monthDesiredConsumerDays) * residence.employed;
-    }
-    totals.quantity += entry.monthQuantity;
-    totals.spent += entry.monthSpent;
+    const priceWeight = Math.min(shop.offer, shop.potentialDemand);
+    totals.potentialDemandTotal += shop.potentialDemand;
+    totals.offerTotal += shop.offer;
+    totals.weightedRevenue += shop.price * priceWeight;
+    totals.priceWeight += priceWeight;
   }
 
   return {
@@ -151,7 +134,8 @@ export function calculateLocalDemandSummary(
         potentialDemandTotal: totals.potentialDemandTotal,
         offerTotal: totals.offerTotal,
         fullNeedQuantity: population * dailyNeedPerResident,
-        weightedPrice: totals.quantity > 0 ? totals.spent / totals.quantity : null,
+        weightedPrice:
+          totals.priceWeight > 0 ? totals.weightedRevenue / totals.priceWeight : null,
       };
     }),
   };

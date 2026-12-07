@@ -175,15 +175,14 @@ um snapshot somente de leitura, as residências concluídas da mesma cidade a at
 60 tiles: moradores ativos e dependentes, empregados e folha salarial, além das
 vagas de trabalho próximas. Para cada produto, a quantidade diária para atender
 100% das necessidades usa o total de moradores multiplicado pela demanda diária
-configurada por pessoa. A Demanda Potencial Total usa, por residência, a média
-diária desejada por consumidor-dia nos últimos 30 dias multiplicada pelos
-empregados atuais daquela residência. O desejado usa o rateio compartilhado de
-benefício associado × oferta efetiva entre lojas, mas não é limitado pelas
-compras nem pela oferta da loja. A oferta total usa a média diária efetivamente
-comprada pelo mesmo número de empregados e não representa estoque disponível.
-O preço ponderado é o total gasto dividido pelas unidades compradas no período.
-A resposta contém somente totais agregados e não exige que o jogador seja dono
-da construção.
+configurada por pessoa. A Demanda Potencial Total soma a demanda potencial de
+cada loja concluída do produto a até 60 tiles da construção consultada. A
+demanda de cada loja é calculada com os moradores empregados ao alcance dela e
+o rateio de benefício associado × oferta efetiva entre lojas concorrentes, como
+em **Ver concorrência**. A Oferta total soma a oferta efetiva de cada loja
+(mínimo entre estoque e capacidade de venda). O preço ponderado usa, para cada
+loja, o mínimo entre sua oferta e demanda potencial como peso. A resposta contém
+somente totais agregados e não exige que o jogador seja dono da construção.
 O relatório contábil de produção inclui toda construção com regra de produção,
 inclusive indústrias, e ordena os edifícios alfabeticamente por nome. Clique
 simples em qualquer construção abre seu painel; a conta Master pode arrastar
@@ -1327,7 +1326,7 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `POST /api/cities/:id/candidates` | Jogador elegível | Registra candidatura durante os anos 2 ou 3 do mandato, validando no servidor a participação patrimonial de 25% (Master isento). |
 | `POST /api/cities/:id/votes` | Eleitor elegível | Registra um voto durante o ano 4 do mandato; unicidade e participação patrimonial de 10% são validadas no servidor. |
 | `GET /api/cities/:id/consumption` | Autenticado | Retorna consumo e desejo médios por consumidor da cidade, ponderados pelas residências, além do preço médio ponderado, no último dia e nos últimos 30 dias; também retorna `baseConsumptionByProduct` com a demanda diária configurada. |
-| `GET /api/residential-buildings/:id/local-demand` | Autenticado | Retorna totais agregados das residências concluídas e das vagas de trabalho próximas na mesma cidade, em até 60 tiles, mais demanda desejada, compras efetivas e preço médio ponderado por produto nos últimos 30 dias; não exige propriedade da construção. |
+| `GET /api/residential-buildings/:id/local-demand` | Autenticado | Retorna população e vagas próximas em até 60 tiles, além da soma da demanda potencial, oferta efetiva e preço ponderado das lojas de cada produto em até 60 tiles; a demanda segue a alocação de **Ver concorrência** e o preço é ponderado por `min(oferta, demanda potencial)`. |
 | `GET /api/residential-buildings/:id/residents` | Autenticado | Retorna os dez grupos de população da residência e seus moradores extraordinários, com status, escolaridade, QA, idade e local de trabalho; aceita somente residências concluídas. |
 | `GET /api/residential-buildings/:id/school-summary` | Autenticado | Para escolas, retorna alunos matriculados, contagem de professores, progresso médio em meses, eficiência média das turmas, receita da última diária e data do último processamento. |
 | `GET /api/residential-buildings/:id/school-classes` | Autenticado | Retorna por turma o professor (QA), número e QA média dos alunos, a QA final estimada pela fórmula escolar e eficiência acumulada. |

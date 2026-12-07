@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   DEFAULT_SHOP_PRICE,
   calculateShopCompetition,
+  calculateShopCompetitionRows,
   getCityProductKey,
   getInitialShopPrice,
   getPurchaseBenefitCalculation,
@@ -216,6 +217,13 @@ test('calculates weighted benefits and uncapped potential demand from fractional
     demand,
     prices,
   );
+  const allShopRows = calculateShopCompetitionRows(
+    new Set(competition.shops.map((shop) => shop.id)),
+    shops,
+    residences,
+    demand,
+    prices,
+  );
   const residenceA = calculateShopCompetition(
     'shop-a',
     [shops[0]!],
@@ -236,6 +244,7 @@ test('calculates weighted benefits and uncapped potential demand from fractional
   assert.equal(competition.shops[1]?.ownerName, 'Jogador Dois');
   assert.equal(competition.shops[0]?.offer, 1);
   assert.equal(competition.shops[1]?.offer, 3);
+  assert.deepEqual([...allShopRows.values()], competition.shops);
   assert.ok((competition.shops[0]?.potentialDemand ?? 0) > 1);
   assert.ok((competition.shops[0]?.potentialDemand ?? 0) % 1 !== 0);
   assert.ok(

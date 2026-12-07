@@ -1409,102 +1409,213 @@ export function calculateShopCompetition(
 ): ShopCompetitionSummary {
   const anchorShop = shops.find((shop) => shop.id === anchorShopId);
   if (!anchorShop) throw new Error(`A loja ${anchorShopId} não está disponível para concorrência.`);
-  const basicNeedPerPerson = demandByProduct.get(anchorShop.productId);
-  if (basicNeedPerPerson === undefined) {
-    throw new Error(`A demanda básica não está configurada para ${anchorShop.productId}.`);
-  }
-
   const radius = GAME_RULES.consumption.distance.radiusTiles;
-  const basketType = getProductBasketType(anchorShop.productId);
-  const productShops = shops.filter(
+  const competingShops = shops.filter(
     (shop) =>
       shop.cityId === anchorShop.cityId &&
-      shop.productId === anchorShop.productId,
+      shop.productId === anchorShop.productId &&
+      getDistanceBetweenBuildings(anchorShop, shop) <= radius,
   );
-  const competingShops = productShops.filter(
-    (shop) => getDistanceBetweenBuildings(anchorShop, shop) <= radius,
+  const rowsByShop = calculateShopCompetitionRows(
+    new Set(competingShops.map((shop) => shop.id)),
+    shops,
+    residences,
+    demandByProduct,
+    averagePrices,
+    history,
   );
+  return {
+    productId: anchorShop.productId,
+    shops: competingShops.map((shop) => {
+      const row = rowsByShop.get(shop.id);
+      if (!row) throw new Error(`A loja ${shop.id} não tem agregação de concorrência.`);
+      return row;
+    }),
+  };
+}
+
+export function calculateShopCompetitionRows(
+  targetShopIds: ReadonlySet<string>,
+  shops: readonly CompetitionShop[],
+  residences: readonly CompetitionResidence[],
+  demandByProduct: ReadonlyMap<string, number>,
+  averagePrices: ReadonlyMap<string, number>,
+  history: readonly CityProductSale[] = [],
+  basketShops: readonly Pick<SalesShop, 'cityId' | 'productId' | 'price'>[] = shops,
+): Map<string, ShopCompetitionRow> {
+  const targetShops = shops.filter((shop) => targetShopIds.has(shop.id));
+  if (targetShops.length !== targetShopIds.size) {
+    throw new Error('Uma ou mais lojas-alvo não estão disponíveis para concorrência.');
+  }
+  if (targetShops.length === 0) return new Map();
+
+  const radius = GAME_RULES.consumption.distance.radiusTiles;
+  const targetProductsByCity = new Map<string, Set<string>>();
+  for (const shop of targetShops) {
+    const products = targetProductsByCity.get(shop.cityId) ?? new Set<string>();
+    products.add(shop.productId);
+    targetProductsByCity.set(shop.cityId, products);
+    if (!demandByProduct.has(shop.productId)) {
+      throw new Error(`A demanda básica não está configurada para ${shop.productId}.`);
+    }
+  }
+
+  const cellKey = (cityId: string, productId: string, x: number, y: number) =>
+    `${cityId}\u0000${productId}\u0000${x}\u0000${y}`;
+  const shopsByCell = new Map<string, CompetitionShop[]>();
+  for (const shop of shops) {
+    if (!targetProductsByCity.get(shop.cityId)?.has(shop.productId)) continue;
+    const definition = getResidenceDefinition(shop.type);
+    if (!definition) {
+      throw new RangeError('Tipo de loja inválido ao calcular a concorrência.');
+    }
+    const cellX = Math.floor((shop.x + definition.width / 2) / radius);
+    const cellY = Math.floor((shop.y + definition.height / 2) / radius);
+    const key = cellKey(shop.cityId, shop.productId, cellX, cellY);
+    const cellShops = shopsByCell.get(key) ?? [];
+    cellShops.push(shop);
+    shopsByCell.set(key, cellShops);
+  }
+
   const summaries = new Map(
-    competingShops.map((shop) => [
+    targetShops.map((shop) => [
       shop.id,
       { weightedBenefit: 0, employed: 0, potentialDemand: 0 },
     ]),
   );
-  const breakdown = getBasketBreakdown(
-    anchorShop.cityId,
-    demandByProduct,
-    averagePrices,
-    [...shops],
-    [...history],
-  );
-  const costs = {
-    intermediateBasketCost: getBasketCost(breakdown, 'intermediate'),
-    advancedBasketCost: getBasketCost(breakdown, 'advanced'),
-    goodsBasketCost: getBasketCost(breakdown, 'goods'),
-    nobleBasketCost: getBasketCost(breakdown, 'noble'),
-    goodsIntermediateBasketCost: getBasketCost(breakdown, 'goodsIntermediate'),
-    goodsAdvancedBasketCost: getBasketCost(breakdown, 'goodsAdvanced'),
-    goodsNobleBasketCost: getBasketCost(breakdown, 'goodsNoble'),
-  };
-  const referenceBasketCost = getBasketCost(breakdown, 'basic');
+  const costsByCity = new Map<
+    string,
+    {
+      referenceBasketCost: number;
+      intermediateBasketCost: number;
+      advancedBasketCost: number;
+      goodsBasketCost: number;
+      nobleBasketCost: number;
+      goodsIntermediateBasketCost: number;
+      goodsAdvancedBasketCost: number;
+      goodsNobleBasketCost: number;
+    }
+  >();
 
   for (const residence of residences) {
-    if (residence.cityId !== anchorShop.cityId || residence.consumers <= 0) continue;
-    const candidates = productShops
-      .filter((shop) => getDistanceBetweenBuildings(shop, residence) <= radius)
-      .map((shop) => {
-        const calculation = getPurchaseBenefitCalculation(
-          residence.averageIncome,
-          shop.price,
-          basicNeedPerPerson,
-          referenceBasketCost,
-          getDistanceBetweenBuildings(shop, residence),
-          { ...costs, basketType },
-        );
-        return {
-          shop,
-          available: Math.min(shop.stock, shop.capacity),
-          calculation,
-        };
+    if (residence.consumers <= 0) continue;
+    const products = targetProductsByCity.get(residence.cityId);
+    if (!products) continue;
+    const residenceDefinition = getResidenceDefinition(residence.type);
+    if (!residenceDefinition) {
+      throw new RangeError('Tipo de residência inválido ao calcular a concorrência.');
+    }
+    const cellX = Math.floor((residence.x + residenceDefinition.width / 2) / radius);
+    const cellY = Math.floor((residence.y + residenceDefinition.height / 2) / radius);
+
+    for (const productId of products) {
+      const basicNeedPerPerson = demandByProduct.get(productId);
+      if (basicNeedPerPerson === undefined) {
+        throw new Error(`A demanda básica não está configurada para ${productId}.`);
+      }
+      const candidates: {
+        shop: CompetitionShop;
+        available: number;
+        calculation: PurchaseBenefitCalculation;
+      }[] = [];
+      for (let x = cellX - 1; x <= cellX + 1; x += 1) {
+        for (let y = cellY - 1; y <= cellY + 1; y += 1) {
+          const cellShops = shopsByCell.get(cellKey(residence.cityId, productId, x, y));
+          if (!cellShops) continue;
+          for (const shop of cellShops) {
+            const distance = getDistanceBetweenBuildings(shop, residence);
+            if (distance > radius) continue;
+            let costs = costsByCity.get(residence.cityId);
+            if (!costs) {
+              const breakdown = getBasketBreakdown(
+                residence.cityId,
+                demandByProduct,
+                averagePrices,
+                [...basketShops],
+                [...history],
+              );
+              costs = {
+                referenceBasketCost: getBasketCost(breakdown, 'basic'),
+                intermediateBasketCost: getBasketCost(breakdown, 'intermediate'),
+                advancedBasketCost: getBasketCost(breakdown, 'advanced'),
+                goodsBasketCost: getBasketCost(breakdown, 'goods'),
+                nobleBasketCost: getBasketCost(breakdown, 'noble'),
+                goodsIntermediateBasketCost: getBasketCost(breakdown, 'goodsIntermediate'),
+                goodsAdvancedBasketCost: getBasketCost(breakdown, 'goodsAdvanced'),
+                goodsNobleBasketCost: getBasketCost(breakdown, 'goodsNoble'),
+              };
+              costsByCity.set(residence.cityId, costs);
+            }
+            const calculation = getPurchaseBenefitCalculation(
+              residence.averageIncome,
+              shop.price,
+              basicNeedPerPerson,
+              costs.referenceBasketCost,
+              distance,
+              {
+                intermediateBasketCost: costs.intermediateBasketCost,
+                advancedBasketCost: costs.advancedBasketCost,
+                goodsBasketCost: costs.goodsBasketCost,
+                nobleBasketCost: costs.nobleBasketCost,
+                goodsIntermediateBasketCost: costs.goodsIntermediateBasketCost,
+                goodsAdvancedBasketCost: costs.goodsAdvancedBasketCost,
+                goodsNobleBasketCost: costs.goodsNobleBasketCost,
+                basketType: getProductBasketType(productId),
+              },
+            );
+            candidates.push({
+              shop,
+              available: Math.min(shop.stock, shop.capacity),
+              calculation,
+            });
+          }
+        }
+      }
+
+      if (candidates.length === 0) continue;
+      const shares = getBenefitOfferShares(
+        candidates.map(({ available, calculation }) => ({
+          available,
+          logAssociatedBenefit: calculation.logAssociatedBenefit,
+        })),
+      );
+      candidates.forEach((candidate, index) => {
+        const summary = summaries.get(candidate.shop.id);
+        if (!summary) return;
+        const benefit = candidate.calculation.associatedBenefit;
+        summary.weightedBenefit += benefit * residence.consumers;
+        summary.employed += residence.consumers;
+        summary.potentialDemand +=
+          residence.consumers *
+          (shares[index] ?? 0) *
+          basicNeedPerPerson *
+          benefit;
       });
-    const shares = getBenefitOfferShares(
-      candidates.map(({ available, calculation }) => ({
-        available,
-        logAssociatedBenefit: calculation.logAssociatedBenefit,
-      })),
-    );
-    candidates.forEach((candidate, index) => {
-      const summary = summaries.get(candidate.shop.id);
-      if (!summary) return;
-      const benefit = candidate.calculation.associatedBenefit;
-      const share = shares[index] ?? 0;
-      summary.weightedBenefit += benefit * residence.consumers;
-      summary.employed += residence.consumers;
-      summary.potentialDemand +=
-        residence.consumers * share * basicNeedPerPerson * benefit;
-    });
+    }
   }
 
-  return {
-    productId: anchorShop.productId,
-    shops: competingShops.map((shop) => {
+  return new Map(
+    targetShops.map((shop) => {
       const summary = summaries.get(shop.id);
       if (!summary) throw new Error(`A loja ${shop.id} não tem agregação de concorrência.`);
-      return {
-        id: shop.id,
-        type: shop.type,
-        buildingNumber: shop.buildingNumber,
-        ownerName: shop.ownerName,
-        price: shop.price,
-        stockAvailable: shop.stock,
-        capacityAvailable: shop.capacity,
-        offer: Math.min(shop.stock, shop.capacity),
-        averageAssociatedBenefit:
-          summary.employed > 0 ? summary.weightedBenefit / summary.employed : 0,
-        potentialDemand: summary.potentialDemand,
-      };
+      return [
+        shop.id,
+        {
+          id: shop.id,
+          type: shop.type,
+          buildingNumber: shop.buildingNumber,
+          ownerName: shop.ownerName,
+          price: shop.price,
+          stockAvailable: shop.stock,
+          capacityAvailable: shop.capacity,
+          offer: Math.min(shop.stock, shop.capacity),
+          averageAssociatedBenefit:
+            summary.employed > 0 ? summary.weightedBenefit / summary.employed : 0,
+          potentialDemand: summary.potentialDemand,
+        },
+      ];
     }),
-  };
+  );
 }
 
 /**

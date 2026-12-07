@@ -102,8 +102,8 @@ import { RESET_BALANCE, STARTING_BALANCE } from '../src/types/wallet.js';
 import { roundCurrency } from '../src/types/currency.js';
 import {
   calculateLocalDemandSummary,
-  type LocalDemandProductHistory,
   type LocalDemandResidence,
+  type LocalDemandShop,
 } from '../src/types/localDemand.js';
 import {
   calculateDailyRentRevenue,
@@ -158,6 +158,8 @@ import {
 } from '../src/types/employment.js';
 import {
   calculateShopCompetition,
+  calculateShopCompetitionRows,
+  getDistanceBetweenBuildings,
   getCityProductAveragePrices,
   getInitialShopPrice,
   getShopDailyFinancials,
@@ -12042,14 +12044,13 @@ async function start() {
       try {
         await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
         const { rows: anchorRows } = await client.query<{
-          id: string;
           city_id: string;
           building_type: ResidenceType;
           tile_x: number;
           tile_y: number;
           day: Date;
         }>(
-          `SELECT building.id, building.city_id, building.building_type,
+          `SELECT building.city_id, building.building_type,
                   building.tile_x, building.tile_y,
                   (SELECT (world_time AT TIME ZONE 'UTC')::date
                    FROM world_state WHERE id = 1) AS day
@@ -12069,43 +12070,35 @@ async function start() {
             Math.max(definition.width, definition.height),
           ),
         );
-        const searchPadding = WORKER_SEARCH_RADIUS + maxFootprintDimension;
+        const searchPadding = WORKER_SEARCH_RADIUS * 3 + maxFootprintDimension;
+        const populationPadding = WORKER_SEARCH_RADIUS + maxFootprintDimension;
+        const residenceTypes = Object.entries(RESIDENCES).flatMap(([type, definition]) =>
+          definition.kind === 'residence' ? [type] : [],
+        );
         const { rows: buildingRows } = await client.query<{
           id: string;
+          building_number: number;
           building_type: ResidenceType;
           tile_x: number;
           tile_y: number;
           status: ResidentialBuilding['status'];
+          price: number;
+          stock: number;
+          wage: number;
+          work_hours_per_day: number;
           occupants: number;
           active_residents: number;
           dependent_residents: number;
           desired_workers: number;
-          wage: number;
-          workplace_employed: number;
-          residence_employed: number;
-          residence_wage_total: number;
         }>(
-          `SELECT building.id, building.building_type, building.tile_x, building.tile_y,
+          `SELECT building.id, building.building_number,
+                  building.building_type, building.tile_x, building.tile_y,
                   building.status, building.occupants, building.desired_workers,
-                  building.wage::float8 AS wage,
-                  resident_counts.active_residents,
-                  resident_counts.dependent_residents,
-                  COALESCE((
-                    SELECT SUM(assignment.count)::int
-                    FROM job_assignments assignment
-                    WHERE assignment.workplace_id = building.id
-                  ), 0)::int AS workplace_employed,
-                  COALESCE((
-                    SELECT SUM(assignment.count)::int
-                    FROM job_assignments assignment
-                    WHERE assignment.residence_id = building.id
-                  ), 0)::int AS residence_employed,
-                  COALESCE((
-                    SELECT SUM(assignment.count * workplace.wage)
-                    FROM job_assignments assignment
-                    JOIN all_buildings workplace ON workplace.id = assignment.workplace_id
-                    WHERE assignment.residence_id = building.id
-                  ), 0)::float8 AS residence_wage_total
+                  building.price::float8 AS price,
+                  building.stock, building.wage::float8 AS wage,
+                  building.work_hours_per_day,
+                  COALESCE(resident_counts.active_residents, 0)::int AS active_residents,
+                  COALESCE(resident_counts.dependent_residents, 0)::int AS dependent_residents
            FROM all_buildings building
            LEFT JOIN LATERAL (
              SELECT COALESCE(SUM(population.people)
@@ -12121,6 +12114,9 @@ async function start() {
                FROM extraordinary_residents person
                WHERE person.residence_id = building.id
              ) population
+             WHERE building.building_type = ANY($5::text[])
+               AND building.tile_x BETWEEN $2::int - $6::int AND $2::int + $6::int
+               AND building.tile_y BETWEEN $3::int - $6::int AND $3::int + $6::int
            ) resident_counts ON TRUE
            WHERE building.city_id = $1
              AND building.tile_x BETWEEN $2::int - $4::int AND $2::int + $4::int
@@ -12130,6 +12126,8 @@ async function start() {
             anchor.tile_x,
             anchor.tile_y,
             searchPadding,
+            residenceTypes,
+            populationPadding,
           ],
         );
         const nearbyBuildings = buildingRows.filter((building) =>
@@ -12138,6 +12136,90 @@ async function start() {
             { type: building.building_type, x: building.tile_x, y: building.tile_y },
           ),
         );
+        const completedResidences = buildingRows.filter(
+          (building) =>
+            building.status === 'completed' &&
+            getResidenceDefinition(building.building_type)?.kind === 'residence',
+        );
+        const anchorPosition = {
+          type: anchor.building_type,
+          x: anchor.tile_x,
+          y: anchor.tile_y,
+        };
+        const competitionResidences = completedResidences
+          .filter(
+            (building) =>
+              getDistanceBetweenBuildings(anchorPosition, {
+                type: building.building_type,
+                x: building.tile_x,
+                y: building.tile_y,
+              }) <= WORKER_SEARCH_RADIUS * 2,
+          );
+        const candidateShopBuildings = buildingRows.filter(
+          (building) =>
+            building.status === 'completed' &&
+            getResidenceDefinition(building.building_type)?.kind === 'shop' &&
+            getDistanceBetweenBuildings(anchorPosition, {
+              type: building.building_type,
+              x: building.tile_x,
+              y: building.tile_y,
+            }) <= WORKER_SEARCH_RADIUS * 3,
+        );
+        const targetShopBuildings = nearbyBuildings.filter(
+          (building) =>
+            building.status === 'completed' &&
+            getResidenceDefinition(building.building_type)?.kind === 'shop' &&
+            demandBasicByProduct.has(
+              getResidenceDefinition(building.building_type)?.stockProductId ?? '',
+            ),
+        );
+        const assignmentWorkplaceIds = [...new Set([
+          ...nearbyBuildings.map((building) => building.id),
+          ...candidateShopBuildings.map((building) => building.id),
+        ])];
+        const assignmentResidenceIds = competitionResidences.map((building) => building.id);
+        const { rows: assignmentRows } =
+          assignmentWorkplaceIds.length > 0 || assignmentResidenceIds.length > 0
+            ? await client.query<{
+                workplace_id: string;
+                residence_id: string;
+                count: number;
+                residence_wellbeing: number;
+                workplace_wage: number;
+              }>(
+                `SELECT assignments.workplace_id, assignments.residence_id, assignments.count,
+                        COALESCE(residence.wellbeing, 0)::float8 AS residence_wellbeing,
+                        workplace.wage::float8 AS workplace_wage
+                 FROM job_assignments assignments
+                 JOIN all_buildings workplace ON workplace.id = assignments.workplace_id
+                 JOIN all_buildings residence ON residence.id = assignments.residence_id
+                 WHERE workplace.city_id = $1 AND residence.city_id = $1
+                   AND (
+                     assignments.workplace_id = ANY($2::uuid[])
+                     OR assignments.residence_id = ANY($3::uuid[])
+                   )`,
+                [anchor.city_id, assignmentWorkplaceIds, assignmentResidenceIds],
+              )
+            : { rows: [] };
+        const workersByWorkplace = new Map<string, number>();
+        const employedByResidence = new Map<string, number>();
+        const wageTotalByResidence = new Map<string, number>();
+        for (const assignment of assignmentRows) {
+          workersByWorkplace.set(
+            assignment.workplace_id,
+            (workersByWorkplace.get(assignment.workplace_id) ?? 0) + assignment.count,
+          );
+          employedByResidence.set(
+            assignment.residence_id,
+            (employedByResidence.get(assignment.residence_id) ?? 0) + assignment.count,
+          );
+          wageTotalByResidence.set(
+            assignment.residence_id,
+            (wageTotalByResidence.get(assignment.residence_id) ?? 0) +
+              assignment.count * assignment.workplace_wage,
+          );
+        }
+        const averageTechniques = mapAverageWorkerTechniques(assignmentRows);
         const residences = nearbyBuildings
           .filter(
             (building) =>
@@ -12149,50 +12231,9 @@ async function start() {
             occupants: building.occupants,
             activeResidents: building.active_residents,
             dependentResidents: building.dependent_residents,
-            employed: building.residence_employed,
-            wageTotal: building.residence_wage_total,
+            employed: employedByResidence.get(building.id) ?? 0,
+            wageTotal: wageTotalByResidence.get(building.id) ?? 0,
           }));
-        const localResidenceIds = residences.map((residence) => residence.id);
-        const { rows: historyRows } = localResidenceIds.length > 0
-          ? await client.query<{
-              residence_id: string;
-              product_id: string;
-              month_quantity: number;
-              month_spent: number;
-              month_consumed_quantity: number;
-              month_consumer_days: number;
-              month_desired_quantity: number;
-              month_desired_consumer_days: number;
-            }>(
-              `SELECT building_id::text AS residence_id, product_id,
-                      COALESCE(SUM(quantity), 0)::float8 AS month_quantity,
-                      COALESCE(SUM(spent), 0)::float8 AS month_spent,
-                      COALESCE(SUM(quantity)
-                        FILTER (WHERE consumers IS NOT NULL), 0)::float8
-                        AS month_consumed_quantity,
-                      COALESCE(SUM(consumers), 0)::float8 AS month_consumer_days,
-                      COALESCE(SUM(desired_quantity), 0)::float8 AS month_desired_quantity,
-                      COALESCE(SUM(consumers)
-                        FILTER (WHERE desired_quantity IS NOT NULL), 0)::float8
-                        AS month_desired_consumer_days
-               FROM residence_consumption
-               WHERE building_id = ANY($2::uuid[])
-                 AND day > $1::date - 30
-                 AND day <= $1::date
-               GROUP BY building_id, product_id`,
-              [anchor.day, localResidenceIds],
-            )
-          : { rows: [] };
-        const localHistory: LocalDemandProductHistory[] = historyRows.map((row) => ({
-          residenceId: row.residence_id,
-          productId: row.product_id,
-          monthQuantity: row.month_quantity,
-          monthSpent: row.month_spent,
-          monthConsumedQuantity: row.month_consumed_quantity,
-          monthConsumerDays: row.month_consumer_days,
-          monthDesiredQuantity: row.month_desired_quantity,
-          monthDesiredConsumerDays: row.month_desired_consumer_days,
-        }));
         const openJobOffers = nearbyBuildings.reduce((total, building) => {
           const definition = getResidenceDefinition(building.building_type);
           if (!definition || (definition.kind === 'residence' && building.status !== 'under_construction')) {
@@ -12202,12 +12243,142 @@ async function start() {
             building.desired_workers,
             getMaxDesiredWorkers(building.building_type, building.status),
           );
-          return total + Math.max(0, desiredWorkers - building.workplace_employed);
+          return total + Math.max(
+            0,
+            desiredWorkers - (workersByWorkplace.get(building.id) ?? 0),
+          );
         }, 0);
 
+        const cityShopTypes = SHOP_TYPES;
+        const { rows: shopPriceRows } = targetShopBuildings.length > 0
+          ? await client.query<{
+              building_type: ResidenceType;
+              price: number;
+            }>(
+              `SELECT building_type, price::float8 AS price
+               FROM all_buildings
+               WHERE city_id = $1
+                 AND status = 'completed'
+                 AND building_type = ANY($2::text[])`,
+              [anchor.city_id, cityShopTypes],
+            )
+          : { rows: [] };
+        const priceShops: Pick<SalesShop, 'cityId' | 'productId' | 'price'>[] =
+          shopPriceRows.flatMap((shop) => {
+            const productId = getResidenceDefinition(shop.building_type)?.stockProductId;
+            return productId
+              ? [{ cityId: anchor.city_id, productId, price: shop.price }]
+              : [];
+          });
+        const shopTypes = [...new Set(shopPriceRows.map((shop) => shop.building_type))];
+        const { rows: monthlySalesRows } = shopTypes.length > 0
+          ? await client.query<{
+              building_type: ResidenceType;
+              units_sold: number;
+              sale_price: number;
+            }>(
+              `SELECT shop.building_type,
+                      SUM(history.units_sold)::float8 AS units_sold,
+                      history.sale_price::float8 AS sale_price
+               FROM commerce_history history
+               JOIN all_buildings shop ON shop.id = history.building_id
+               WHERE shop.city_id = $1
+                 AND history.day >= $2::date - $4::integer
+                 AND history.day < $2::date
+                 AND shop.status = 'completed'
+                 AND shop.building_type = ANY($3::text[])
+                 AND history.units_sold > 0
+               GROUP BY shop.building_type, history.sale_price`,
+              [
+                anchor.city_id,
+                anchor.day,
+                shopTypes,
+                GAME_RULES.consumption.averagePriceWindowDays,
+              ],
+            )
+          : { rows: [] };
+        const monthlySales: CityProductSale[] = monthlySalesRows.flatMap((sale) => {
+          const productId = getResidenceDefinition(sale.building_type)?.stockProductId;
+          return productId
+            ? [{
+                cityId: anchor.city_id,
+                productId,
+                unitsSold: sale.units_sold,
+                price: sale.sale_price,
+              }]
+            : [];
+        });
+        const averagePrices = getCityProductAveragePrices(priceShops, monthlySales);
+        const competitionShops: CompetitionShop[] = candidateShopBuildings.flatMap((building) => {
+          const definition = getResidenceDefinition(building.building_type);
+          if (!definition?.stockProductId) return [];
+          const workers = workersByWorkplace.get(building.id) ?? 0;
+          return [{
+            id: building.id,
+            cityId: anchor.city_id,
+            productId: definition.stockProductId,
+            type: building.building_type,
+            buildingNumber: building.building_number,
+            ownerName: 'Jogador',
+            x: building.tile_x,
+            y: building.tile_y,
+            price: building.price,
+            stock: building.stock,
+            capacity: getShopSalesCapacity(
+              building.building_type,
+              workers *
+                getDailyWorkPoints(
+                  building.work_hours_per_day,
+                  RESIDENCE_STATS.health,
+                  averageTechniques.get(building.id) ?? 10,
+                ),
+              workers,
+            ),
+          }];
+        });
+        const competitionResidencesForLocalShops: CompetitionResidence[] =
+          competitionResidences.map((building) => {
+            const consumers = employedByResidence.get(building.id) ?? 0;
+            return {
+              id: building.id,
+              cityId: anchor.city_id,
+              type: building.building_type,
+              x: building.tile_x,
+              y: building.tile_y,
+              consumers,
+              averageIncome:
+                consumers > 0
+                  ? (wageTotalByResidence.get(building.id) ?? 0) / consumers
+                  : 0,
+            };
+          });
+        const targetShopIds = new Set(
+          targetShopBuildings.map((building) => building.id),
+        );
+        const competitionRowsByShop = calculateShopCompetitionRows(
+          targetShopIds,
+          competitionShops,
+          competitionResidencesForLocalShops,
+          demandBasicByProduct,
+          averagePrices,
+          monthlySales,
+          priceShops,
+        );
+        const localDemandShops: LocalDemandShop[] = targetShopBuildings.flatMap((building) => {
+          const productId = getResidenceDefinition(building.building_type)?.stockProductId;
+          const row = competitionRowsByShop.get(building.id);
+          return productId && row
+            ? [{
+                productId,
+                offer: row.offer,
+                potentialDemand: row.potentialDemand,
+                price: row.price,
+              }]
+            : [];
+        });
         const summary = calculateLocalDemandSummary(
           residences,
-          localHistory,
+          localDemandShops,
           openJobOffers,
           demandBasicByProduct,
         );

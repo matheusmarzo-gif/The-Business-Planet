@@ -3071,7 +3071,7 @@ describe('fishery', () => {
     assert.equal(nextEfficiencyPenalty(5, true), 0);
   });
 
-  it('produces one fish per 100 Work Points, reduced by the penalty and limited by space', () => {
+  it('uses probabilistic fish production, reduced by the penalty and limited by space', () => {
     assert.deepEqual(RESIDENCES.fishery.cost, { wood: 50, stone: 20 });
     assert.equal(RESIDENCES.fishery.workPoints, 40000);
     assert.equal(RESIDENCES.fishery.maxWorkers, 4);
@@ -3080,18 +3080,25 @@ describe('fishery', () => {
       fish: 10,
       progress: 0,
     });
-    assert.deepEqual(planFishing({ progress: 50, workPoints: 1000, penalty: 30, freeSpace: 300 }), {
-      fish: 7,
-      progress: 50,
-    });
+    assert.deepEqual(
+      planFishing(
+        { progress: 50, workPoints: 1000, penalty: 30, freeSpace: 300 },
+        () => 0.9,
+      ),
+      {
+        fish: 7,
+        progress: 0,
+      },
+    );
     assert.deepEqual(
       planProduction(
         RESIDENCES.fishery.production!,
         { progress: 50, workPoints: 1000, penalty: 30, freeSpace: 300 },
+        () => 0.9,
       ),
       {
         units: 7,
-        progress: 50,
+        progress: 0,
         woodUsed: 0,
         ironUsed: 0,
         charcoalUsed: 0,
@@ -3132,43 +3139,74 @@ describe('recursos e ferramentaria', () => {
     assert.equal(planProduction(rule, { progress: 0, workPoints: 6000, penalty: 0, freeSpace: 1 }).units, 1);
     assert.equal(planProduction(rule, { progress: 0, workPoints: 1500, penalty: 0, freeSpace: 10 }, () => 0.4).units, 1);
     assert.equal(planProduction(rule, { progress: 0, workPoints: 1500, penalty: 0, freeSpace: 10 }, () => 0.6).units, 0);
+    const sandPitRule = RESIDENCES.sand_pit.production!;
+    assert.equal(planProduction(sandPitRule, { progress: 0, workPoints: 25, penalty: 0, freeSpace: 10 }, () => 0.24).units, 1);
+    assert.equal(planProduction(sandPitRule, { progress: 0, workPoints: 25, penalty: 0, freeSpace: 10 }, () => 0.25).units, 0);
   });
 
-  it('makes a toolmaker batch only with inputs', () => {
-    const rule = RESIDENCES.toolmaker.production!;
-    const base = { progress: 0, workPoints: 1000, penalty: 0, freeSpace: 100 };
-    assert.equal(planProduction(rule, { ...base, charcoal: 5, iron: 0 }).units, 0);
-    const partial = planProduction(rule, { ...base, charcoal: 4, iron: 1 }, () => 0.99);
-    assert.deepEqual([partial.units, partial.charcoalUsed, partial.ironUsed], [80, 4, 0]);
-    const ok = planProduction(rule, { ...base, charcoal: 5, iron: 1 }, () => 0.2);
-    assert.deepEqual([ok.units, ok.charcoalUsed, ok.ironUsed], [100, 5, 1]);
-  });
-
-  it('scales toolmaker output proportionally and rounds partial input use probabilistically', () => {
+  it('uses fractional Work Points as the chance of a complete toolmaker batch and its costs', () => {
     const rule = RESIDENCES.toolmaker.production!;
     const input = {
       progress: 0,
-      workPoints: 500,
+      workPoints: 835,
       penalty: 0,
-      freeSpace: 100,
-      charcoal: 5,
-      iron: 1,
+      freeSpace: 200,
+      charcoal: 10,
+      iron: 2,
     };
-    const consumesRoundedUp = planProduction(rule, input, () => 0.2);
+    const success = planProduction(rule, input, () => 0.834);
     assert.deepEqual(
-      [consumesRoundedUp.units, consumesRoundedUp.charcoalUsed, consumesRoundedUp.ironUsed],
-      [50, 3, 1],
+      [success.units, success.charcoalUsed, success.ironUsed],
+      [100, 5, 1],
     );
-    assert.deepEqual(routeProductionStockUsage(RESIDENCES.toolmaker, consumesRoundedUp), {
+    assert.deepEqual(routeProductionStockUsage(RESIDENCES.toolmaker, success), {
       woodUsed: 0,
       ironUsed: 1,
-      charcoalUsed: 3,
+      charcoalUsed: 5,
       inputStocksUsed: {},
     });
-    const consumesRoundedDown = planProduction(rule, input, () => 0.8);
+    const failure = planProduction(rule, input, () => 0.835);
     assert.deepEqual(
-      [consumesRoundedDown.units, consumesRoundedDown.charcoalUsed, consumesRoundedDown.ironUsed],
-      [50, 2, 0],
+      [failure.units, failure.charcoalUsed, failure.ironUsed],
+      [0, 0, 0],
+    );
+    const missingInput = planProduction(rule, { ...input, charcoal: 4 }, () => 0);
+    assert.deepEqual(
+      [missingInput.units, missingInput.charcoalUsed, missingInput.ironUsed],
+      [0, 0, 0],
+    );
+    const twoBatches = planProduction(
+      rule,
+      { ...input, workPoints: 1245 },
+      () => 0.244,
+    );
+    assert.deepEqual(
+      [twoBatches.units, twoBatches.charcoalUsed, twoBatches.ironUsed],
+      [200, 10, 2],
+    );
+    const oneBatchAtCapacity = planProduction(
+      rule,
+      { ...input, workPoints: 1245, freeSpace: 100 },
+      () => 0,
+    );
+    assert.deepEqual(
+      [oneBatchAtCapacity.units, oneBatchAtCapacity.charcoalUsed, oneBatchAtCapacity.ironUsed],
+      [100, 5, 1],
+    );
+  });
+
+  it('uses probabilistic production in all artisanal, resource and industrial producers', () => {
+    const productionBuildings = Object.values(RESIDENCES).filter(
+      (definition) =>
+        ['fishery', 'workshop', 'resource', 'industry'].includes(definition.kind) &&
+        definition.production,
+    );
+    assert.ok(productionBuildings.length > 0);
+    assert.deepEqual(
+      productionBuildings
+        .filter((definition) => definition.production?.mode === 'accumulate')
+        .map((definition) => definition.type),
+      [],
     );
   });
 
@@ -3542,7 +3580,7 @@ describe('recursos e ferramentaria', () => {
       ]),
       [
         ['fishery', 6, 2, undefined, undefined, undefined],
-        ['toolmaker', 50, undefined, 15, 3, undefined],
+        ['toolmaker', 200, undefined, 15, 3, undefined],
         ['charcoal_works', 10, 2, undefined, undefined, undefined],
         ['sugar_mill', 20, 3, 10, undefined, 30],
         ['salt_gatherer', 40, 20, undefined, undefined, undefined],
@@ -3658,6 +3696,24 @@ describe('recursos e ferramentaria', () => {
       [result.units, result.charcoalUsed, result.batchStockUsed],
       [4, 2, 6],
     );
+    const extraBatch = planProduction(
+      rule,
+      { ...input, workPoints: 900, freeSpace: 200, charcoal: 4, batchStock: 12 },
+      () => 0.49,
+    );
+    assert.deepEqual(
+      [extraBatch.units, extraBatch.charcoalUsed, extraBatch.batchStockUsed],
+      [8, 4, 12],
+    );
+    const baseBatch = planProduction(
+      rule,
+      { ...input, workPoints: 900 },
+      () => 0.5,
+    );
+    assert.deepEqual(
+      [baseBatch.units, baseBatch.charcoalUsed, baseBatch.batchStockUsed],
+      [4, 2, 6],
+    );
     assert.equal(
       planProduction(rule, { ...input, batchStock: 5 }).units,
       0,
@@ -3680,7 +3736,7 @@ describe('recursos e ferramentaria', () => {
       [3, 3, 30, 20, 30, 3, 1000000],
     );
     assert.equal(
-      planProduction(rule, { ...input, workPoints: 600, penalty: 50 }).units,
+      planProduction(rule, { ...input, workPoints: 600, penalty: 50 }, () => 0.9).units,
       0,
     );
   });

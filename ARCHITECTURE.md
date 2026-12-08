@@ -15,11 +15,14 @@ atualizações entre instâncias.
 
 Os parâmetros de custos, capacidades, estoques, receitas de produção e taxas de
 venda são definidos nos arquivos de `config/construcoes/` e validados pelo
-gerador de configuração compartilhada. Na Ferramentaria, produção fracionária
-é proporcional aos Work Points disponíveis; o consumo fracionário de ferro e
-carvão é arredondado probabilisticamente para cada insumo.
-Receitas com consumo fracionário podem usar `batchInputRates`; insumos como
-aço, ouro e prata são consumidos por chance independente em cada lote parcial.
+gerador de configuração compartilhada. Nas construções artesanais, de recursos
+e industriais, os Work Points geram lotes completos e a fração restante é a
+probabilidade de um lote adicional. Insumos fixos só são debitados junto com os
+lotes produzidos; insumos fracionários em `batchInputRates` são rolados
+independentemente por lote. Construções em modo `chance` aplicam a mesma regra
+à unidade de produção. Pesqueiros e Cavas de Areia também usam esse modo, em vez
+de acumular o resto de Work Points. A Ferramentaria armazena até 200 ferramentas
+para poder receber uma produção de dois lotes no mesmo ciclo.
 Receitas com saída bônus podem definir uma unidade bônus probabilística por
 lote, usada pela Porcelana e pela Joalheria.
 

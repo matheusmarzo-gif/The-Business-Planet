@@ -21,7 +21,7 @@
     "toolCapacity":  2,
     "toolDemandPerWorker":  0.5,
     "production":  {
-                       "mode":  "accumulate",
+                       "mode":  "chance",
                        "workPointsPerUnit":  100
                    },
     "requiresWater":  true

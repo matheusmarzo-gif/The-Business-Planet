@@ -17,7 +17,7 @@
     "maxWorkers":  5,
     "stockProduct":  "Ferramentas",
     "stockProductId":  "tools",
-    "stockCapacity":  50,
+    "stockCapacity":  200,
     "ironCapacity":  3,
     "charcoalCapacity":  15,
     "production":  {

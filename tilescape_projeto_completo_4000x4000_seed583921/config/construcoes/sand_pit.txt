@@ -16,7 +16,7 @@
   "stockProductId": "sand",
   "stockCapacity": 30,
   "production": {
-    "mode": "accumulate",
+    "mode": "chance",
     "workPointsPerUnit": 100
   }
 }

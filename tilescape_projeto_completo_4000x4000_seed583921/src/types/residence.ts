@@ -85,8 +85,8 @@ export function supportsLocalDemand(kind: BuildingKind): boolean {
 }
 
 // 'accumulate': 1 unidade a cada N Work Points, com resto acumulado.
-// 'chance': Work Points/N é a probabilidade diária de 1 unidade (parte inteira é certa).
-// 'batch': cada N Work Points + insumos geram um lote de `batchSize` unidades.
+// 'chance': Work Points/N é a produção esperada em unidades (parte inteira é certa).
+// 'batch': cada N Work Points gera um lote; uma fração restante é a chance de outro lote.
 export interface ProductionRule {
   mode: 'accumulate' | 'chance' | 'batch';
   workPointsPerUnit: number;

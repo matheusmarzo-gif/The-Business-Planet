@@ -5,8 +5,13 @@ navegável no navegador, relógio contínuo e presença online.
 
 O catálogo de construções inclui receitas industriais com custos de construção,
 capacidades de trabalhadores, estoques e insumos atualizados. Consumos
-fracionários de aço, ouro e prata usam probabilidade por lote. Porcelana e
-jóias também podem produzir uma unidade bônus probabilística.
+fracionários de aço, ouro e prata usam probabilidade por lote. Em construções
+artesanais, de recursos e industriais, os Work Points restantes após um lote
+completo dão a probabilidade de produzir outro lote; os insumos fixos desse lote
+só são consumidos quando ele é produzido. Pesqueiros e Cavas de Areia também
+usam produção probabilística, e a Ferramentaria pode armazenar até 200
+ferramentas para comportar dois lotes.
+Porcelana e jóias também podem produzir uma unidade bônus probabilística.
 
 Ao selecionar uma residência concluída, use **Ver Moradores** para consultar
 seus grupos de população e moradores extraordinários. A Prefeitura oferece a

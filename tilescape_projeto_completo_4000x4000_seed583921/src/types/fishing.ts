@@ -31,20 +31,22 @@ export function nextEfficiencyPenalty(current: number, demandMet: boolean): numb
 }
 
 /**
- * Produção diária do Pesqueiro: 100 Work Points por peixe, reduzidos pela penalidade.
- * O resto de Work Points acumula para o dia seguinte; o que exceder o espaço livre do
- * estoque é perdido.
+ * Produção diária do Pesqueiro: cada peixe usa 100 Work Points efetivos, e a fração
+ * restante é a probabilidade de produzir mais um. O que exceder o espaço livre é perdido.
  */
 export function planFishing(input: {
   progress: number;
   workPoints: number;
   penalty: number;
   freeSpace: number;
-}): { fish: number; progress: number } {
+}, random: () => number = Math.random): { fish: number; progress: number } {
   const total = input.progress + Math.max(0, input.workPoints) * (1 - input.penalty / 100);
-  const possible = Math.floor(total / FISH_WORK_POINTS + 1e-9);
+  const expected = total / FISH_WORK_POINTS;
+  const whole = Math.floor(expected + 1e-9);
+  const fraction = Math.max(0, expected - whole);
+  const possible = whole + (fraction > 0 && random() < fraction ? 1 : 0);
   const fish = Math.max(0, Math.min(possible, input.freeSpace));
-  return { fish, progress: fish < possible ? 0 : Math.max(0, total - fish * FISH_WORK_POINTS) };
+  return { fish, progress: 0 };
 }
 
 export interface ProductionInput {
@@ -128,9 +130,10 @@ export function planProduction(
     };
   }
   if (rule.mode === 'chance') {
-    const expected = effective / rule.workPointsPerUnit;
+    const expected = (input.progress + effective) / rule.workPointsPerUnit;
     const whole = Math.floor(expected + 1e-9);
-    const units = whole + (random() < expected - whole ? 1 : 0);
+    const fraction = Math.max(0, expected - whole);
+    const units = whole + (fraction > 0 && random() < fraction ? 1 : 0);
     return {
       units: Math.min(units, free),
       progress: 0,
@@ -142,92 +145,100 @@ export function planProduction(
       inputStocksUsed: {},
     };
   }
-  if (rule.batchInputs || rule.batchInputRates) {
-    const total = input.progress + effective;
-    const batchSize = rule.batchSize ?? 1;
-    const requestedCycles = Math.min(
-      total / rule.workPointsPerUnit,
-      free / batchSize,
-    );
-    const requiredInputs = rule.batchInputs ?? {};
-    const getInputStock = (productId: string) =>
-      input.inputStocks?.[productId] ??
-      (productId === 'iron'
+  const batchSize = rule.batchSize ?? 1;
+  const total = input.progress + effective;
+  const expectedCycles = total / rule.workPointsPerUnit;
+  const wantedWholeCycles = Math.floor(expectedCycles + 1e-9);
+  const fractionalCycle = Math.max(0, expectedCycles - wantedWholeCycles);
+  const requiredInputs = new Map<string, number>();
+  const addRequiredInput = (productId: string, quantity: number) => {
+    if (quantity > 0) {
+      requiredInputs.set(productId, (requiredInputs.get(productId) ?? 0) + quantity);
+    }
+  };
+  for (const [productId, quantity] of Object.entries(rule.batchInputs ?? {})) {
+    addRequiredInput(productId, quantity);
+  }
+  addRequiredInput('wood', rule.batchWood ?? 0);
+  addRequiredInput('iron', rule.batchIron ?? 0);
+  addRequiredInput('charcoal', rule.batchCharcoal ?? 0);
+  addRequiredInput('tools', rule.batchTools ?? 0);
+
+  const rateWholeInputs = new Map<string, number>();
+  for (const [productId, rate] of Object.entries(rule.batchInputRates ?? {})) {
+    const whole = Math.floor(rate + 1e-9);
+    if (whole > 0) {
+      rateWholeInputs.set(productId, whole);
+      addRequiredInput(productId, whole);
+    }
+  }
+  const getInputStock = (productId: string) =>
+    input.inputStocks?.[productId] ??
+    (productId === 'wood'
+      ? input.wood ?? 0
+      : productId === 'iron'
         ? input.iron ?? 0
         : productId === 'charcoal'
           ? input.charcoal ?? 0
           : productId === 'tools'
             ? input.tools ?? 0
             : 0);
-    const cycles = Object.entries(requiredInputs).reduce((availableCycles, [productId, amount]) => {
-      if (amount <= 0) return availableCycles;
-      const availableStock = getInputStock(productId);
-      return Math.min(availableCycles, availableStock / amount);
-    }, requestedCycles);
-    const inputStocksUsed: Record<string, number> = {};
-    for (const [productId, amount] of Object.entries(requiredInputs)) {
-      inputStocksUsed[productId] = Math.min(
-        getInputStock(productId),
-        roundExpected(cycles * amount),
-      );
-    }
-    for (const [productId, rate] of Object.entries(rule.batchInputRates ?? {})) {
-      const availableStock = getInputStock(productId);
-      const expectedUse = roundExpected(cycles * rate);
-      const currentUse = inputStocksUsed[productId] ?? 0;
-      inputStocksUsed[productId] = currentUse + Math.min(
-        Math.max(0, availableStock - currentUse),
-        expectedUse,
-      );
-    }
-    const baseUnits = roundExpected(cycles * batchSize);
-    const bonusUnits =
-      rule.bonusUnitsPerBatch && rule.bonusUnitProbability
-        ? roundExpected(cycles * rule.bonusUnitsPerBatch * rule.bonusUnitProbability)
-        : 0;
-    const units = Math.min(free, baseUnits + bonusUnits);
-    const blockedByCapacityOrInputs = cycles + 1e-9 < total / rule.workPointsPerUnit;
-    return {
-      units,
-      progress: blockedByCapacityOrInputs
-        ? 0
-        : Math.max(0, total - cycles * rule.workPointsPerUnit),
-      woodUsed: inputStocksUsed.wood ?? 0,
-      ironUsed: inputStocksUsed.iron ?? 0,
-      charcoalUsed: inputStocksUsed.charcoal ?? 0,
-      toolsUsed: inputStocksUsed.tools ?? 0,
-      batchStockUsed: 0,
-      inputStocksUsed,
-    };
-  }
-  const batchSize = rule.batchSize ?? 1;
-  const batchWood = rule.batchWood ?? 0;
-  const batchIron = rule.batchIron ?? 0;
-  const batchCharcoal = rule.batchCharcoal ?? 0;
-  const batchTools = rule.batchTools ?? 0;
-  const batchStock = rule.batchStockAmount ?? 0;
-  const total = input.progress + effective;
-  const wanted = Math.floor(total / rule.workPointsPerUnit + 1e-9);
-  const batches = Math.max(
-    0,
-    Math.min(
-      wanted,
-      Math.floor(free / batchSize),
-      batchWood > 0 ? Math.floor((input.wood ?? 0) / batchWood) : Infinity,
-      batchIron > 0 ? Math.floor((input.iron ?? 0) / batchIron) : Infinity,
-      batchCharcoal > 0 ? Math.floor((input.charcoal ?? 0) / batchCharcoal) : Infinity,
-      batchTools > 0 ? Math.floor((input.tools ?? 0) / batchTools) : Infinity,
-      batchStock > 0 ? Math.floor((input.batchStock ?? 0) / batchStock) : Infinity,
-    ),
+  const batchStockAvailable = input.batchStock ??
+    (rule.batchStockProductId ? input.inputStocks?.[rule.batchStockProductId] : undefined) ??
+    0;
+  const stockLimitedCycles = [...requiredInputs].reduce(
+    (availableCycles, [productId, amount]) =>
+      Math.min(availableCycles, Math.floor(getInputStock(productId) / amount)),
+    Infinity,
   );
+  const batchStockAmount = rule.batchStockAmount ?? 0;
+  const batchStockLimitedCycles = batchStockAmount > 0
+    ? Math.floor(batchStockAvailable / batchStockAmount)
+    : Infinity;
+  const capacityCycles = Math.floor(free / batchSize);
+  const maximumCycles = Math.min(capacityCycles, stockLimitedCycles, batchStockLimitedCycles);
+  let batches = Math.min(wantedWholeCycles, maximumCycles);
+  if (
+    fractionalCycle > 0 &&
+    batches === wantedWholeCycles &&
+    maximumCycles > wantedWholeCycles &&
+    random() < fractionalCycle
+  ) {
+    batches += 1;
+  }
+
+  const inputStocksUsed: Record<string, number> = {};
+  for (const [productId, quantity] of requiredInputs) {
+    inputStocksUsed[productId] = quantity * batches;
+  }
+  for (const [productId, rate] of Object.entries(rule.batchInputRates ?? {})) {
+    const whole = rateWholeInputs.get(productId) ?? 0;
+    const fraction = Math.max(0, rate - whole);
+    let fractionalUse = 0;
+    for (let cycle = 0; cycle < batches && fraction > 0; cycle += 1) {
+      if (random() < fraction) fractionalUse += 1;
+    }
+    const availableStock = getInputStock(productId);
+    const fixedUse = inputStocksUsed[productId] ?? 0;
+    inputStocksUsed[productId] = fixedUse + Math.min(
+      Math.max(0, availableStock - fixedUse),
+      fractionalUse,
+    );
+  }
+
+  const bonusUnits =
+    rule.bonusUnitsPerBatch && rule.bonusUnitProbability
+      ? roundExpected(batches * rule.bonusUnitsPerBatch * rule.bonusUnitProbability)
+      : 0;
+  const units = Math.min(free, batches * batchSize + bonusUnits);
   return {
-    units: batches * batchSize,
-    progress: batches < wanted ? 0 : total - batches * rule.workPointsPerUnit,
-    woodUsed: batches * batchWood,
-    ironUsed: batches * batchIron,
-    charcoalUsed: batches * batchCharcoal,
-    toolsUsed: batches * batchTools,
-    batchStockUsed: batches * batchStock,
-    inputStocksUsed: {},
+    units,
+    progress: 0,
+    woodUsed: inputStocksUsed.wood ?? 0,
+    ironUsed: inputStocksUsed.iron ?? 0,
+    charcoalUsed: inputStocksUsed.charcoal ?? 0,
+    toolsUsed: inputStocksUsed.tools ?? 0,
+    batchStockUsed: batches * batchStockAmount,
+    inputStocksUsed,
   };
 }

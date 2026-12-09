@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   allocateSchoolEnrollmentShares,
+  getEfficiencyAdjustedSchoolQualification,
   getExpectedFinalSchoolQualification,
   getPredictedSchoolGain,
+  getProjectedSchoolEfficiencyRatio,
   getSchoolRoomInfluence,
   getSchoolEfficiencyIncrement,
   parseSchoolCycleAction,
@@ -50,6 +52,24 @@ test('expected class qualification uses that class teacher and its average stude
       classSize,
     ) - (studentQualification + expectedGain * roomInfluence),
   ) < 1e-12);
+});
+
+test('school efficiency scales only the qualification gain', () => {
+  const expectedGain = getPredictedSchoolGain('school_i', 100, 4, 40);
+  assert.equal(
+    getEfficiencyAdjustedSchoolQualification('school_i', 100, 4, 40, 0.8),
+    4 + expectedGain * 0.8,
+  );
+  assert.throws(
+    () => getEfficiencyAdjustedSchoolQualification('school_i', 100, 4, 40, 1.01),
+    RangeError,
+  );
+});
+
+test('projected school efficiency extrapolates observed progress to the full cycle', () => {
+  assert.equal(getProjectedSchoolEfficiencyRatio(0, 0, 48), null);
+  assert.ok(Math.abs((getProjectedSchoolEfficiencyRatio(0.4, 24, 48) ?? 0) - 0.8) < 1e-12);
+  assert.equal(getProjectedSchoolEfficiencyRatio(0.75, 24, 48), 1);
 });
 
 test('school efficiency accumulates the daily class occupancy fraction over its cycle', () => {

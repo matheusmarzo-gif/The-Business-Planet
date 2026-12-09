@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { PoolClient } from 'pg';
 import { CONSUMPTION_PRODUCT_IDS } from '../src/types/commerceDemand.js';
+import { getEfficiencyAdjustedSchoolQualification } from '../src/types/schools.js';
 import { runSchoolSystem, simulateSchoolEnrollment } from './school-system.js';
 
 test('school processing binds the school id when writing daily history', async () => {
@@ -68,12 +69,11 @@ test('school processing binds the school id when writing daily history', async (
   assert.deepEqual(teacherQuery.values?.[3], [extraordinaryTeacherId]);
 });
 
-test('a class rounded to 100% efficiency graduates before the full month count', async () => {
+test('a class graduates after its full month count and adjusts QA by accumulated efficiency', async () => {
   const schoolId = '00000000-0000-0000-0000-000000000001';
   const cityId = '00000000-0000-0000-0000-000000000002';
   const studentResidenceId = '00000000-0000-0000-0000-000000000003';
   const teacherResidenceId = '00000000-0000-0000-0000-000000000004';
-  const completedRatio = 0.9995;
   const population = new Map([
     [0, {
       residence_id: studentResidenceId,
@@ -82,11 +82,22 @@ test('a class rounded to 100% efficiency graduates before the full month count',
       tile_x: 0,
       tile_y: 0,
       education_level: 0,
-      people: 20,
-      average_qualification: 4.55,
+      people: 100,
+      average_qualification: 5,
+    }],
+    [1, {
+      residence_id: studentResidenceId,
+      city_id: cityId,
+      building_type: 'house_poor1',
+      tile_x: 0,
+      tile_y: 0,
+      education_level: 1,
+      people: 100,
+      average_qualification: 10,
     }],
   ]);
   const queries: { sql: string; values: unknown[] | undefined }[] = [];
+  let efficiencyRatio = 1;
   const client = {
     query: async (sql: string, values?: unknown[]) => {
       queries.push({ sql, values });
@@ -119,7 +130,7 @@ test('a class rounded to 100% efficiency graduates before the full month count',
             school_id: schoolId,
             education_level: 0,
             students: 20,
-            average_qualification: 4.55,
+            average_qualification: 4,
             class_index: 0,
             teacher_qualification: 25.69,
             progress_months: 47,
@@ -128,38 +139,61 @@ test('a class rounded to 100% efficiency graduates before the full month count',
         };
       }
       if (normalizedSql.includes('from school_cycle_class_efficiency')) {
-        return Number(values?.[1]) <= completedRatio
-          ? { rows: [{ school_id: schoolId, class_index: 0 }] }
-          : { rows: [] };
+        return {
+          rows: [{ school_id: schoolId, class_index: 0, efficiency_ratio: efficiencyRatio }],
+        };
       }
       if (normalizedSql.startsWith('delete from resident_population_groups')) {
         population.delete(Number(values?.[1]));
         return { rows: [], rowCount: 1 };
       }
-      if (normalizedSql.startsWith('insert into resident_population_groups')) {
-        population.set(Number(values?.[1]), {
-          residence_id: String(values?.[0]),
-          city_id: cityId,
-          building_type: 'house_poor1',
-          tile_x: 0,
-          tile_y: 0,
-          education_level: Number(values?.[1]),
+      if (normalizedSql.startsWith('update resident_population_groups')) {
+        const educationLevel = Number(values?.[1]);
+        const group = population.get(educationLevel);
+        assert.ok(group);
+        population.set(educationLevel, {
+          ...group,
           people: Number(values?.[2]),
           average_qualification: Number(values?.[3]),
         });
+        return { rows: [], rowCount: 1 };
+      }
+      if (normalizedSql.startsWith('insert into resident_population_groups')) {
+        const educationLevel = Number(values?.[1]);
+        const people = Number(values?.[2]);
+        const averageQualification = Number(values?.[3]);
+        const existing = population.get(educationLevel);
+        population.set(educationLevel, existing
+          ? {
+              ...existing,
+              people: existing.people + people,
+              average_qualification:
+                (existing.people * existing.average_qualification +
+                  people * averageQualification) /
+                (existing.people + people),
+            }
+          : {
+              residence_id: String(values?.[0]),
+              city_id: cityId,
+              building_type: 'house_poor1',
+              tile_x: 0,
+              tile_y: 0,
+              education_level: educationLevel,
+              people,
+              average_qualification: averageQualification,
+            });
         return { rows: [], rowCount: 1 };
       }
       return { rows: [] };
     },
   } as unknown as PoolClient;
 
-  const result = await runSchoolSystem(client, {
-    day: '2026-12-02',
+  const input = {
     schools: [{
       id: schoolId,
       cityId,
       ownerId: 'owner',
-      type: 'school_i',
+      type: 'school_i' as const,
       x: 0,
       y: 0,
       price: 25,
@@ -171,7 +205,7 @@ test('a class rounded to 100% efficiency graduates before the full month count',
     residences: [{
       id: studentResidenceId,
       cityId,
-      type: 'house_poor1',
+      type: 'house_poor1' as const,
       x: 0,
       y: 0,
       averageIncome: 1_000,
@@ -180,18 +214,40 @@ test('a class rounded to 100% efficiency graduates before the full month count',
     averagePrices: new Map(CONSUMPTION_PRODUCT_IDS.map((id) => [id, 10])),
     shops: [],
     history: [],
-  });
+  };
+  await runSchoolSystem(client, { ...input, day: '2026-11-02' });
+  assert.equal(population.get(0)?.people, 100);
+  assert.equal(population.get(1)?.people, 100);
 
-  assert.equal(population.has(0), false);
-  assert.equal(population.get(1)?.people, 20);
-  assert.ok((population.get(1)?.average_qualification ?? 0) > 4.55);
-  assert.equal(result.studentCountBySchool.get(schoolId) ?? 0, 0);
-  const persistedCohorts = queries.find(({ sql }) =>
-    sql.includes('INSERT INTO school_student_progress'),
+  efficiencyRatio = 0.8;
+  const result = await runSchoolSystem(client, { ...input, day: '2026-12-01' });
+
+  const graduatedQualification = getEfficiencyAdjustedSchoolQualification(
+    'school_i',
+    25.69,
+    4,
+    20,
+    0.8,
   );
+  assert.equal(population.get(0)?.people, 80);
+  assert.equal(population.get(0)?.average_qualification, 5.25);
+  assert.equal(population.get(1)?.people, 120);
+  assert.ok(Math.abs(
+    (population.get(1)?.average_qualification ?? 0) -
+      (100 * 10 + 20 * graduatedQualification) / 120,
+  ) < 1e-12);
+  assert.equal(result.studentCountBySchool.get(schoolId) ?? 0, 20);
+  const persistedCohorts = queries.filter(({ sql }) =>
+    sql.includes('INSERT INTO school_student_progress'),
+  ).pop();
   assert.ok(persistedCohorts);
-  assert.deepEqual(persistedCohorts.values?.[4], [1]);
-  assert.deepEqual(persistedCohorts.values?.[3], [null]);
+  const persistedSchoolIds = persistedCohorts.values?.[3];
+  const persistedEducationLevels = persistedCohorts.values?.[4];
+  assert.ok(Array.isArray(persistedSchoolIds));
+  assert.ok(Array.isArray(persistedEducationLevels));
+  assert.ok(persistedSchoolIds.some(
+    (schoolId, index) => schoolId === null && persistedEducationLevels[index] === 1,
+  ));
 });
 
 test('school enrollment simulation weights participation by remaining class seats', async () => {

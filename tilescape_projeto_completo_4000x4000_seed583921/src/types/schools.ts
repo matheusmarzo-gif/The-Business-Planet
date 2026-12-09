@@ -12,9 +12,6 @@ export const SCHOOL_TYPES: readonly SchoolType[] = [
   'school_iv',
 ];
 
-// Efficiency is displayed to one decimal percent, so 99.95% rounds to 100.0%.
-export const SCHOOL_CLASS_COMPLETION_RATIO = 0.9995;
-
 export interface SchoolRule {
   type: SchoolType;
   educationLevel: SchoolEducationLevel;
@@ -117,9 +114,12 @@ export interface SchoolClassSummary {
   teacherQualification: number | null;
   extraordinaryTeacher: (ExtraordinaryResidentProfile & { cityName: string }) | null;
   students: number;
+  progressMonths: number;
+  cycleMonths: number;
   averageStudentQualification: number;
   expectedFinalQualification: number | null;
   efficiencyPercent: number;
+  expectedEfficiencyPercent: number | null;
 }
 
 export interface SchoolBasketCosts {
@@ -279,6 +279,43 @@ export function getExpectedFinalSchoolQualification(
 ): number {
   return studentQualification +
     getPredictedSchoolGain(type, teacherQualification, studentQualification, classSize);
+}
+
+export function getEfficiencyAdjustedSchoolQualification(
+  type: SchoolType,
+  teacherQualification: number,
+  studentQualification: number,
+  classSize: number,
+  efficiencyRatio: number,
+): number {
+  if (!Number.isFinite(efficiencyRatio) || efficiencyRatio < 0 || efficiencyRatio > 1) {
+    throw new RangeError('A eficiência acumulada precisa estar entre 0 e 1.');
+  }
+  return studentQualification +
+    getPredictedSchoolGain(type, teacherQualification, studentQualification, classSize) *
+      efficiencyRatio;
+}
+
+export function getProjectedSchoolEfficiencyRatio(
+  currentEfficiencyRatio: number,
+  elapsedMonths: number,
+  cycleMonths: number,
+): number | null {
+  if (
+    !Number.isFinite(currentEfficiencyRatio) ||
+    currentEfficiencyRatio < 0 ||
+    currentEfficiencyRatio > 1
+  ) {
+    throw new RangeError('A eficiência acumulada precisa estar entre 0 e 1.');
+  }
+  if (!Number.isFinite(elapsedMonths) || elapsedMonths < 0) {
+    throw new RangeError('Os meses decorridos precisam ser finitos e não negativos.');
+  }
+  if (!Number.isFinite(cycleMonths) || cycleMonths <= 0) {
+    throw new RangeError('A duração do ciclo precisa ser finita e positiva.');
+  }
+  if (elapsedMonths === 0) return null;
+  return Math.min(1, (currentEfficiencyRatio * cycleMonths) / elapsedMonths);
 }
 
 export function getSchoolEfficiencyIncrement(

@@ -137,6 +137,7 @@ interface ResidencePanelProps {
 const number = new Intl.NumberFormat('pt-BR');
 const benefitNumber = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 6 });
 const wellbeingNumber = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
+const monthNumber = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
 const percentNumber = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
 const formatDay = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}/${day.slice(0, 4)}`;
 const detailRow = (label: string, value: string): [string, string] => [label, value];
@@ -1711,7 +1712,7 @@ export default function ResidencePanel({
               </button>
             </div>
             <p className="warehouse-summary">
-              Professor, lotação, eficiência acumulada e expectativa de qualificação ao concluir o ciclo.
+              Professor, lotação, meses de estudo, eficiência acumulada e QA prevista com a eficiência esperada ao concluir o ciclo.
             </p>
             {schoolTeacherProfileError && <p role="alert">{schoolTeacherProfileError}</p>}
             {isLoadingSchoolClasses ? (
@@ -1728,6 +1729,9 @@ export default function ResidencePanel({
                       <th>Turma</th>
                       <th>Professor (QA)</th>
                       <th>Alunos</th>
+                      <th title="Média dos meses de estudo dos alunos, ponderada pela quantidade em cada coorte.">
+                        Meses decorridos
+                      </th>
                       <th>QA média dos alunos</th>
                       <th>QA final esperada</th>
                       <th>Eficiência</th>
@@ -1768,13 +1772,28 @@ export default function ResidencePanel({
                           )}
                         </td>
                         <td>{number.format(schoolClass.students)}</td>
+                        <td title="Média ponderada pelo número de alunos nas coortes da turma.">
+                          {monthNumber.format(schoolClass.progressMonths)} / {number.format(schoolClass.cycleMonths)}
+                        </td>
                         <td>{wellbeingNumber.format(schoolClass.averageStudentQualification)}</td>
                         <td>
-                          {schoolClass.expectedFinalQualification === null
-                            ? '—'
-                            : wellbeingNumber.format(schoolClass.expectedFinalQualification)}
+                          <span
+                            title={schoolClass.expectedEfficiencyPercent === null
+                              ? undefined
+                              : `A QA final já considera a eficiência projetada de ${percentNumber.format(schoolClass.expectedEfficiencyPercent)}% ao completar ${schoolClass.cycleMonths} meses.`}
+                          >
+                            {schoolClass.expectedFinalQualification === null
+                              ? '—'
+                              : wellbeingNumber.format(schoolClass.expectedFinalQualification)}
+                          </span>
                         </td>
-                        <td>{percentNumber.format(schoolClass.efficiencyPercent)}%</td>
+                        <td
+                          title={schoolClass.expectedEfficiencyPercent === null
+                            ? undefined
+                            : `Eficiência projetada ao completar ${schoolClass.cycleMonths} meses: ${percentNumber.format(schoolClass.expectedEfficiencyPercent)}%.`}
+                        >
+                          {percentNumber.format(schoolClass.efficiencyPercent)}%
+                        </td>
                       </tr>
                     ))}
                   </tbody>

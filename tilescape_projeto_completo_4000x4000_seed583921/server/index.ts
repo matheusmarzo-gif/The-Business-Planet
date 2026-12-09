@@ -183,11 +183,13 @@ import {
   type ShopResidenceTransaction,
 } from '../src/types/commerce.js';
 import {
-  getExpectedFinalSchoolQualification,
+  getEfficiencyAdjustedSchoolQualification,
+  getProjectedSchoolEfficiencyRatio,
   isSchoolType,
   parseSchoolCycleAction,
   parseSchoolEnrollmentSimulationSettings,
   parseSchoolSettings,
+  SCHOOL_RULES,
   SCHOOL_TYPES,
   type SchoolType,
 } from '../src/types/schools.js';
@@ -14970,8 +14972,10 @@ async function start() {
         teacher_workplace_number: number | null;
         teacher_city_name: string | null;
         students: number;
+        average_progress_months: number;
         average_student_qualification: number;
         efficiency_percent: number;
+        efficiency_ratio: number;
       }>(
         `SELECT metric.class_index, teacher.qualification::float8 AS teacher_qualification,
                 person.id AS extraordinary_teacher_id,
@@ -14987,11 +14991,17 @@ async function start() {
                 city.name AS teacher_city_name,
                 COALESCE(SUM(progress.students), 0)::int AS students,
                 COALESCE(
+                  SUM(progress.students * progress.progress_months)::float8 /
+                    NULLIF(SUM(progress.students), 0),
+                  0
+                ) AS average_progress_months,
+                COALESCE(
                   SUM(progress.students * progress.average_qualification) /
                     NULLIF(SUM(progress.students), 0),
                   0
                 )::float8 AS average_student_qualification,
-                (metric.efficiency_ratio * 100)::float8 AS efficiency_percent
+                (metric.efficiency_ratio * 100)::float8 AS efficiency_percent,
+                metric.efficiency_ratio::float8 AS efficiency_ratio
          FROM school_cycle_class_efficiency metric
          LEFT JOIN school_cycle_teachers teacher
            ON teacher.school_id = metric.school_id
@@ -15013,49 +15023,63 @@ async function start() {
         [request.params.id],
       );
       response.json({
-        classes: rows.map((row) => ({
-          classNumber: row.class_index + 1,
-          teacherQualification: row.teacher_qualification,
-          extraordinaryTeacher: row.extraordinary_teacher_id &&
-            row.extraordinary_teacher_name !== null &&
-            row.extraordinary_teacher_age !== null &&
-            row.extraordinary_teacher_status !== null &&
-            row.extraordinary_teacher_education_level !== null &&
-            row.extraordinary_teacher_qualification !== null &&
-            row.teacher_residence_type !== null &&
-            row.teacher_residence_number !== null
-            ? {
-                id: row.extraordinary_teacher_id,
-                name: row.extraordinary_teacher_name,
-                age: row.extraordinary_teacher_age,
-                status: row.extraordinary_teacher_status,
-                educationLevel: row.extraordinary_teacher_education_level as EducationLevel,
-                qualification: row.extraordinary_teacher_qualification,
-                residence: getResidentialBuildingName(
-                  row.teacher_residence_type,
-                  row.teacher_residence_number,
+        classes: rows.map((row) => {
+          const cycleMonths = SCHOOL_RULES[schoolType].cycleYears * 12;
+          const expectedEfficiencyRatio = getProjectedSchoolEfficiencyRatio(
+            row.efficiency_ratio,
+            row.average_progress_months,
+            cycleMonths,
+          );
+          return {
+            classNumber: row.class_index + 1,
+            teacherQualification: row.teacher_qualification,
+            extraordinaryTeacher: row.extraordinary_teacher_id &&
+              row.extraordinary_teacher_name !== null &&
+              row.extraordinary_teacher_age !== null &&
+              row.extraordinary_teacher_status !== null &&
+              row.extraordinary_teacher_education_level !== null &&
+              row.extraordinary_teacher_qualification !== null &&
+              row.teacher_residence_type !== null &&
+              row.teacher_residence_number !== null
+              ? {
+                  id: row.extraordinary_teacher_id,
+                  name: row.extraordinary_teacher_name,
+                  age: row.extraordinary_teacher_age,
+                  status: row.extraordinary_teacher_status,
+                  educationLevel: row.extraordinary_teacher_education_level as EducationLevel,
+                  qualification: row.extraordinary_teacher_qualification,
+                  residence: getResidentialBuildingName(
+                    row.teacher_residence_type,
+                    row.teacher_residence_number,
+                  ),
+                  workplace: row.teacher_workplace_type && row.teacher_workplace_number !== null
+                    ? getResidentialBuildingName(
+                        row.teacher_workplace_type,
+                        row.teacher_workplace_number,
+                      )
+                    : null,
+                  cityName: row.teacher_city_name ?? '',
+                }
+              : null,
+            students: row.students,
+            progressMonths: row.average_progress_months,
+            cycleMonths,
+            averageStudentQualification: row.average_student_qualification,
+            expectedEfficiencyPercent: expectedEfficiencyRatio === null
+              ? null
+              : expectedEfficiencyRatio * 100,
+            expectedFinalQualification: row.teacher_qualification === null
+              ? null
+              : getEfficiencyAdjustedSchoolQualification(
+                  schoolType,
+                  row.teacher_qualification,
+                  row.average_student_qualification,
+                  building.school_class_size,
+                  expectedEfficiencyRatio ?? row.efficiency_ratio,
                 ),
-                workplace: row.teacher_workplace_type && row.teacher_workplace_number !== null
-                  ? getResidentialBuildingName(
-                      row.teacher_workplace_type,
-                      row.teacher_workplace_number,
-                    )
-                  : null,
-                cityName: row.teacher_city_name ?? '',
-              }
-            : null,
-          students: row.students,
-          averageStudentQualification: row.average_student_qualification,
-          expectedFinalQualification: row.teacher_qualification === null
-            ? null
-            : getExpectedFinalSchoolQualification(
-                schoolType,
-                row.teacher_qualification,
-                row.average_student_qualification,
-                building.school_class_size,
-              ),
-          efficiencyPercent: row.efficiency_percent,
-        })),
+            efficiencyPercent: row.efficiency_percent,
+          };
+        }),
       });
     })().catch((error: unknown) => {
       console.error('Não foi possível consultar as turmas da escola:', error);

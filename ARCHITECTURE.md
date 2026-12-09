@@ -695,10 +695,13 @@ mapeamento e verificar todas as curvas.
   logística do armazém e seus Work Points, gravando o estoque em
   `building_input_stock`. A opção `galpao_collect_active`, editável pelo dono
   em `PUT /api/residential-buildings/:id/galpao-automation`, permite coletar
-  ativamente Madeira, Pedra, Ferro e Aço de construções próprias dentro de 60
-  tiles do Galpão. A coleta usa os Work Points restantes do armazém vinculado,
-  respeita o limite agregado de 400 m³ e grava os materiais diretamente no
-  estoque do Galpão. Esse estoque fica disponível para construções dentro do
+  ativamente Madeira, Pedra, Ferro e Aço de construções e armazéns próprios
+  dentro de 60 tiles do Galpão, além de outros Galpões com coleta desativada.
+  Galpões cuja coleta esteja ativa são excluídos como fontes para evitar
+  transferências circulares. A opção aparece no painel de informações do Galpão.
+  A coleta usa os Work Points restantes do armazém vinculado, respeita o limite
+  agregado de 400 m³ e grava os materiais diretamente no estoque do Galpão. Esse
+  estoque fica disponível para construções dentro do
   raio do armazém vinculado, mas o Galpão não é um armazém comercial e não
   participa de compras/vendas. A demolição do armazém ligado é bloqueada até
   trocar o vínculo ou demolir o Galpão. Sprite
@@ -1334,10 +1337,13 @@ mapeamento e verificar todas as curvas.
   estoque mínimo configurado. As
   preferências persistem independentemente das configurações por produto. O
   Galpão pode ainda ativar sua própria coleta: na mesma etapa, após os coletores
-  dos armazéns, procura construções próprias em até 60 tiles do Galpão, limita
-  os produtos aos materiais de construção aceitos e debita os Work Points
-  restantes do armazém único vinculado; o transporte direto não altera o estoque
-  comercial desse armazém. A preferência fica em
+  dos armazéns, procura construções e estoques de armazéns próprios em até 60
+  tiles do Galpão, além de Galpões com coleta desativada. Exclui Galpões com
+  coleta ativa para evitar transferências circulares. Limita os produtos aos
+  materiais de construção aceitos e debita os Work Points restantes do armazém
+  único vinculado; saques de outro armazém reduzem seu estoque, respeitando o
+  mínimo configurado, enquanto a coleta de outro Galpão reduz seu
+  `building_input_stock`. A preferência fica em
   `all_buildings.galpao_collect_active`, desativada por padrão. O
   silo usa capacidade de 400 m³ e sua
   lista restrita de produtos; o armazém comum mantém 50 m³ para qualquer produto.

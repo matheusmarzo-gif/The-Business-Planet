@@ -257,6 +257,63 @@ test('active Galpão collection is limited by its capacity, accepted materials, 
   assert.ok(plan.transfers.every((transfer) => transfer.direction === 'out'));
 });
 
+test('active Galpão collection can use nearby warehouse stock and inactive Galpões only', () => {
+  const plan = planWarehouseExtensionCollection(
+    { buildingId: 'target-galpao', type: 'galpao', stock: 0 },
+    [
+      {
+        buildingId: 'active-galpao',
+        type: 'galpao',
+        stock: 0,
+        inputStocks: { wood: 500 },
+        galpaoCollectActive: true,
+      },
+      {
+        buildingId: 'inactive-galpao',
+        type: 'galpao',
+        stock: 0,
+        inputStocks: { steel: 10 },
+        galpaoCollectActive: false,
+      },
+      { buildingId: 'other-warehouse', type: 'warehouse', stock: 0 },
+    ],
+    1_000_000,
+    new Map([
+      [
+        'other-warehouse',
+        {
+          stock: new Map([['wood', 150]]),
+          minimumStock: new Map([['wood', 25]]),
+        },
+      ],
+    ]),
+  );
+  const warehouseTransfer = plan.transfers.find(
+    (transfer) => transfer.buildingId === 'other-warehouse' && transfer.productId === 'wood',
+  );
+  const inactiveGalpaoTransfer = plan.transfers.find(
+    (transfer) => transfer.buildingId === 'inactive-galpao' && transfer.productId === 'steel',
+  );
+
+  assert.equal(warehouseTransfer?.quantity, 125);
+  assert.equal(inactiveGalpaoTransfer?.quantity, 10);
+  assert.ok(!plan.transfers.some((transfer) => transfer.buildingId === 'active-galpao'));
+
+  const inactiveGalpao = {
+    buildingId: 'inactive-galpao',
+    type: 'galpao' as const,
+    stock: 0,
+    inputStocks: { steel: 10 },
+  };
+  applyTransferToLinkedBuilding(inactiveGalpao, {
+    buildingId: 'inactive-galpao',
+    productId: 'steel',
+    quantity: 3,
+    direction: 'out',
+  });
+  assert.deepEqual(inactiveGalpao.inputStocks, { steel: 7 });
+});
+
 test('multiple linked warehouses do not overfill a shop in the same transport run', () => {
   const shop = { buildingId: 'milk-shop', type: 'shop_milk' as const, stock: 0 };
   const warehouse = (stock: number): WarehouseLogistics => ({

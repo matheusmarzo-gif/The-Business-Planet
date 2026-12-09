@@ -820,6 +820,32 @@ export default function ResidencePanel({
           return null;
         })}
       </dl>
+      {building.type === 'galpao' && building.status === 'completed' && (
+        <div className="crop-panel">
+          <label>
+            <input
+              type="checkbox"
+              checked={galpaoCollectionActive}
+              disabled={!isOwner || isSaving}
+              onChange={(event) => {
+                const previous = galpaoCollectionActive;
+                const active = event.target.checked;
+                setGalpaoCollectionActive(active);
+                void onSaveGalpaoCollection(active).then((saved) => {
+                  if (!saved) setGalpaoCollectionActive(previous);
+                });
+              }}
+            />
+            Procurar cargas ativamente
+            <small>
+              Busca Madeira, Pedra, Ferro e Aço em construções e armazéns próprios a até{' '}
+              {LINK_RADIUS} tiles do Galpão. Também pode recolher de outros Galpões com a busca
+              desativada; Galpões com a opção ativa são ignorados para evitar transferências
+              circulares. O transporte usa os Work Points do armazém vinculado.
+            </small>
+          </label>
+        </div>
+      )}
       <div className="crop-panel">
         <button type="button" aria-pressed={showInfluence} onClick={onToggleInfluence}>
           {showInfluence ? 'Ocultar influência' : 'Ver influência'}
@@ -1164,28 +1190,6 @@ export default function ResidencePanel({
                 ? 'O Galpão ainda não está ligado a um armazém.'
                 : 'Esta construção não está ligada a nenhum armazém ou silo.'}
             </p>
-          )}
-          {building.type === 'galpao' && building.status === 'completed' && (
-            <label>
-              <input
-                type="checkbox"
-                checked={galpaoCollectionActive}
-                disabled={!isOwner || isSaving}
-                onChange={(event) => {
-                  const previous = galpaoCollectionActive;
-                  const active = event.target.checked;
-                  setGalpaoCollectionActive(active);
-                  void onSaveGalpaoCollection(active).then((saved) => {
-                    if (!saved) setGalpaoCollectionActive(previous);
-                  });
-                }}
-              />
-              Procurar cargas ativamente
-              <small>
-                Busca Madeira, Pedra, Ferro e Aço em construções a até {LINK_RADIUS} tiles do Galpão.
-                O transporte usa os Work Points do armazém vinculado.
-              </small>
-            </label>
           )}
           {isOwner && (
             isLinking ? (

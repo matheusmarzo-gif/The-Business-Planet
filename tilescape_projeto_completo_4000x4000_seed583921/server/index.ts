@@ -222,6 +222,7 @@ import {
   planWarehouseStockWrites,
   planWarehouseTrades,
   LINK_RADIUS,
+  type LogisticsLink,
   type TradeWarehouse,
   type WarehouseTrade,
 } from '../src/types/logistics.js';
@@ -6731,9 +6732,11 @@ async function runDailyEmployment(): Promise<boolean> {
            AND galpao.galpao_collect_active
            AND warehouse.building_type = 'warehouse'
            AND warehouse.status = 'completed'
-           AND warehouse.created_by = galpao.created_by`,
+           AND warehouse.created_by = galpao.created_by
+         ORDER BY galpao.id`,
       );
       const workplaceById = new Map(workplaces.map((workplace) => [workplace.id, workplace]));
+      const warehouseById = new Map(warehouseRows.map((warehouse) => [warehouse.id, warehouse]));
       type LinkedBuildingRow = {
         id: string;
         warehouse_id: string;
@@ -6791,6 +6794,7 @@ async function runDailyEmployment(): Promise<boolean> {
         charcoal_stock: number;
         sugarcane_stock: number;
         selected_input_product_id: string | null;
+        galpao_collect_active: boolean;
       };
       const { rows: activeBuildingRows } = activeWarehouseIds.length > 0
         ? await client.query<ActiveBuildingRow>(
@@ -6798,7 +6802,7 @@ async function runDailyEmployment(): Promise<boolean> {
                     building.building_type, building.stock, building.stock_levels,
                     building.tool_stock, building.wood_stock, building.iron_stock,
                     building.charcoal_stock, building.sugarcane_stock,
-                    building.selected_input_product_id
+                    building.selected_input_product_id, building.galpao_collect_active
              FROM all_buildings building
              WHERE building.status = 'completed'
                AND building.building_type = ANY($2::text[])
@@ -6813,6 +6817,7 @@ async function runDailyEmployment(): Promise<boolean> {
             [activeWarehouseIds, activeTransportBuildingTypes, LINK_RADIUS * 2 + 5],
           )
         : { rows: [] as ActiveBuildingRow[] };
+      const activeBuildingById = new Map(activeBuildingRows.map((building) => [building.id, building]));
       const { rows: linked } = warehouseIds.length > 0
         ? await client.query<LinkedBuildingRow>(
             `SELECT building.id, link.warehouse_id, building.building_type, building.stock,
@@ -6893,7 +6898,7 @@ async function runDailyEmployment(): Promise<boolean> {
           warehouse_id: '',
           buildingId: building.id,
           type: building.building_type,
-          galpao_collect_active: false,
+          galpao_collect_active: building.galpao_collect_active,
           toolStock: building.tool_stock,
           woodStock: building.wood_stock,
           ironStock: building.iron_stock,
@@ -7132,6 +7137,7 @@ async function runDailyEmployment(): Promise<boolean> {
         buildingId: building.id,
         type: building.building_type,
         stock: building.stock,
+        galpaoCollectActive: building.galpao_collect_active,
         toolStock: building.toolStock,
         woodStock: building.woodStock,
         ironStock: building.ironStock,
@@ -7246,10 +7252,17 @@ async function runDailyEmployment(): Promise<boolean> {
         plan: ReturnType<typeof planWarehouseExtensionCollection>,
       ) => {
         for (const attempt of plan.attempts) {
+          const attemptedBuilding = linkedStateById.get(attempt.buildingId);
+          const attemptedWarehouse = warehouseById.get(attempt.buildingId);
+          const attemptedActiveBuilding = activeBuildingById.get(attempt.buildingId);
           transportLogRows.push({
             warehouseId,
             buildingId: attempt.buildingId,
-            buildingType: linkedStateById.get(attempt.buildingId)?.building_type ?? '',
+            buildingType:
+              attemptedBuilding?.building_type ??
+              attemptedWarehouse?.building_type ??
+              attemptedActiveBuilding?.building_type ??
+              '',
             productId: attempt.productId,
             direction: attempt.direction,
             wanted: attempt.wanted,
@@ -7265,18 +7278,41 @@ async function runDailyEmployment(): Promise<boolean> {
             throw new Error('A coleta ativa do Galpão gerou uma transferência inválida.');
           }
           const source = linkedStateById.get(transfer.buildingId);
-          if (!source) throw new Error(`A origem ${transfer.buildingId} não foi carregada.`);
-          const sourceChanges = buildingChanges.get(source.id) ?? {
-            stock: 0,
-            tools: 0,
-            wood: 0,
-            iron: 0,
-            charcoal: 0,
-            sugarcane: 0,
-            inputStocks: new Map<string, number>(),
-          };
-          sourceChanges.stock -= transfer.quantity;
-          buildingChanges.set(source.id, sourceChanges);
+          const sourceWarehouse = warehouseById.get(transfer.buildingId);
+          const warehouseSource =
+            sourceWarehouse?.building_type === 'warehouse' ? sourceWarehouse : undefined;
+          if (!source && !warehouseSource) {
+            throw new Error(`A origem ${transfer.buildingId} não foi carregada.`);
+          }
+          if (warehouseSource) {
+            const sourceDeltas =
+              warehouseStockDeltas.get(warehouseSource.id) ?? new Map<string, number>();
+            sourceDeltas.set(
+              transfer.productId,
+              (sourceDeltas.get(transfer.productId) ?? 0) - transfer.quantity,
+            );
+            warehouseStockDeltas.set(warehouseSource.id, sourceDeltas);
+          } else if (source) {
+            const sourceChanges = buildingChanges.get(source.id) ?? {
+              stock: 0,
+              tools: 0,
+              wood: 0,
+              iron: 0,
+              charcoal: 0,
+              sugarcane: 0,
+              inputStocks: new Map<string, number>(),
+            };
+            if (isWarehouseExtension(source.building_type)) {
+              sourceChanges.inputStocks.set(
+                transfer.productId,
+                (sourceChanges.inputStocks.get(transfer.productId) ?? 0) -
+                  transfer.quantity,
+              );
+            } else {
+              sourceChanges.stock -= transfer.quantity;
+            }
+            buildingChanges.set(source.id, sourceChanges);
+          }
           const galpaoChanges = buildingChanges.get(galpaoId) ?? {
             stock: 0,
             tools: 0,
@@ -7298,10 +7334,10 @@ async function runDailyEmployment(): Promise<boolean> {
               getTransportDemand(transfer.productId, transfer.quantity),
           );
           transportedByBuilding.set(
-            source.id,
-            (transportedByBuilding.get(source.id) ?? 0) + transfer.quantity,
+            transfer.buildingId,
+            (transportedByBuilding.get(transfer.buildingId) ?? 0) + transfer.quantity,
           );
-          applyTransferToLinkedBuilding(source, transfer);
+          if (source) applyTransferToLinkedBuilding(source, transfer);
           applyTransferToLinkedBuilding(galpao, {
             ...transfer,
             buildingId: galpaoId,
@@ -7312,13 +7348,11 @@ async function runDailyEmployment(): Promise<boolean> {
       for (const galpaoRow of activeGalpaoRows) {
         try {
           const galpao = linkedStateById.get(galpaoRow.id);
-          const warehouse = warehouseRows.find(
-            (candidate) => candidate.id === galpaoRow.warehouse_id,
-          );
+          const warehouse = warehouseById.get(galpaoRow.warehouse_id);
           if (!galpao || !warehouse) {
             throw new Error(`O vínculo de coleta do Galpão ${galpaoRow.id} está indisponível.`);
           }
-          const sources = activeBuildingRows
+          const sources: LogisticsLink[] = activeBuildingRows
             .filter(
               (building) =>
                 building.id !== galpaoRow.id &&
@@ -7334,6 +7368,42 @@ async function runDailyEmployment(): Promise<boolean> {
             )
             .map((building) => linkedStateById.get(building.id))
             .filter((building): building is LinkedBuildingState => building !== undefined);
+          const sourceInventories = new Map<
+            string,
+            { stock: Map<string, number>; minimumStock: Map<string, number> }
+          >();
+          const nearbyWarehouses = warehouseRows.filter(
+            (candidate) =>
+              candidate.building_type === 'warehouse' &&
+              candidate.created_by === galpaoRow.created_by &&
+              isWithinLinkRadius(
+                {
+                  type: candidate.building_type,
+                  x: candidate.tile_x,
+                  y: candidate.tile_y,
+                },
+                { type: 'galpao', x: galpaoRow.tile_x, y: galpaoRow.tile_y },
+              ),
+          );
+          for (const candidate of nearbyWarehouses) {
+            const inventory = inventoryByWarehouse.get(candidate.id);
+            if (!inventory) {
+              throw new Error(`Não foi possível carregar o estoque do armazém ${candidate.id}.`);
+            }
+            const stock = new Map(inventory.stock);
+            for (const [productId, delta] of warehouseStockDeltas.get(candidate.id) ?? []) {
+              stock.set(productId, (stock.get(productId) ?? 0) + delta);
+            }
+            sourceInventories.set(candidate.id, {
+              stock,
+              minimumStock: inventory.minimumStock,
+            });
+            sources.push({
+              buildingId: candidate.id,
+              type: 'warehouse',
+              stock: 0,
+            });
+          }
           const remainingWorkPoints = Math.max(
             0,
             (workPointsByWarehouse.get(warehouse.id) ?? 0) -
@@ -7341,8 +7411,9 @@ async function runDailyEmployment(): Promise<boolean> {
           );
           const plan = planWarehouseExtensionCollection(
             toLogisticsLink(galpao),
-            sources.map(toLogisticsLink),
+            sources,
             remainingWorkPoints,
+            sourceInventories,
           );
           recordGalpaoCollection(warehouse.id, galpao.id, plan);
         } catch (transportError) {
@@ -7488,10 +7559,31 @@ async function runDailyEmployment(): Promise<boolean> {
         }
         const inputChanges = [...buildingChanges].flatMap(([buildingId, changes]) =>
           [...changes.inputStocks]
-            .filter(([, quantity]) => quantity > 0)
+            .filter(([, quantity]) => quantity !== 0)
             .map(([productId, quantity]) => ({ buildingId, productId, quantity })),
         );
-        if (inputChanges.length > 0) {
+        const inputRemovals = inputChanges.filter((change) => change.quantity < 0);
+        if (inputRemovals.length > 0) {
+          const { rowCount } = await client.query(
+            `UPDATE building_input_stock AS current
+             SET quantity = current.quantity + changes.quantity
+             FROM UNNEST($1::uuid[], $2::text[], $3::integer[])
+               AS changes(building_id, product_id, quantity)
+             WHERE current.building_id = changes.building_id
+               AND current.product_id = changes.product_id
+               AND current.quantity + changes.quantity >= 0`,
+            [
+              inputRemovals.map((change) => change.buildingId),
+              inputRemovals.map((change) => change.productId),
+              inputRemovals.map((change) => change.quantity),
+            ],
+          );
+          if (rowCount !== inputRemovals.length) {
+            throw new Error('O estoque de um Galpão mudou durante a coleta ativa.');
+          }
+        }
+        const inputAdditions = inputChanges.filter((change) => change.quantity > 0);
+        if (inputAdditions.length > 0) {
           await client.query(
             `INSERT INTO building_input_stock (building_id, product_id, quantity)
              SELECT batch.building_id, batch.product_id, batch.quantity
@@ -7500,9 +7592,9 @@ async function runDailyEmployment(): Promise<boolean> {
              ON CONFLICT (building_id, product_id) DO UPDATE
              SET quantity = building_input_stock.quantity + EXCLUDED.quantity`,
             [
-              inputChanges.map((change) => change.buildingId),
-              inputChanges.map((change) => change.productId),
-              inputChanges.map((change) => change.quantity),
+              inputAdditions.map((change) => change.buildingId),
+              inputAdditions.map((change) => change.productId),
+              inputAdditions.map((change) => change.quantity),
             ],
           );
         }

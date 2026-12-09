@@ -27,6 +27,7 @@ export interface LogisticsLink {
   buildingId: string;
   type: ResidenceType;
   stock: number;
+  galpaoCollectActive?: boolean;
   toolStock?: number;
   woodStock?: number;
   ironStock?: number;
@@ -50,11 +51,17 @@ export function applyTransferToLinkedBuilding(
   const isWarehouseExtensionInput =
     isWarehouseExtension(building.type) &&
     definition?.allowedStorageProductIds?.includes(transfer.productId) === true;
-  if (transfer.direction === 'out') {
+  if (isWarehouseExtensionInput) {
+    building.inputStocks = {
+      ...building.inputStocks,
+      [transfer.productId]:
+        (building.inputStocks?.[transfer.productId] ?? 0) + delta,
+    };
+  } else if (transfer.direction === 'out') {
     building.stock += delta;
   } else if (definition?.kind === 'shop') {
     building.stock += delta;
-  } else if (isConfiguredInput || isWarehouseExtensionInput) {
+  } else if (isConfiguredInput) {
     building.inputStocks = {
       ...building.inputStocks,
       [transfer.productId]:
@@ -544,33 +551,94 @@ export function planTransfersDetailed(
   return { transfers, attempts };
 }
 
+export interface ExtensionCollectionSourceInventory {
+  stock: ReadonlyMap<string, number>;
+  minimumStock?: ReadonlyMap<string, number>;
+}
+
 export function planWarehouseExtensionCollection(
   extension: LogisticsLink,
   sources: LogisticsLink[],
   workPoints: number,
+  sourceInventories: ReadonlyMap<string, ExtensionCollectionSourceInventory> = new Map(),
 ): { transfers: Transfer[]; attempts: TransferAttempt[] } {
   const definition = getResidenceDefinition(extension.type);
   if (!definition || !isWarehouseExtension(extension.type)) {
     throw new RangeError('A coleta ativa exige uma extensão de armazém.');
   }
   const allowedProductIds = definition.allowedStorageProductIds ?? [];
-  return planTransfersDetailed(
-    {
-      stock: new Map(
-        allowedProductIds.map((productId) => [
-          productId,
-          extension.inputStocks?.[productId] ?? 0,
-        ]),
-      ),
-      minimumStock: new Map(),
-      maximumStock: new Map(),
-      capacityM3: definition.storageCapacityM3 ?? 0,
-      workPoints,
-      allowedProductIds,
-    },
-    sources,
-    { supplyDemand: false },
+  const productsById = new Map(PRODUCTS.map((product) => [product.id, product]));
+  const storedM3 = allowedProductIds.reduce(
+    (total, productId) =>
+      total +
+      (extension.inputStocks?.[productId] ?? 0) *
+        (productsById.get(productId)?.volumeM3 ?? 0),
+    0,
   );
+  let freeM3 = Math.max(0, (definition.storageCapacityM3 ?? 0) - storedM3);
+  let remainingWorkPoints = Math.max(0, workPoints);
+  const transfers: Transfer[] = [];
+  const attempts: TransferAttempt[] = [];
+
+  for (const source of [...sources].sort((a, b) => a.buildingId.localeCompare(b.buildingId))) {
+    if (source.type === 'galpao' && source.galpaoCollectActive) continue;
+
+    const sourceDefinition = getResidenceDefinition(source.type);
+    const isWarehouse = source.type === 'warehouse';
+    const isExtension = isWarehouseExtension(source.type);
+    for (const productId of allowedProductIds) {
+      if (
+        !isWarehouse &&
+        !isExtension &&
+        sourceDefinition?.stockProductId !== productId
+      ) {
+        continue;
+      }
+      const product = productsById.get(productId);
+      if (!product || product.volumeM3 <= 0) continue;
+      const inventory = sourceInventories.get(source.buildingId);
+      const quantityInSource = inventory
+        ? inventory.stock.get(productId) ?? 0
+        : isExtension
+          ? source.inputStocks?.[productId] ?? 0
+          : source.stock;
+      const available = Math.max(
+        0,
+        quantityInSource - (inventory?.minimumStock?.get(productId) ?? 0),
+      );
+      if (available <= 0) continue;
+
+      const unitDemand = getTransportDemand(productId, 1);
+      const capacityLimit = Math.floor(freeM3 / product.volumeM3 + 1e-9);
+      const workPointLimit = Math.floor(remainingWorkPoints / unitDemand + 1e-9);
+      const quantity = Math.min(available, capacityLimit, workPointLimit);
+      const reason: TransferBlockReason | null =
+        quantity < available
+          ? capacityLimit <= workPointLimit
+            ? 'no_space'
+            : 'no_work_points'
+          : null;
+      attempts.push({
+        buildingId: source.buildingId,
+        productId,
+        direction: 'out',
+        wanted: available,
+        moved: quantity,
+        reason,
+      });
+      if (quantity <= 0) continue;
+
+      transfers.push({
+        buildingId: source.buildingId,
+        productId,
+        quantity,
+        direction: 'out',
+      });
+      freeM3 -= quantity * product.volumeM3;
+      remainingWorkPoints -= quantity * unitDemand;
+    }
+  }
+  return { transfers, attempts };
 }
 
 export type WarehouseTradeMode = 'sell' | 'buy';

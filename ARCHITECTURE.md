@@ -168,10 +168,9 @@ onde `d` é a distância entre os centros da residência e do local de trabalho.
 Movimentar uma construção entre cidades remove imediatamente as atribuições
 incompatíveis, e as existentes são reconciliadas na inicialização do servidor.
 Somente moradores ativos podem trabalhar; dependentes não entram na alocação,
-e personagens extraordinários ativos são alocados individualmente antes dos
-trabalhadores agregados. Entre extraordinários da mesma residência, a alocação
-prioriza a maior QA; a ordem das demais residências e dos grupos agregados não
-é alterada.
+e personagens extraordinários ativos são alocados individualmente em ordem
+decrescente de QA antes dos grupos agregados das residências. A ordem das
+residências agregadas permanece por apreço interno, bem-estar e ID.
 O painel mostra a técnica média dos trabalhadores atualmente alocados a cada
 construção. Nas vendas, uma loja só atende residências da mesma cidade e ainda
 respeita o raio de alcance de 60 tiles. **Simular venda** consulta o servidor e

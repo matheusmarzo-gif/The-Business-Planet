@@ -240,9 +240,9 @@ export function getEmploymentSummary(workplaces: EmploymentSummaryWorkplace[]): 
 }
 
 /**
- * Prioriza apreço interno decrescente, depois bem-estar decrescente e, em empate,
- * id crescente. As vagas remanescentes são atualizadas para cada residência
- * seguinte; a maior sobra distribui os arredondamentos inteiros entre ofertas.
+ * Individual candidates are ordered by qualification; aggregate residences are
+ * ordered by internal appeal, wellbeing, then id. Remaining vacancies update
+ * after each residence, with largest remainders distributing integer shares.
  */
 function allocateWorkersInternal(
   residences: EmploymentResidence[],
@@ -259,15 +259,14 @@ function allocateWorkersInternal(
   }
 
   const assignments: JobAssignment[] = [];
-  const sortedResidences = [...residences].sort(
-    (a, b) =>
-      b.internalAppeal - a.internalAppeal ||
-      b.wellbeing - a.wellbeing ||
-      (individualCandidates
-        ? (b.qualification ?? Number.NEGATIVE_INFINITY) -
-          (a.qualification ?? Number.NEGATIVE_INFINITY)
-        : 0) ||
-      a.id.localeCompare(b.id),
+  const sortedResidences = [...residences].sort((a, b) =>
+    individualCandidates
+      ? (b.qualification ?? Number.NEGATIVE_INFINITY) -
+          (a.qualification ?? Number.NEGATIVE_INFINITY) ||
+        a.id.localeCompare(b.id)
+      : b.internalAppeal - a.internalAppeal ||
+        b.wellbeing - a.wellbeing ||
+        a.id.localeCompare(b.id),
   );
   for (const residence of sortedResidences) {
     const offers = workplaces.flatMap((workplace) => {

@@ -128,30 +128,40 @@ test('respects qualification for individual teachers before allocating household
   }]);
 });
 
-test('hires extraordinary residents in the same home by descending QA', () => {
-  const home: EmploymentResidence = {
-    id: 'home',
+test('processes extraordinary residents globally by descending QA before household workers', () => {
+  const lowerQaHome: EmploymentResidence = {
+    id: 'lower-qa-home',
     cityId: 'city',
     type: 'house_poor1',
     x: 0,
     y: 0,
-    occupants: 2,
-    availableWorkers: 2,
+    occupants: 1,
+    availableWorkers: 1,
     wellbeing: 100,
-    internalAppeal: 10,
+    internalAppeal: 100,
     technique: 10,
+  };
+  const higherQaHome: EmploymentResidence = {
+    ...lowerQaHome,
+    id: 'higher-qa-home',
+    x: 3,
+    internalAppeal: 0,
   };
   const workplace: EmploymentWorkplace = {
     id: 'workplace',
     cityId: 'city',
     type: 'furniture_factory',
-    x: 1,
+    x: 2,
     y: 0,
     wage: 10,
     workHoursPerDay: 8,
-    desiredWorkers: 1,
+    desiredWorkers: 2,
   };
-  const extraordinary = (workerId: string, qualification: number): EmploymentResidence => ({
+  const extraordinary = (
+    home: EmploymentResidence,
+    workerId: string,
+    qualification: number,
+  ): EmploymentResidence => ({
     ...home,
     id: `${home.id}:${workerId}`,
     assignmentResidenceId: home.id,
@@ -162,20 +172,24 @@ test('hires extraordinary residents in the same home by descending QA', () => {
   });
 
   const assignments = allocateWorkersWithIndividualCandidates(
-    [home],
+    [lowerQaHome, higherQaHome],
     [workplace],
     [
-      extraordinary('a-lower-qa', 75),
-      extraordinary('z-higher-qa', 125),
+      extraordinary(lowerQaHome, 'lower-qa', 75),
+      extraordinary(higherQaHome, 'higher-qa', 125),
     ],
   );
 
-  assert.deepEqual(assignments.individualAssignments, [{
-    workplaceId: 'workplace',
-    residenceId: 'home',
-    count: 1,
-    workerId: 'z-higher-qa',
-  }]);
+  assert.deepEqual(
+    assignments.individualAssignments.map(({ residenceId, workerId }) => ({
+      residenceId,
+      workerId,
+    })),
+    [
+      { residenceId: 'higher-qa-home', workerId: 'higher-qa' },
+      { residenceId: 'lower-qa-home', workerId: 'lower-qa' },
+    ],
+  );
   assert.deepEqual(assignments.aggregateAssignments, []);
 });
 

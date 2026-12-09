@@ -502,6 +502,7 @@ export interface ResidentialBuilding {
   schoolMinimumStudentQualification?: number;
   schoolMinimumTeacherQualification?: number;
   schoolCycleActive?: boolean;
+  galpaoCollectActive?: boolean;
 }
 
 export interface ResidentialBuildingSummary {

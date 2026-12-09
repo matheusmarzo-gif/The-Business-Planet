@@ -348,6 +348,8 @@ ALTER TABLE all_buildings
     CHECK (jsonb_typeof(stock_levels) = 'object');
 ALTER TABLE all_buildings
   ADD COLUMN IF NOT EXISTS warehouse_id UUID REFERENCES all_buildings (id) ON DELETE SET NULL;
+ALTER TABLE all_buildings
+  ADD COLUMN IF NOT EXISTS galpao_collect_active BOOLEAN NOT NULL DEFAULT FALSE;
 
 CREATE TABLE IF NOT EXISTS building_warehouse_links (
   building_id UUID NOT NULL REFERENCES all_buildings (id) ON DELETE CASCADE,

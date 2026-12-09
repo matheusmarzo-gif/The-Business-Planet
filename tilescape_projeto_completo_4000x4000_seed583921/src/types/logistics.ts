@@ -544,6 +544,35 @@ export function planTransfersDetailed(
   return { transfers, attempts };
 }
 
+export function planWarehouseExtensionCollection(
+  extension: LogisticsLink,
+  sources: LogisticsLink[],
+  workPoints: number,
+): { transfers: Transfer[]; attempts: TransferAttempt[] } {
+  const definition = getResidenceDefinition(extension.type);
+  if (!definition || !isWarehouseExtension(extension.type)) {
+    throw new RangeError('A coleta ativa exige uma extensão de armazém.');
+  }
+  const allowedProductIds = definition.allowedStorageProductIds ?? [];
+  return planTransfersDetailed(
+    {
+      stock: new Map(
+        allowedProductIds.map((productId) => [
+          productId,
+          extension.inputStocks?.[productId] ?? 0,
+        ]),
+      ),
+      minimumStock: new Map(),
+      maximumStock: new Map(),
+      capacityM3: definition.storageCapacityM3 ?? 0,
+      workPoints,
+      allowedProductIds,
+    },
+    sources,
+    { supplyDemand: false },
+  );
+}
+
 export type WarehouseTradeMode = 'sell' | 'buy';
 
 export interface TradeWarehouse {

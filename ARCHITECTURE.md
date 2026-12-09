@@ -693,8 +693,13 @@ mapeamento e verificar todas as curvas.
   a até 60 tiles e cria um vínculo único com o mais próximo; o proprietário pode
   trocar o vínculo pelo painel do Galpão. O transporte diário reutiliza a
   logística do armazém e seus Work Points, gravando o estoque em
-  `building_input_stock`. Esse estoque fica disponível para construções dentro
-  do raio do armazém vinculado, mas o Galpão não é um armazém comercial e não
+  `building_input_stock`. A opção `galpao_collect_active`, editável pelo dono
+  em `PUT /api/residential-buildings/:id/galpao-automation`, permite coletar
+  ativamente Madeira, Pedra, Ferro e Aço de construções próprias dentro de 60
+  tiles do Galpão. A coleta usa os Work Points restantes do armazém vinculado,
+  respeita o limite agregado de 400 m³ e grava os materiais diretamente no
+  estoque do Galpão. Esse estoque fica disponível para construções dentro do
+  raio do armazém vinculado, mas o Galpão não é um armazém comercial e não
   participa de compras/vendas. A demolição do armazém ligado é bloqueada até
   trocar o vínculo ou demolir o Galpão. Sprite
   `public/buildings/industrial/galpao.jxl`.
@@ -1328,6 +1333,12 @@ mapeamento e verificar todas as curvas.
   após os vínculos, respeitam capacidade e espaço, e o fornecedor preserva o
   estoque mínimo configurado. As
   preferências persistem independentemente das configurações por produto. O
+  Galpão pode ainda ativar sua própria coleta: na mesma etapa, após os coletores
+  dos armazéns, procura construções próprias em até 60 tiles do Galpão, limita
+  os produtos aos materiais de construção aceitos e debita os Work Points
+  restantes do armazém único vinculado; o transporte direto não altera o estoque
+  comercial desse armazém. A preferência fica em
+  `all_buildings.galpao_collect_active`, desativada por padrão. O
   silo usa capacidade de 400 m³ e sua
   lista restrita de produtos; o armazém comum mantém 50 m³ para qualquer produto.
   A ordem Compra/Venda não bloqueia transferências locais. Cada carga consome

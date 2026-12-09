@@ -218,6 +218,7 @@ import {
   isWithinLinkRadius,
   parseWarehouseLink,
   planTransfersDetailed,
+  planWarehouseExtensionCollection,
   planWarehouseStockWrites,
   planWarehouseTrades,
   LINK_RADIUS,
@@ -963,6 +964,7 @@ type ResidentialBuildingRow = {
   school_min_student_qa: number;
   school_min_teacher_qa: number;
   school_cycle_active: boolean;
+  galpao_collect_active: boolean;
   stock: number;
   stock_levels: StockLevels;
   warehouse_ids: string[];
@@ -1063,7 +1065,7 @@ const ALL_BUILDING_COLUMNS = `id, building_type, building_number, tile_x, tile_y
   fixed_desired_workers, desired_workers_by_work_points, desired_work_points_per_day,
   max_work_points_enabled, max_work_points_target,
   work_points_done, price, school_class_size, school_min_student_qa, school_min_teacher_qa,
-  school_cycle_active,
+  school_cycle_active, galpao_collect_active,
   stock, stock_levels, tool_stock, wood_stock, iron_stock, charcoal_stock, sugarcane_stock, selected_input_product_id,
   COALESCE((SELECT array_agg(link.warehouse_id::text ORDER BY link.warehouse_id)
             FROM building_warehouse_links link
@@ -1208,6 +1210,7 @@ function mapResidentialBuilding(
     schoolMinimumStudentQualification: row.school_min_student_qa,
     schoolMinimumTeacherQualification: row.school_min_teacher_qa,
     schoolCycleActive: row.school_cycle_active,
+    galpaoCollectActive: row.galpao_collect_active,
     stock: row.stock,
     stockLevels: row.stock_levels,
     warehouseIds: row.warehouse_ids,
@@ -6711,6 +6714,25 @@ async function runDailyEmployment(): Promise<boolean> {
          WHERE building.building_type IN ('warehouse', 'silo') AND building.status = 'completed'
          ORDER BY building.tile_x, building.tile_y, building.id`,
       );
+      const { rows: activeGalpaoRows } = await client.query<{
+        id: string;
+        warehouse_id: string;
+        created_by: string;
+        tile_x: number;
+        tile_y: number;
+      }>(
+        `SELECT galpao.id, link.warehouse_id, galpao.created_by,
+                galpao.tile_x, galpao.tile_y
+         FROM all_buildings galpao
+         JOIN building_warehouse_links link ON link.building_id = galpao.id
+         JOIN all_buildings warehouse ON warehouse.id = link.warehouse_id
+         WHERE galpao.building_type = 'galpao'
+           AND galpao.status = 'completed'
+           AND galpao.galpao_collect_active
+           AND warehouse.building_type = 'warehouse'
+           AND warehouse.status = 'completed'
+           AND warehouse.created_by = galpao.created_by`,
+      );
       const workplaceById = new Map(workplaces.map((workplace) => [workplace.id, workplace]));
       type LinkedBuildingRow = {
         id: string;
@@ -6725,6 +6747,7 @@ async function runDailyEmployment(): Promise<boolean> {
         sugarcane_stock: number;
         selected_input_product_id: string | null;
         input_stocks: Record<string, number>;
+        galpao_collect_active: boolean;
       };
       type WarehouseInventoryRow = {
         warehouse_id: string;
@@ -6735,12 +6758,15 @@ async function runDailyEmployment(): Promise<boolean> {
         has_stock_row: boolean;
       };
       const warehouseIds = warehouseRows.map((warehouse) => warehouse.id);
-      const activeWarehouseIds = warehouseRows
-        .filter((warehouse) =>
-          warehouse.collector_active ||
-          (supportsWarehouseSupplier(warehouse.building_type) && warehouse.supplier_active),
-        )
-        .map((warehouse) => warehouse.id);
+      const activeWarehouseIds = [...new Set([
+        ...warehouseRows
+          .filter((warehouse) =>
+            warehouse.collector_active ||
+            (supportsWarehouseSupplier(warehouse.building_type) && warehouse.supplier_active),
+          )
+          .map((warehouse) => warehouse.id),
+        ...activeGalpaoRows.map((galpao) => galpao.warehouse_id),
+      ])];
       const activeTransportBuildingTypes = Object.entries(RESIDENCES)
         .filter(([, definition]) =>
           definition.kind === 'farm' ||
@@ -6784,7 +6810,7 @@ async function runDailyEmployment(): Promise<boolean> {
                    AND ABS(storage.tile_y - building.tile_y) <= $3
                )
              ORDER BY building.id`,
-            [activeWarehouseIds, activeTransportBuildingTypes, LINK_RADIUS + 5],
+            [activeWarehouseIds, activeTransportBuildingTypes, LINK_RADIUS * 2 + 5],
           )
         : { rows: [] as ActiveBuildingRow[] };
       const { rows: linked } = warehouseIds.length > 0
@@ -6793,7 +6819,7 @@ async function runDailyEmployment(): Promise<boolean> {
                     building.stock_levels,
                     building.tool_stock, building.wood_stock, building.iron_stock,
                     building.charcoal_stock, building.sugarcane_stock,
-                    building.selected_input_product_id
+                    building.selected_input_product_id, building.galpao_collect_active
              FROM all_buildings building
              JOIN building_warehouse_links link ON link.building_id = building.id
              WHERE link.warehouse_id = ANY($1::uuid[]) AND building.status = 'completed'
@@ -6867,6 +6893,7 @@ async function runDailyEmployment(): Promise<boolean> {
           warehouse_id: '',
           buildingId: building.id,
           type: building.building_type,
+          galpao_collect_active: false,
           toolStock: building.tool_stock,
           woodStock: building.wood_stock,
           ironStock: building.iron_stock,
@@ -7211,6 +7238,115 @@ async function runDailyEmployment(): Promise<boolean> {
           });
         } catch (transportError) {
           recordTransportFailure(warehouse.id, transportError);
+        }
+      }
+      const recordGalpaoCollection = (
+        warehouseId: string,
+        galpaoId: string,
+        plan: ReturnType<typeof planWarehouseExtensionCollection>,
+      ) => {
+        for (const attempt of plan.attempts) {
+          transportLogRows.push({
+            warehouseId,
+            buildingId: attempt.buildingId,
+            buildingType: linkedStateById.get(attempt.buildingId)?.building_type ?? '',
+            productId: attempt.productId,
+            direction: attempt.direction,
+            wanted: attempt.wanted,
+            moved: attempt.moved,
+            reason: attempt.reason,
+            errorDetail: null,
+          });
+        }
+        const galpao = linkedStateById.get(galpaoId);
+        if (!galpao) throw new Error(`O Galpão ${galpaoId} não foi carregado.`);
+        for (const transfer of plan.transfers) {
+          if (transfer.direction !== 'out') {
+            throw new Error('A coleta ativa do Galpão gerou uma transferência inválida.');
+          }
+          const source = linkedStateById.get(transfer.buildingId);
+          if (!source) throw new Error(`A origem ${transfer.buildingId} não foi carregada.`);
+          const sourceChanges = buildingChanges.get(source.id) ?? {
+            stock: 0,
+            tools: 0,
+            wood: 0,
+            iron: 0,
+            charcoal: 0,
+            sugarcane: 0,
+            inputStocks: new Map<string, number>(),
+          };
+          sourceChanges.stock -= transfer.quantity;
+          buildingChanges.set(source.id, sourceChanges);
+          const galpaoChanges = buildingChanges.get(galpaoId) ?? {
+            stock: 0,
+            tools: 0,
+            wood: 0,
+            iron: 0,
+            charcoal: 0,
+            sugarcane: 0,
+            inputStocks: new Map<string, number>(),
+          };
+          galpaoChanges.inputStocks.set(
+            transfer.productId,
+            (galpaoChanges.inputStocks.get(transfer.productId) ?? 0) +
+              transfer.quantity,
+          );
+          buildingChanges.set(galpaoId, galpaoChanges);
+          transportDemandByWarehouse.set(
+            warehouseId,
+            (transportDemandByWarehouse.get(warehouseId) ?? 0) +
+              getTransportDemand(transfer.productId, transfer.quantity),
+          );
+          transportedByBuilding.set(
+            source.id,
+            (transportedByBuilding.get(source.id) ?? 0) + transfer.quantity,
+          );
+          applyTransferToLinkedBuilding(source, transfer);
+          applyTransferToLinkedBuilding(galpao, {
+            ...transfer,
+            buildingId: galpaoId,
+            direction: 'in',
+          });
+        }
+      };
+      for (const galpaoRow of activeGalpaoRows) {
+        try {
+          const galpao = linkedStateById.get(galpaoRow.id);
+          const warehouse = warehouseRows.find(
+            (candidate) => candidate.id === galpaoRow.warehouse_id,
+          );
+          if (!galpao || !warehouse) {
+            throw new Error(`O vínculo de coleta do Galpão ${galpaoRow.id} está indisponível.`);
+          }
+          const sources = activeBuildingRows
+            .filter(
+              (building) =>
+                building.id !== galpaoRow.id &&
+                building.created_by === galpaoRow.created_by &&
+                isWithinLinkRadius(
+                  {
+                    type: building.building_type,
+                    x: building.tile_x,
+                    y: building.tile_y,
+                  },
+                  { type: 'galpao', x: galpaoRow.tile_x, y: galpaoRow.tile_y },
+                ),
+            )
+            .map((building) => linkedStateById.get(building.id))
+            .filter((building): building is LinkedBuildingState => building !== undefined);
+          const remainingWorkPoints = Math.max(
+            0,
+            (workPointsByWarehouse.get(warehouse.id) ?? 0) -
+              (transportDemandByWarehouse.get(warehouse.id) ?? 0),
+          );
+          const plan = planWarehouseExtensionCollection(
+            toLogisticsLink(galpao),
+            sources.map(toLogisticsLink),
+            remainingWorkPoints,
+          );
+          recordGalpaoCollection(warehouse.id, galpao.id, plan);
+        } catch (transportError) {
+          recordTransportFailure(galpaoRow.warehouse_id, transportError);
         }
       }
       for (const warehouse of warehouseRows) {
@@ -15514,6 +15650,84 @@ async function start() {
         response.status(503).json({ error: 'residence_unavailable' });
       });
   });
+  app.put(
+    '/api/residential-buildings/:id/galpao-automation',
+    requireAuth,
+    (request, response) => {
+      const userId = authenticatedUserIds.get(request);
+      const collectActive = request.body?.collectActive;
+      if (!residenceIdPattern.test(request.params.id) || typeof collectActive !== 'boolean') {
+        response.status(400).json({ error: 'invalid_galpao_automation' });
+        return;
+      }
+      if (!userId) {
+        response.status(401).json({ error: 'unauthorized' });
+        return;
+      }
+
+      void (async () => {
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
+          const { rows } = await client.query<{
+            building_type: ResidenceType;
+            status: ResidentialBuilding['status'];
+            created_by: string;
+          }>(
+            `SELECT building_type, status, created_by
+             FROM all_buildings WHERE id = $1 FOR UPDATE`,
+            [request.params.id],
+          );
+          const building = rows[0];
+          if (!building) {
+            await client.query('ROLLBACK');
+            response.status(404).json({ error: 'residence_not_found' });
+            return;
+          }
+          if (building.created_by !== userId) {
+            await client.query('ROLLBACK');
+            response.status(403).json({ error: 'residence_not_owned' });
+            return;
+          }
+          if (building.building_type !== 'galpao') {
+            await client.query('ROLLBACK');
+            response.status(400).json({ error: 'not_a_galpao' });
+            return;
+          }
+          if (building.status !== 'completed') {
+            await client.query('ROLLBACK');
+            response.status(409).json({ error: 'building_not_completed' });
+            return;
+          }
+          const { rows: updated } = await client.query<{ galpao_collect_active: boolean }>(
+            `UPDATE all_buildings
+             SET galpao_collect_active = $2
+             WHERE id = $1
+             RETURNING galpao_collect_active`,
+            [request.params.id, collectActive],
+          );
+          await client.query('COMMIT');
+          response.json({ collectActive: updated[0].galpao_collect_active });
+          void publishCities().catch((error: unknown) => {
+            console.error('A coleta ativa do Galpão mudou, mas a atualização do mundo falhou:', error);
+          });
+        } catch (error) {
+          await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+            console.error('Não foi possível reverter a coleta ativa do Galpão:', rollbackError);
+          });
+          throw error;
+        } finally {
+          client.release();
+        }
+      })().catch((error: unknown) => {
+        console.error('Não foi possível atualizar a coleta ativa do Galpão:', error);
+        if (!response.headersSent) {
+          response.status(503).json({ error: 'galpao_automation_unavailable' });
+        }
+      });
+    },
+  );
   app.put('/api/residential-buildings/:id/warehouse-link', requireAuth, (request, response) => {
     const userId = authenticatedUserIds.get(request);
     const link = parseWarehouseLink(request.body);

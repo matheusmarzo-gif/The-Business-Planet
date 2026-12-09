@@ -1851,6 +1851,25 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     }
   };
 
+  const saveGalpaoCollection = async (buildingId: string, active: boolean): Promise<boolean> => {
+    setIsSavingWorkSettings(true);
+    setWorkSettingsError('');
+    try {
+      const saved = await cityRequest<{ collectActive: boolean }>(
+        `/api/residential-buildings/${buildingId}/galpao-automation`,
+        { method: 'PUT', body: JSON.stringify({ collectActive: active }) },
+      );
+      return saved.collectActive;
+    } catch (error) {
+      setWorkSettingsError(
+        error instanceof Error ? error.message : 'Não foi possível salvar a coleta ativa do Galpão.',
+      );
+      return false;
+    } finally {
+      setIsSavingWorkSettings(false);
+    }
+  };
+
   const beginWarehouseTransfer = (sourceId: string, productId: string) => {
     setIsWarehouseOpen(false);
     setSelectedResidenceId(null);
@@ -3276,6 +3295,9 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
             onCancelLink={() => setLinkingFromId(null)}
             onUnlink={(warehouseId) =>
               void linkWarehouse(selectedResidence.id, warehouseId, false)
+            }
+            onSaveGalpaoCollection={(active) =>
+              saveGalpaoCollection(selectedResidence.id, active)
             }
             onPlant={() => void plantCrop(selectedResidence.id)}
             onSaveFarmAutomation={(settings) =>

@@ -24,7 +24,7 @@ import {
   type ResidenceType,
 } from '../types/residence';
 import { getMaxDesiredWorkers } from '../types/employment';
-import { canLinkToWarehouse } from '../types/logistics';
+import { canLinkToWarehouse, LINK_RADIUS } from '../types/logistics';
 import { PRODUCTS } from '../types/product';
 import { formatMoney } from '../types/wallet';
 import {
@@ -125,6 +125,7 @@ interface ResidencePanelProps {
   onStartLink: () => void;
   onCancelLink: () => void;
   onUnlink: (warehouseId: string | null) => void;
+  onSaveGalpaoCollection: (active: boolean) => Promise<boolean>;
   onPlant: () => void;
   onSaveFarmAutomation: (settings: FarmAutomationSettings) => void;
   stockUpgradeQuotes: readonly StockCapacityUpgradeQuote[];
@@ -274,6 +275,7 @@ export default function ResidencePanel({
   onStartLink,
   onCancelLink,
   onUnlink,
+  onSaveGalpaoCollection,
   onPlant,
   onSaveFarmAutomation,
   stockUpgradeQuotes,
@@ -347,6 +349,9 @@ export default function ResidencePanel({
   );
   const [isFarmAdvancedOpen, setIsFarmAdvancedOpen] = useState(false);
   const [farmAutomation, setFarmAutomation] = useState<FarmAutomationSettings>(building.farmAutomation);
+  const [galpaoCollectionActive, setGalpaoCollectionActive] = useState(
+    building.galpaoCollectActive ?? false,
+  );
   const [isResidentsOpen, setIsResidentsOpen] = useState(false);
   const [residentDetails, setResidentDetails] = useState<ResidenceResidentDetails | null>(null);
   const [isLoadingResidents, setIsLoadingResidents] = useState(false);
@@ -398,6 +403,9 @@ export default function ResidencePanel({
   useEffect(() => {
     setInputProductId(building.selectedInputProductId ?? definition.defaultInputProductId ?? '');
   }, [building.id, building.selectedInputProductId, definition.defaultInputProductId]);
+  useEffect(() => {
+    setGalpaoCollectionActive(building.galpaoCollectActive ?? false);
+  }, [building.id, building.galpaoCollectActive]);
 
   useEffect(() => {
     residentRequestId.current += 1;
@@ -1156,6 +1164,28 @@ export default function ResidencePanel({
                 ? 'O Galpão ainda não está ligado a um armazém.'
                 : 'Esta construção não está ligada a nenhum armazém ou silo.'}
             </p>
+          )}
+          {building.type === 'galpao' && building.status === 'completed' && (
+            <label>
+              <input
+                type="checkbox"
+                checked={galpaoCollectionActive}
+                disabled={!isOwner || isSaving}
+                onChange={(event) => {
+                  const previous = galpaoCollectionActive;
+                  const active = event.target.checked;
+                  setGalpaoCollectionActive(active);
+                  void onSaveGalpaoCollection(active).then((saved) => {
+                    if (!saved) setGalpaoCollectionActive(previous);
+                  });
+                }}
+              />
+              Procurar cargas ativamente
+              <small>
+                Busca Madeira, Pedra, Ferro e Aço em construções a até {LINK_RADIUS} tiles do Galpão.
+                O transporte usa os Work Points do armazém vinculado.
+              </small>
+            </label>
           )}
           {isOwner && (
             isLinking ? (

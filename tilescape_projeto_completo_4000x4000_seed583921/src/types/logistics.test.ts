@@ -7,6 +7,7 @@ import {
   getWarehouseTradeWorkPointBudget,
   planWarehouseStockWrites,
   planTransfersDetailed,
+  planWarehouseExtensionCollection,
   planWarehouseTrades,
   type TradeWarehouse,
   type WarehouseLogistics,
@@ -216,6 +217,44 @@ test('Galpão receives only construction materials and respects its shared 400 m
     mode: 'buy',
   });
   assert.deepEqual(planWarehouseTrades([siloSeller, buyer]).map((trade) => trade.productId), ['rice']);
+});
+
+test('active Galpão collection is limited by its capacity, accepted materials, and warehouse Work Points', () => {
+  const plan = planWarehouseExtensionCollection(
+    {
+      buildingId: 'galpao',
+      type: 'galpao',
+      stock: 0,
+      inputStocks: { wood: 500 },
+    },
+    [
+      { buildingId: 'mill', type: 'lumber_mill', stock: 2_000 },
+      { buildingId: 'mine', type: 'iron_mine', stock: 2_000 },
+      { buildingId: 'farm', type: 'farm_rice', stock: 2_000 },
+    ],
+    1_000,
+  );
+  const volumeByProduct = new Map(PRODUCTS.map((product) => [product.id, product.volumeM3]));
+  const addedVolume = plan.transfers.reduce(
+    (total, transfer) =>
+      total + transfer.quantity * (volumeByProduct.get(transfer.productId) ?? 0),
+    0,
+  );
+  const startingVolume = 500 * (volumeByProduct.get('wood') ?? 0);
+  const spentWorkPoints = plan.transfers.reduce(
+    (total, transfer) => total + getTransportDemand(transfer.productId, transfer.quantity),
+    0,
+  );
+
+  assert.ok(plan.transfers.length > 0);
+  assert.ok(plan.transfers.every((transfer) =>
+    ['wood', 'stone', 'iron', 'steel'].includes(transfer.productId),
+  ));
+  assert.ok(
+    startingVolume + addedVolume <= (RESIDENCES.galpao.storageCapacityM3 ?? 0),
+  );
+  assert.ok(spentWorkPoints <= 1_000);
+  assert.ok(plan.transfers.every((transfer) => transfer.direction === 'out'));
 });
 
 test('multiple linked warehouses do not overfill a shop in the same transport run', () => {

@@ -3,6 +3,10 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
   getConstructionMenuDefinitions,
+  canStoreProduct,
+  getMaxWorkPointsMode,
+  isStorageBuilding,
+  isWarehouseExtension,
   isPlayerBuildableConstructionType,
   planConstructionMaterialWithdrawals,
   RESIDENCES,
@@ -25,13 +29,14 @@ test('rejects construction types outside the catalog', () => {
 test('allows local demand only for artisanal, commercial, resource, and industrial categories', () => {
   assert.deepEqual(
     (['fishery', 'workshop', 'shop', 'resource', 'warehouse', 'industry'] as const)
-      .map(supportsLocalDemand),
+      .map((kind) => supportsLocalDemand(kind)),
     [true, true, true, true, true, true],
   );
   assert.deepEqual(
-    (['residence', 'farm'] as const).map(supportsLocalDemand),
+    (['residence', 'farm'] as const).map((kind) => supportsLocalDemand(kind)),
     [false, false],
   );
+  assert.equal(supportsLocalDemand('industry', 'galpao'), false);
 });
 
 test('allows every catalog construction in the database building type constraint', async () => {
@@ -194,6 +199,7 @@ test('orders construction menus and applies the requested costs', () => {
     [
       'warehouse',
       'silo',
+      'galpao',
       'flour_mill',
       'chocolate_factory',
       'steelworks',
@@ -231,6 +237,29 @@ test('orders construction menus and applies the requested costs', () => {
     'cotton',
     'wool',
   ]);
+  assert.deepEqual(
+    [
+      RESIDENCES.galpao.width,
+      RESIDENCES.galpao.height,
+      RESIDENCES.galpao.maxWorkers,
+      RESIDENCES.galpao.storageCapacityM3,
+      RESIDENCES.galpao.workPoints,
+      RESIDENCES.galpao.kind,
+    ],
+    [5, 5, 0, 400, 40000, 'industry'],
+  );
+  assert.deepEqual(RESIDENCES.galpao.cost, { wood: 300, stone: 60 });
+  assert.deepEqual(RESIDENCES.galpao.allowedStorageProductIds, [
+    'wood',
+    'stone',
+    'iron',
+    'steel',
+  ]);
+  assert.equal(isWarehouseExtension('galpao'), true);
+  assert.equal(isStorageBuilding('galpao'), false);
+  assert.equal(getMaxWorkPointsMode('galpao'), null);
+  assert.equal(canStoreProduct('galpao', 'wood'), true);
+  assert.equal(canStoreProduct('galpao', 'rice'), false);
 
   const costs: Partial<Record<keyof typeof RESIDENCES, { wood: number; stone: number; iron?: number; steel?: number; workPoints: number }>> = {
     house_poor1: { wood: 60, stone: 10, workPoints: 10000 },

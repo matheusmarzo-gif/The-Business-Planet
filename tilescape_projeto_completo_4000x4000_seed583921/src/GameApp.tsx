@@ -80,6 +80,7 @@ import {
   getConstructionMenuDefinitions,
   getResidentialBuildingName,
   isStorageBuilding,
+  isWarehouseExtension,
   KIND_CATEGORY,
   ResidentialBuilding,
   isResidentialBuildingSummary,
@@ -289,6 +290,10 @@ async function cityRequest<T>(
           error = 'Essa residência não pertence a você.';
         } else if (body.error === 'residence_not_found') {
           error = 'Essa residência não existe mais.';
+        } else if (body.error === 'warehouse_has_extension') {
+          error = 'Transfira o Galpão para outro armazém antes de demolir este armazém.';
+        } else if (body.error === 'city_has_linked_warehouse_extension') {
+          error = 'A cidade contém um armazém ou Galpão ligado a uma construção fora dela. Troque o vínculo antes de removê-la.';
         } else if (body.error === 'stock_upgrade_price_unavailable') {
           error = 'Não há preços de Madeira, Pedra, Ferro ou Aço nos armazéns para calcular o custo do upgrade.';
         } else if (body.error === 'stock_upgrade_level_limit') {
@@ -323,6 +328,8 @@ async function cityRequest<T>(
           error = 'A construção ou o local escolhido é inválido.';
         } else if (body.error === 'insufficient_materials') {
           error = `Estoque próximo insuficiente de Madeira, Pedra, Ferro e/ou Aço. Os materiais devem estar em armazéns concluídos a até ${LINK_RADIUS} tiles da construção.`;
+        } else if (body.error === 'warehouse_required') {
+          error = `O Galpão precisa ficar a até ${LINK_RADIUS} tiles de um armazém próprio concluído.`;
         } else if (body.error === 'invalid_work_settings') {
           error = `Informe funcionários desejados (até o máximo da construção), salário (C$ 0 a C$ ${MAX_WAGE.toLocaleString('pt-BR')}, com até 2 casas decimais) e carga horária de ${MIN_WORK_HOURS} a ${MAX_WORK_HOURS} horas.`;
         } else if (body.error === 'harvest_in_progress') {
@@ -1980,8 +1987,18 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       return;
     }
     if (linkingFromId && linkingFromId !== building.id) {
-      if (!isStorageBuilding(building.type)) {
-        setWorkSettingsError('Escolha um armazém ou silo para criar o vínculo.');
+      const linkSource = residentialBuildings.find((item) => item.id === linkingFromId);
+      if (
+        !isStorageBuilding(building.type) ||
+        (linkSource &&
+          isWarehouseExtension(linkSource.type) &&
+          building.type !== 'warehouse')
+      ) {
+        setWorkSettingsError(
+          linkSource && isWarehouseExtension(linkSource.type)
+            ? 'O Galpão só pode ser ligado a um armazém, não a um silo.'
+            : 'Escolha um armazém ou silo para criar o vínculo.',
+        );
         return;
       }
       void linkWarehouse(linkingFromId, building.id);
@@ -2633,6 +2650,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       not_on_water: 'O Pesqueiro precisa ter pelo menos um tile sobre a água.',
       not_adjacent_to_water: 'A Coleta de Sal precisa ficar ao lado de um tile de água.',
       warehouse_out_of_range: `O armazém precisa estar a até ${LINK_RADIUS} tiles da construção.`,
+      warehouse_required: `O Galpão precisa ficar a até ${LINK_RADIUS} tiles de um armazém próprio concluído.`,
       building_overlap: 'A residência não pode ocupar o espaço de outra construção.',
       road_overlap: 'A residência não pode ocupar o espaço de uma estrada.',
       not_adjacent_to_road: 'A residência precisa ficar ao lado de uma estrada.',
@@ -3020,21 +3038,21 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
           </div>
           <div
             className="player-resources"
-            aria-label={`Materiais nos armazéns próprios a até ${LINK_RADIUS} tiles da área visível: Madeira ${localResources?.wood ?? 'indisponível'}, Pedra ${localResources?.stone ?? 'indisponível'}, Ferro ${localResources?.iron ?? 'indisponível'} e Aço ${localResources?.steel ?? 'indisponível'}`}
+            aria-label={`Materiais nos armazéns próprios e Galpões ligados a até ${LINK_RADIUS} tiles da área visível: Madeira ${localResources?.wood ?? 'indisponível'}, Pedra ${localResources?.stone ?? 'indisponível'}, Ferro ${localResources?.iron ?? 'indisponível'} e Aço ${localResources?.steel ?? 'indisponível'}`}
           >
-            <span title="Madeira nos armazéns próximos">
+            <span title="Madeira nos armazéns e Galpões ligados próximos">
               <img src="/products/madeira.jxl" alt="" />
               {localResources ? localResources.wood.toLocaleString('pt-BR') : '—'}
             </span>
-            <span title="Pedra nos armazéns próximos">
+            <span title="Pedra nos armazéns e Galpões ligados próximos">
               <img src="/products/pedra.jxl" alt="" />
               {localResources ? localResources.stone.toLocaleString('pt-BR') : '—'}
             </span>
-            <span title="Ferro nos armazéns próximos">
+            <span title="Ferro nos armazéns e Galpões ligados próximos">
               <img src="/products/ferro.jxl" alt="" />
               {localResources ? localResources.iron.toLocaleString('pt-BR') : '—'}
             </span>
-            <span title="Aço nos armazéns próximos">
+            <span title="Aço nos armazéns e Galpões ligados próximos">
               <img src="/products/aco.jxl" alt="" />
               {localResources ? localResources.steel.toLocaleString('pt-BR') : '—'}
             </span>

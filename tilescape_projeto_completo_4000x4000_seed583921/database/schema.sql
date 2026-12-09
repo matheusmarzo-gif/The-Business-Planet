@@ -426,7 +426,7 @@ ALTER TABLE all_buildings
       'shop_olive_oil', 'shop_tobacco', 'shop_alcohol', 'shop_wine',
       'shop_tincture', 'shop_carpet', 'shop_porcelain', 'shop_artwork',
       'shop_jewelry', 'shop_rarities',
-      'warehouse', 'silo', 'fishery', 'salt_gatherer', 'lumber_mill', 'quarry',
+      'warehouse', 'silo', 'galpao', 'fishery', 'salt_gatherer', 'lumber_mill', 'quarry',
       'iron_mine', 'gold_mine', 'silver_mine', 'toolmaker', 'sugar_mill',
       'charcoal_works', 'flour_mill',
       'bread_factory', 'cheese_factory', 'chocolate_factory', 'steelworks',

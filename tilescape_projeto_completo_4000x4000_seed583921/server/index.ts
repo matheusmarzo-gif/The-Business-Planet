@@ -45,6 +45,7 @@ import {
   getResidencePlacementError,
   isRentIncreaseWithinCityAverageStepLimit,
   isStorageBuilding,
+  isWarehouseExtension,
   canStoreProduct,
   isPlayerBuildableConstructionType,
   planConstructionMaterialWithdrawals,
@@ -7017,7 +7018,9 @@ async function runDailyEmployment(): Promise<boolean> {
           const definition = getResidenceDefinition(buildingState?.building_type ?? '');
           const genericInput =
             transfer.direction === 'in' &&
-            definition?.inputCapacities?.[transfer.productId] !== undefined &&
+            (definition?.inputCapacities?.[transfer.productId] !== undefined ||
+              (isWarehouseExtension(buildingState?.building_type ?? '') &&
+                definition?.allowedStorageProductIds?.includes(transfer.productId) === true)) &&
             (!definition.selectableInputProductIds ||
               buildingState?.selectedInputProductId === transfer.productId);
           const kind = definition?.kind;
@@ -8721,6 +8724,7 @@ async function createResidentialBuilding(
   error:
     | ResidencePlacementError
     | 'insufficient_materials'
+    | 'warehouse_required'
     | 'city_tile_limit'
     | 'world_tile_limit'
     | 'wrong_municipality'
@@ -8835,6 +8839,37 @@ async function createResidentialBuilding(
       return { building: null, error: tileLimitError };
     }
 
+    let extensionWarehouseId: string | null = null;
+    if (isWarehouseExtension(type)) {
+      const constructionCenterX = position.x + definition.width / 2;
+      const constructionCenterY = position.y + definition.height / 2;
+      const { rows: nearbyWarehouses } = await client.query<{ id: string }>(
+        `SELECT warehouse.id
+         FROM all_buildings AS warehouse
+         WHERE warehouse.building_type = 'warehouse'
+           AND warehouse.status = 'completed'
+           AND warehouse.created_by = $1
+           AND POWER(warehouse.tile_x + $4 - $2, 2)
+             + POWER(warehouse.tile_y + $4 - $3, 2) <= $5
+         ORDER BY POWER(warehouse.tile_x + $4 - $2, 2)
+             + POWER(warehouse.tile_y + $4 - $3, 2), warehouse.id
+         LIMIT 1
+         FOR SHARE`,
+        [
+          userId,
+          constructionCenterX,
+          constructionCenterY,
+          RESIDENCES.warehouse.width / 2,
+          LINK_RADIUS * LINK_RADIUS,
+        ],
+      );
+      if (!nearbyWarehouses[0]) {
+        await client.query('ROLLBACK');
+        return { building: null, error: 'warehouse_required' };
+      }
+      extensionWarehouseId = nearbyWarehouses[0].id;
+    }
+
     const constructionUnitCosts = await getEstimatedMaterialUnitCosts(client, userId);
     const constructionInvestment = estimateConstructionMaterialValue(
       definition.cost,
@@ -8848,18 +8883,42 @@ async function createResidentialBuilding(
         building_id: string;
         product_id: 'wood' | 'stone' | 'iron' | 'steel';
         quantity: number;
+        source_type: 'warehouse' | 'galpao';
       }>(
-        `SELECT warehouse.id AS building_id, stock.product_id, stock.quantity
-         FROM all_buildings AS warehouse
-         JOIN warehouse_stock AS stock ON stock.building_id = warehouse.id
-         WHERE warehouse.building_type = 'warehouse'
-           AND warehouse.status = 'completed'
-           AND warehouse.created_by = $1
-           AND stock.product_id IN ('wood', 'stone', 'iron', 'steel')
-           AND POWER(warehouse.tile_x + $4 - $2, 2)
-             + POWER(warehouse.tile_y + $4 - $3, 2) <= $5
-         ORDER BY POWER(warehouse.tile_x + $4 - $2, 2)
-             + POWER(warehouse.tile_y + $4 - $3, 2), warehouse.id`,
+        `WITH nearby_warehouses AS (
+           SELECT warehouse.id, warehouse.tile_x, warehouse.tile_y,
+                  POWER(warehouse.tile_x + $4 - $2, 2)
+                    + POWER(warehouse.tile_y + $4 - $3, 2) AS distance_squared
+           FROM all_buildings AS warehouse
+           WHERE warehouse.building_type = 'warehouse'
+             AND warehouse.status = 'completed'
+             AND warehouse.created_by = $1
+             AND POWER(warehouse.tile_x + $4 - $2, 2)
+               + POWER(warehouse.tile_y + $4 - $3, 2) <= $5
+         ),
+         available_materials AS (
+           SELECT warehouse.id AS parent_warehouse_id, warehouse.id AS building_id,
+                  'warehouse'::text AS source_type, warehouse.distance_squared,
+                  0 AS source_priority, stock.product_id, stock.quantity
+           FROM nearby_warehouses AS warehouse
+           JOIN warehouse_stock AS stock ON stock.building_id = warehouse.id
+           WHERE stock.product_id IN ('wood', 'stone', 'iron', 'steel')
+           UNION ALL
+           SELECT warehouse.id AS parent_warehouse_id, galpao.id AS building_id,
+                  'galpao'::text AS source_type, warehouse.distance_squared,
+                  1 AS source_priority, stock.product_id, stock.quantity
+           FROM nearby_warehouses AS warehouse
+           JOIN building_warehouse_links AS link ON link.warehouse_id = warehouse.id
+           JOIN all_buildings AS galpao
+             ON galpao.id = link.building_id
+            AND galpao.building_type = 'galpao'
+            AND galpao.status = 'completed'
+           JOIN building_input_stock AS stock ON stock.building_id = galpao.id
+           WHERE stock.product_id IN ('wood', 'stone', 'iron', 'steel')
+         )
+         SELECT building_id, product_id, quantity, source_type
+         FROM available_materials
+         ORDER BY distance_squared, parent_warehouse_id, source_priority, building_id`,
         [
           userId,
           constructionCenterX,
@@ -8880,13 +8939,24 @@ async function createResidentialBuilding(
         await client.query('ROLLBACK');
         return { building: null, error: 'insufficient_materials' };
       }
+      const sourceTypeByBuilding = new Map(
+        materialRows.map((row) => [row.building_id, row.source_type]),
+      );
       for (const withdrawal of withdrawals) {
-        const { rowCount } = await client.query(
-          `UPDATE warehouse_stock
-           SET quantity = quantity - $3
-           WHERE building_id = $1 AND product_id = $2 AND quantity >= $3`,
-          [withdrawal.buildingId, withdrawal.productId, withdrawal.quantity],
-        );
+        const { rowCount } =
+          sourceTypeByBuilding.get(withdrawal.buildingId) === 'galpao'
+            ? await client.query(
+                `UPDATE building_input_stock
+                 SET quantity = quantity - $3
+                 WHERE building_id = $1 AND product_id = $2 AND quantity >= $3`,
+                [withdrawal.buildingId, withdrawal.productId, withdrawal.quantity],
+              )
+            : await client.query(
+                `UPDATE warehouse_stock
+                 SET quantity = quantity - $3
+                 WHERE building_id = $1 AND product_id = $2 AND quantity >= $3`,
+                [withdrawal.buildingId, withdrawal.productId, withdrawal.quantity],
+              );
         if (rowCount !== 1) {
           throw new Error('O estoque de materiais mudou durante o início da construção.');
         }
@@ -8911,6 +8981,7 @@ async function createResidentialBuilding(
     const buildingNumber = numberRows[0]?.last_number;
     if (!buildingNumber) throw new Error('Não foi possível atribuir o número da construção.');
 
+    const buildingId = randomUUID();
     const { rows } = await client.query<ResidentialBuildingRow>(
       `INSERT INTO all_buildings
          (id, building_type, building_number, tile_x, tile_y, city_id, status, completed_at, created_by,
@@ -8918,7 +8989,7 @@ async function createResidentialBuilding(
        VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $7 = 'completed' THEN clock_timestamp() ELSE NULL END, $8, $9, GREATEST(10, $10), $11)
        RETURNING ${ALL_BUILDING_COLUMNS}`,
       [
-        randomUUID(),
+        buildingId,
         type,
         buildingNumber,
         position.x,
@@ -8931,9 +9002,25 @@ async function createResidentialBuilding(
         definition.defaultPrice ?? 10,
       ],
     );
+    let createdBuilding = rows[0];
+    if (extensionWarehouseId) {
+      await client.query(
+        `INSERT INTO building_warehouse_links (building_id, warehouse_id)
+         VALUES ($1, $2)`,
+        [buildingId, extensionWarehouseId],
+      );
+      const { rows: linkedRows } = await client.query<ResidentialBuildingRow>(
+        `UPDATE all_buildings
+         SET warehouse_id = $2
+         WHERE id = $1
+         RETURNING ${ALL_BUILDING_COLUMNS}`,
+        [buildingId, extensionWarehouseId],
+      );
+      createdBuilding = linkedRows[0];
+    }
     await recordPlayerInvestment(client, userId, constructionInvestment, 'construction');
     await client.query('COMMIT');
-    return { building: mapResidentialBuilding(rows[0]), error: null };
+    return { building: mapResidentialBuilding(createdBuilding), error: null };
   } catch (error) {
     await client.query('ROLLBACK').catch((rollbackError: unknown) => {
       console.error('Não foi possível reverter o início da construção residencial:', rollbackError);
@@ -10863,19 +10950,43 @@ async function start() {
     }
     void pool
       .query<{ wood: number; stone: number; iron: number; steel: number }>(
-        `SELECT
-           COALESCE(SUM(stock.quantity) FILTER (WHERE stock.product_id = 'wood'), 0)::int AS wood,
-           COALESCE(SUM(stock.quantity) FILTER (WHERE stock.product_id = 'stone'), 0)::int AS stone,
-           COALESCE(SUM(stock.quantity) FILTER (WHERE stock.product_id = 'iron'), 0)::int AS iron,
-           COALESCE(SUM(stock.quantity) FILTER (WHERE stock.product_id = 'steel'), 0)::int AS steel
-         FROM all_buildings AS warehouse
-         LEFT JOIN warehouse_stock AS stock ON stock.building_id = warehouse.id
-         WHERE warehouse.building_type = 'warehouse'
-           AND warehouse.status = 'completed'
-           AND warehouse.created_by = $1
-           AND POWER(warehouse.tile_x + $4 - $2, 2)
-             + POWER(warehouse.tile_y + $4 - $3, 2) <= 3600`,
-        [userId, x, y, RESIDENCES.warehouse.width / 2],
+        `WITH nearby_warehouses AS (
+           SELECT warehouse.id
+           FROM all_buildings AS warehouse
+           WHERE warehouse.building_type = 'warehouse'
+             AND warehouse.status = 'completed'
+             AND warehouse.created_by = $1
+             AND POWER(warehouse.tile_x + $4 - $2, 2)
+               + POWER(warehouse.tile_y + $4 - $3, 2) <= $5
+         ),
+         resources AS (
+           SELECT stock.product_id, stock.quantity
+           FROM nearby_warehouses AS warehouse
+           JOIN warehouse_stock AS stock ON stock.building_id = warehouse.id
+           UNION ALL
+           SELECT stock.product_id, stock.quantity
+           FROM nearby_warehouses AS warehouse
+           JOIN building_warehouse_links AS link ON link.warehouse_id = warehouse.id
+           JOIN all_buildings AS galpao
+             ON galpao.id = link.building_id
+            AND galpao.building_type = 'galpao'
+            AND galpao.status = 'completed'
+           JOIN building_input_stock AS stock ON stock.building_id = galpao.id
+           WHERE stock.product_id IN ('wood', 'stone', 'iron', 'steel')
+         )
+         SELECT
+           COALESCE(SUM(quantity) FILTER (WHERE product_id = 'wood'), 0)::int AS wood,
+           COALESCE(SUM(quantity) FILTER (WHERE product_id = 'stone'), 0)::int AS stone,
+           COALESCE(SUM(quantity) FILTER (WHERE product_id = 'iron'), 0)::int AS iron,
+           COALESCE(SUM(quantity) FILTER (WHERE product_id = 'steel'), 0)::int AS steel
+         FROM resources`,
+        [
+          userId,
+          x,
+          y,
+          RESIDENCES.warehouse.width / 2,
+          LINK_RADIUS * LINK_RADIUS,
+        ],
       )
       .then(({ rows }) => response.json(rows[0]))
       .catch((error: unknown) => {
@@ -15378,7 +15489,12 @@ async function start() {
           response.status(403).json({ error: 'residence_not_owned' });
           return;
         }
-        if (!canLinkToWarehouse(source.building_type) || source.status !== 'completed') {
+        const warehouseExtension = isWarehouseExtension(source.building_type);
+        if (
+          !canLinkToWarehouse(source.building_type) ||
+          source.status !== 'completed' ||
+          (warehouseExtension && (!link.warehouseId || !link.linked))
+        ) {
           await client.query('ROLLBACK');
           response.status(400).json({ error: 'invalid_warehouse_link' });
           return;
@@ -15397,7 +15513,12 @@ async function start() {
             [link.warehouseId],
           );
           const target = targets[0];
-          if (!target || !isStorageBuilding(target.building_type) || target.status !== 'completed') {
+          if (
+            !target ||
+            !isStorageBuilding(target.building_type) ||
+            (warehouseExtension && target.building_type !== 'warehouse') ||
+            target.status !== 'completed'
+          ) {
             await client.query('ROLLBACK');
             response.status(400).json({ error: 'invalid_warehouse_link' });
             return;
@@ -15418,6 +15539,12 @@ async function start() {
             return;
           }
           if (link.linked) {
+            if (warehouseExtension) {
+              await client.query(
+                'DELETE FROM building_warehouse_links WHERE building_id = $1',
+                [request.params.id],
+              );
+            }
             await client.query(
               `INSERT INTO building_warehouse_links (building_id, warehouse_id)
                VALUES ($1, $2) ON CONFLICT DO NOTHING`,
@@ -15505,6 +15632,23 @@ async function start() {
           await client.query('ROLLBACK');
           response.status(403).json({ error: 'residence_not_owned' });
           return;
+        }
+        if (building.building_type === 'warehouse') {
+          const { rows: extensionRows } = await client.query<{ has_extension: boolean }>(
+            `SELECT EXISTS (
+               SELECT 1
+               FROM building_warehouse_links AS link
+               JOIN all_buildings AS galpao ON galpao.id = link.building_id
+               WHERE link.warehouse_id = $1
+                 AND galpao.building_type = 'galpao'
+             ) AS has_extension`,
+            [building.id],
+          );
+          if (extensionRows[0]?.has_extension) {
+            await client.query('ROLLBACK');
+            response.status(409).json({ error: 'warehouse_has_extension' });
+            return;
+          }
         }
         const definition = getResidenceDefinition(building.building_type);
         if (!definition) throw new Error(`Tipo de construção inválido: ${building.building_type}`);
@@ -16043,6 +16187,27 @@ async function start() {
            FOR UPDATE`,
           [city.id],
         );
+        const { rows: extensionLinkRows } = await client.query<{
+          has_external_extension: boolean;
+        }>(
+          `SELECT EXISTS (
+             SELECT 1
+             FROM building_warehouse_links AS link
+             JOIN all_buildings AS galpao ON galpao.id = link.building_id
+             JOIN all_buildings AS warehouse ON warehouse.id = link.warehouse_id
+             WHERE galpao.building_type = 'galpao'
+               AND (
+                 (galpao.city_id = $1 AND warehouse.city_id IS DISTINCT FROM $1)
+                 OR (warehouse.city_id = $1 AND galpao.city_id IS DISTINCT FROM $1)
+               )
+           ) AS has_external_extension`,
+          [city.id],
+        );
+        if (extensionLinkRows[0]?.has_external_extension) {
+          await client.query('ROLLBACK');
+          response.status(409).json({ error: 'city_has_linked_warehouse_extension' });
+          return;
+        }
         const costsByPlayer = new Map<string, Map<string, number>>();
         const demolitionValues = new Map<string, number>();
         for (const building of buildings) {

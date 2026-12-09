@@ -1,6 +1,7 @@
 import { PRODUCTS } from './product.js';
 import {
   canStoreProduct,
+  isWarehouseExtension,
   getResidenceDefinition,
   RESIDENCES,
   type ResidenceType,
@@ -42,15 +43,18 @@ export function applyTransferToLinkedBuilding(
 ): void {
   const definition = getResidenceDefinition(building.type);
   const delta = transfer.direction === 'out' ? -transfer.quantity : transfer.quantity;
+  const isConfiguredInput =
+    definition?.inputCapacities?.[transfer.productId] !== undefined &&
+    (!definition.selectableInputProductIds ||
+      building.selectedInputProductId === transfer.productId);
+  const isWarehouseExtensionInput =
+    isWarehouseExtension(building.type) &&
+    definition?.allowedStorageProductIds?.includes(transfer.productId) === true;
   if (transfer.direction === 'out') {
     building.stock += delta;
   } else if (definition?.kind === 'shop') {
     building.stock += delta;
-  } else if (
-    definition?.inputCapacities?.[transfer.productId] !== undefined &&
-    (!definition.selectableInputProductIds ||
-      building.selectedInputProductId === transfer.productId)
-  ) {
+  } else if (isConfiguredInput || isWarehouseExtensionInput) {
     building.inputStocks = {
       ...building.inputStocks,
       [transfer.productId]:
@@ -179,6 +183,9 @@ function getActiveInputProductIds(
   definition: NonNullable<ReturnType<typeof getResidenceDefinition>>,
   selectedInputProductId?: string | null,
 ): string[] {
+  if (isWarehouseExtension(definition.type)) {
+    return [...(definition.allowedStorageProductIds ?? [])];
+  }
   const selectable = definition.selectableInputProductIds;
   if (selectable) {
     return selectedInputProductId && selectable.includes(selectedInputProductId)
@@ -267,6 +274,31 @@ export function planTransfersDetailed(
   const transfers: Transfer[] = [];
   const attempts: TransferAttempt[] = [];
   const sorted = [...links].sort((a, b) => a.buildingId.localeCompare(b.buildingId));
+  const plannedExtensionStocks = new Map(
+    links
+      .filter((link) => isWarehouseExtension(link.type))
+      .map((link) => [link.buildingId, new Map(Object.entries(link.inputStocks ?? {}))]),
+  );
+  const extensionUsedM3 = (link: LogisticsLink) =>
+    PRODUCTS.reduce(
+      (total, product) =>
+        total +
+        (plannedExtensionStocks.get(link.buildingId)?.get(product.id) ?? 0) * product.volumeM3,
+      0,
+    );
+  const extensionFreeUnits = (link: LogisticsLink, productId: string) => {
+    const definition = getResidenceDefinition(link.type);
+    const product = PRODUCTS.find((item) => item.id === productId);
+    if (!definition || !product || product.volumeM3 <= 0) return 0;
+    return Math.max(
+      0,
+      Math.floor(
+        ((definition.storageCapacityM3 ?? 0) - extensionUsedM3(link)) /
+          product.volumeM3 +
+          1e-9,
+      ),
+    );
+  };
   const usedM3 = () =>
     PRODUCTS.reduce((sum, product) => sum + (stock.get(product.id) ?? 0) * product.volumeM3, 0);
 
@@ -283,9 +315,13 @@ export function planTransfersDetailed(
       !product ||
       (warehouse.allowedProductIds && !warehouse.allowedProductIds.includes(product.id))
     ) return;
-    const isGenericInput = input !== undefined && definition.inputCapacities?.[input] !== undefined;
+    const isGenericInput =
+      input !== undefined &&
+      (definition.inputCapacities?.[input] !== undefined ||
+        (isWarehouseExtension(link.type) &&
+          definition.allowedStorageProductIds?.includes(input) === true));
     const currentInputStock = isGenericInput
-      ? link.inputStocks?.[input]
+      ? plannedExtensionStocks.get(link.buildingId)?.get(input) ?? link.inputStocks?.[input]
       : input === 'tools'
         ? link.toolStock
         : input === 'wood'
@@ -313,7 +349,12 @@ export function planTransfersDetailed(
     const inWarehouse = stock.get(product.id) ?? 0;
     const unitDemand = getTransportDemand(product.id, 1);
     const affordable = Math.floor(points / unitDemand + 1e-9);
-    const wanted = direction === 'out' ? current : Math.max(0, capacity - current);
+    const wanted =
+      direction === 'out'
+        ? current
+        : isWarehouseExtension(link.type) && input !== undefined
+          ? extensionFreeUnits(link, product.id)
+          : Math.max(0, capacity - current);
     const availableForTransfer = Math.max(
       0,
       inWarehouse - (warehouse.minimumStock.get(product.id) ?? 0),
@@ -344,6 +385,10 @@ export function planTransfersDetailed(
     if (quantity <= 0) return;
     points -= quantity * unitDemand;
     stock.set(product.id, inWarehouse + (direction === 'out' ? quantity : -quantity));
+    if (direction === 'in' && isWarehouseExtension(link.type)) {
+      const extensionStocks = plannedExtensionStocks.get(link.buildingId);
+      if (extensionStocks) extensionStocks.set(product.id, current + quantity);
+    }
     transfers.push({ buildingId: link.buildingId, productId: product.id, quantity, direction });
   };
 
@@ -398,13 +443,67 @@ export function planTransfersDetailed(
         );
       }
       if (definition) {
-        for (const productId of getActiveInputProductIds(definition, link.selectedInputProductId)) {
-          addDemand(
-            link,
-            productId,
-            getStockCapacity(definition, `input:${productId}`, link.stockLevels) -
-              (link.inputStocks?.[productId] ?? 0),
+        if (isWarehouseExtension(link.type)) {
+          const freeM3 = Math.max(
+            0,
+            (definition.storageCapacityM3 ?? 0) - extensionUsedM3(link),
           );
+          const availableProducts = getActiveInputProductIds(
+            definition,
+            link.selectedInputProductId,
+          )
+            .map((productId) => ({
+              productId,
+              available: Math.max(
+                0,
+                (stock.get(productId) ?? 0) -
+                  (warehouse.minimumStock.get(productId) ?? 0),
+              ),
+              volumeM3: PRODUCTS.find((product) => product.id === productId)?.volumeM3 ?? 0,
+              quantity: 0,
+            }))
+            .filter((product) => product.available > 0 && product.volumeM3 > 0);
+          const totalAvailableM3 = availableProducts.reduce(
+            (total, product) => total + product.available * product.volumeM3,
+            0,
+          );
+          const targetM3 = Math.min(freeM3, totalAvailableM3);
+          if (targetM3 > 0 && totalAvailableM3 > 0) {
+            let allocatedM3 = 0;
+            for (const product of availableProducts) {
+              product.quantity = Math.min(
+                product.available,
+                Math.floor(
+                  (targetM3 * product.available * product.volumeM3) /
+                    totalAvailableM3 /
+                    product.volumeM3 +
+                    1e-9,
+                ),
+              );
+              allocatedM3 += product.quantity * product.volumeM3;
+            }
+            let remainingM3 = Math.max(0, freeM3 - allocatedM3);
+            for (const product of availableProducts) {
+              const extra = Math.min(
+                product.available - product.quantity,
+                Math.floor(remainingM3 / product.volumeM3 + 1e-9),
+              );
+              product.quantity += extra;
+              remainingM3 -= extra * product.volumeM3;
+            }
+            for (const product of availableProducts) {
+              addDemand(link, product.productId, product.quantity);
+            }
+          }
+        } else {
+          for (const productId of getActiveInputProductIds(definition, link.selectedInputProductId)) {
+            addDemand(
+              link,
+              productId,
+              getStockCapacity(definition, `input:${productId}`, link.stockLevels) -
+                (link.inputStocks?.[productId] ?? 0),
+            );
+          }
         }
       }
     }

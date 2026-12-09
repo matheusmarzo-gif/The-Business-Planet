@@ -675,6 +675,18 @@ mapeamento e verificar todas as curvas.
   Cevada, Batata, Milho, Arroz, Fruta, Especiarias, Cacau, Cana, Azeitona, Uva,
   Fumo, Algodão e Lã; a restrição também é aplicada a transferências locais/manuais,
   compras e vendas. Sprite `public/buildings/industrial/silo.png`.
+- `galpao` (categoria Indústrias, `kind: 'industry'`, área rural, estrada
+  adjacente) ocupa 5 × 5, não emprega funcionários e armazena até 400 m³
+  compartilhados entre Madeira, Pedra, Ferro e Aço. Custa 300 madeiras, 60
+  pedras e 40.000 Work Points. A construção exige um armazém próprio concluído
+  a até 60 tiles e cria um vínculo único com o mais próximo; o proprietário pode
+  trocar o vínculo pelo painel do Galpão. O transporte diário reutiliza a
+  logística do armazém e seus Work Points, gravando o estoque em
+  `building_input_stock`. Esse estoque fica disponível para construções dentro
+  do raio do armazém vinculado, mas o Galpão não é um armazém comercial e não
+  participa de compras/vendas. A demolição do armazém ligado é bloqueada até
+  trocar o vínculo ou demolir o Galpão. Sprite
+  `public/buildings/industrial/galpao.jxl`.
 - `shop_rice` (categoria Comerciais, área urbana, `kind: 'shop'`) também usa o
   catálogo e a tabela `all_buildings`: 2 × 2, até 1 funcionário,
   estoque máximo de 5 de Arroz, 10 madeiras e 5 pedras, 5.000 Work Points.
@@ -811,7 +823,8 @@ mapeamento e verificar todas as curvas.
   básica, intermediária, avançada e de bens é simulado nas lojas e considera
   somente moradores empregados.
 - `GET /api/player/resources?x=&y=` agrega Madeira, Pedra, Ferro e Aço dos
-  armazéns concluídos do próprio usuário em até 60 tiles do centro da câmera. A
+  armazéns concluídos do próprio usuário em até 60 tiles do centro da câmera,
+  incluindo os estoques dos Galpões ligados a esses armazéns. A
   barra superior atualiza esses totais quando a área muda e em intervalo regular.
 - A antiga barra lateral com dados do mundo foi removida. Fora dos modos de
   construção/demolição, clicar em uma residência abre `ResidencePanel`
@@ -1278,7 +1291,9 @@ mapeamento e verificar todas as curvas.
   em campos de formulário).
 - Vínculos logísticos (`src/types/logistics.ts`): `building_warehouse_links`
   permite ligar uma construção produtora ou comercial concluída a vários
-  armazéns/silos concluídos do mesmo dono, a até 60 tiles. O endpoint
+  armazéns/silos concluídos do mesmo dono, a até 60 tiles. O Galpão é a exceção:
+  mantém um único vínculo a um armazém (nunca silo), escolhido automaticamente
+  pelo menor raio ao ser construído; o dono pode substituí-lo pelo painel. O endpoint
   `PUT /api/residential-buildings/:id/warehouse-link` adiciona um vínculo com
   `{warehouseId}`, remove um vínculo com `{warehouseId, linked:false}` ou limpa
   todos com `{warehouseId:null}`; o servidor valida dono, tipo, status e distância
@@ -1331,7 +1346,9 @@ mapeamento e verificar todas as curvas.
   Work Points no `warehouse_demand`. Destinos não armazéns só recebem produtos
   para os quais tenham estoque de saída ou capacidade de insumo configurados.
   Insumos genéricos ficam em `building_input_stock`; o Moinho demanda somente o
-  produto salvo em `all_buildings.selected_input_product_id`.
+  produto salvo em `all_buildings.selected_input_product_id`. O Galpão usa essa
+  mesma tabela para armazenar os quatro materiais de construção, com limite
+  agregado de 400 m³ e distribuição do espaço entre os materiais disponíveis.
   Falhas técnicas na execução retornam uma referência, a etapa e uma categoria
   segura do erro; os logs do servidor associam essa referência ao erro técnico
   completo, sem expor detalhes do banco ao cliente.
@@ -1372,7 +1389,7 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `GET /api/rankings?days=30\|365` | Autenticado | Retorna rankings globais com os 30 primeiros e a posição do jogador atual, se estiver fora do top 30: valor estimado da empresa, área total das construções, quantidade de tiles de estrada, vendas/produção por produto, lucro e investimentos no período selecionado. |
 | `PUT /api/residential-buildings/:id/farm-automation` | Dono da fazenda agrícola concluída | Valida e salva meses de replantio e limites de trabalhadores por fase; desativar mantém as preferências e o ciclo atual, mas interrompe novos plantios automáticos. |
 | `PATCH /api/residential-buildings/:id/input-product` | Dono do Moinho concluído | Seleciona trigo, cevada ou milho; descarta o estoque de outro insumo na mesma transação e publica a seleção/estoques. |
-| `GET /api/player/resources?x=&y=` | Autenticado | Retorna `{ wood, stone }` dos armazéns concluídos do jogador em até 60 tiles das coordenadas validadas. |
+| `GET /api/player/resources?x=&y=` | Autenticado | Retorna Madeira, Pedra, Ferro e Aço dos armazéns concluídos do jogador em até 60 tiles das coordenadas validadas, incluindo estoques de Galpões ligados a esses armazéns. |
 | `GET /api/residential-buildings/:id/warehouse-log` | Dono do armazém | Retorna `{ days: [{ day, workPoints }], events: [{ day, buildingType, productId, direction, wanted, moved, reason, errorDetail }] }` do armazém (tabela `warehouse_transport_log`, gravada às 00:00 na etapa de transporte, 30 dias; `reason` = `desired_reached`/`no_space`/`no_work_points`/`warehouse_empty` quando moveu menos que o desejado; erros internos registram etapa e detalhe em `errorDetail`). |
 | `GET /api/residential-buildings/:id/warehouse` | Autenticado | Retorna configurações por produto (`minimumStock`, `maximumStock` numérico ou `null` para `MAX`, valor e modo), estoque, preço médio local ponderado por oferta acima do mínimo e custo estimado unitário (custo do jogador, com média de venda da cidade como fallback); espaço ocupado é calculado no cliente. |
 | `PUT /api/residential-buildings/:id/warehouse/automation` | Dono de armazém/silo concluído | Salva `{ collectorActive, supplierActive }`; as duas opções estão disponíveis em ambos os tipos. |

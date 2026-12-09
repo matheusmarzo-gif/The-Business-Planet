@@ -19,6 +19,7 @@ import {
   supportsLocalDemand,
   getMaxWorkPointsMode,
   getResidentialBuildingName,
+  isWarehouseExtension,
   type ResidentialBuilding,
   type ResidenceType,
 } from '../types/residence';
@@ -562,6 +563,28 @@ export default function ResidencePanel({
     (total, product) => total + (warehouseStock.get(product.id) ?? 0) * product.volumeM3,
     0,
   );
+  const extensionUsedM3 = (definition.allowedStorageProductIds ?? []).reduce(
+    (total, productId) =>
+      total +
+      (building.inputStocks[productId] ?? 0) *
+        (PRODUCTS.find((product) => product.id === productId)?.volumeM3 ?? 0),
+    0,
+  );
+  const extensionStorageRows: PanelDetailRow[] = isWarehouseExtension(building.type)
+    ? [
+        detailRow(
+          'Espaço ocupado',
+          `${number.format(Math.round(extensionUsedM3 * 1000) / 1000)} / ${number.format(definition.storageCapacityM3 ?? 0)} m³`,
+        ),
+        ...(definition.allowedStorageProductIds ?? []).map((productId) => {
+          const product = PRODUCTS.find((entry) => entry.id === productId);
+          return detailRow(
+            `Estoque de ${product?.name ?? productId}`,
+            number.format(building.inputStocks[productId] ?? 0),
+          );
+        }),
+      ]
+    : [];
   const stockRows: PanelDetailRow[] = getStockCapacitySlots(
     definition,
     building.selectedInputProductId,
@@ -615,6 +638,7 @@ export default function ResidencePanel({
       : isFarm
         ? [
             ...jobRows,
+            ...extensionStorageRows,
             ...(definition.kind === 'warehouse'
               ? [detailRow(
                   'Espaço ocupado',
@@ -862,11 +886,12 @@ export default function ResidencePanel({
           </button>
         </>
       )}
-      {building.status === 'completed' && supportsLocalDemand(definition.kind) && (
-        <button type="button" className="warehouse-open" onClick={onOpenLocalDemand}>
-          Demanda Local
-        </button>
-      )}
+      {building.status === 'completed' &&
+        supportsLocalDemand(definition.kind, building.type) && (
+          <button type="button" className="warehouse-open" onClick={onOpenLocalDemand}>
+            Demanda Local
+          </button>
+        )}
       {building.status === 'completed' &&
         definition.kind === 'shop' &&
         definition.stockProductId && (
@@ -874,7 +899,9 @@ export default function ResidencePanel({
             Ver concorrência
           </button>
         )}
-      {['farm', 'resource', 'fishery', 'workshop', 'industry'].includes(definition.kind) && building.status === 'completed' && (
+      {['farm', 'resource', 'fishery', 'workshop', 'industry'].includes(definition.kind) &&
+        !isWarehouseExtension(building.type) &&
+        building.status === 'completed' && (
         <button type="button" className="warehouse-open" onClick={onOpenProductionHistory}>
           Histórico de produção
         </button>
@@ -1100,13 +1127,18 @@ export default function ResidencePanel({
       )}
       {building.status === 'completed' && canLinkToWarehouse(building.type) && (
         <div className="warehouse-link">
-          <strong>Armazéns e silos ligados</strong>
+          <strong>
+            {isWarehouseExtension(building.type) ? 'Armazém vinculado' : 'Armazéns e silos ligados'}
+          </strong>
+          {isWarehouseExtension(building.type) && (
+            <p>O Galpão mantém um único vínculo; os materiais armazenados acompanham esse armazém.</p>
+          )}
           {linkedWarehouses.length > 0 ? (
             <ul>
               {linkedWarehouses.map((warehouse) => (
                 <li key={warehouse.id}>
                   <span>{warehouse.name}</span>
-                  {isOwner && (
+                  {isOwner && !isWarehouseExtension(building.type) && (
                     <button
                       type="button"
                       disabled={isSaving}
@@ -1119,22 +1151,31 @@ export default function ResidencePanel({
               ))}
             </ul>
           ) : (
-            <p>Esta construção não está ligada a nenhum armazém ou silo.</p>
+            <p>
+              {isWarehouseExtension(building.type)
+                ? 'O Galpão ainda não está ligado a um armazém.'
+                : 'Esta construção não está ligada a nenhum armazém ou silo.'}
+            </p>
           )}
           {isOwner && (
             isLinking ? (
               <button type="button" onClick={onCancelLink}>
-                Cancelar: clique em um armazém ou silo no mapa…
+                Cancelar: clique em{' '}
+                {isWarehouseExtension(building.type) ? 'um armazém' : 'um armazém ou silo'} no mapa…
               </button>
             ) : (
               <button type="button" disabled={isSaving} onClick={onStartLink}>
-                Ligar a outro armazém ou silo
+                {isWarehouseExtension(building.type)
+                  ? 'Trocar armazém vinculado'
+                  : 'Ligar a outro armazém ou silo'}
               </button>
             )
           )}
         </div>
       )}
-      {(building.status === 'under_construction' || isFarm || isSchool) && (
+      {(building.status === 'under_construction' ||
+        (isFarm && !isWarehouseExtension(building.type)) ||
+        isSchool) && (
         <form className="work-settings" onSubmit={submit}>
           {isSchool ? (
             <>

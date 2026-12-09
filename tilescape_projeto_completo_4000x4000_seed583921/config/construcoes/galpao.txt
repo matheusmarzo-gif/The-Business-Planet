@@ -1,0 +1,25 @@
+{
+  "type": "galpao",
+  "kind": "industry",
+  "requiredZone": "rural",
+  "requiresRoad": true,
+  "name": "Galpão",
+  "asset": "/buildings/industrial/galpao.jxl",
+  "width": 5,
+  "height": 5,
+  "capacity": 0,
+  "localAppeal": 0,
+  "cost": {
+    "wood": 300,
+    "stone": 60
+  },
+  "workPoints": 40000,
+  "maxWorkers": 0,
+  "storageCapacityM3": 400,
+  "allowedStorageProductIds": [
+    "wood",
+    "stone",
+    "iron",
+    "steel"
+  ]
+}

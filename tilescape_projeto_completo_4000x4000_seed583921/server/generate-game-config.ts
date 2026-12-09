@@ -102,6 +102,7 @@ const expectedBuildingIds = [
   'utilities_factory',
   'warehouse',
   'silo',
+  'galpao',
 ] as const;
 
 type JsonRecord = Record<string, unknown>;
@@ -294,13 +295,16 @@ function validateBuilding(value: JsonRecord, buildingId: string): void {
       const productIds = value.allowedStorageProductIds;
       const knownProductIds = new Set(PRODUCTS.map((product) => product.id));
       if (
-        value.kind !== 'warehouse' ||
+        (value.kind !== 'warehouse' &&
+          !(value.kind === 'industry' &&
+            typeof value.storageCapacityM3 === 'number' &&
+            value.storageCapacityM3 > 0)) ||
         !Array.isArray(productIds) ||
         productIds.length === 0 ||
         productIds.some((productId) => typeof productId !== 'string' || !knownProductIds.has(productId)) ||
         new Set(productIds).size !== productIds.length
       ) {
-        fail(path, '"allowedStorageProductIds" precisa listar produtos únicos existentes em um tipo warehouse.');
+        fail(path, '"allowedStorageProductIds" precisa listar produtos únicos existentes em um armazém ou armazenamento industrial.');
       }
     }
   }

@@ -60,11 +60,12 @@ export default function BuildingSummaryPanel({
           Ver consumo da casa
         </button>
       )}
-      {building.status === 'completed' && supportsLocalDemand(RESIDENCES[building.type].kind) && (
-        <button type="button" className="warehouse-open" onClick={onOpenLocalDemand}>
-          Demanda Local
-        </button>
-      )}
+      {building.status === 'completed' &&
+        supportsLocalDemand(RESIDENCES[building.type].kind, building.type) && (
+          <button type="button" className="warehouse-open" onClick={onOpenLocalDemand}>
+            Demanda Local
+          </button>
+        )}
       {building.status === 'completed' &&
         RESIDENCES[building.type].kind === 'shop' &&
         RESIDENCES[building.type].stockProductId && (

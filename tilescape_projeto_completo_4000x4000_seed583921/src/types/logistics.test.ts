@@ -11,7 +11,8 @@ import {
   type TradeWarehouse,
   type WarehouseLogistics,
 } from './logistics.js';
-import { canStoreProduct } from './residence.js';
+import { canStoreProduct, RESIDENCES } from './residence.js';
+import { PRODUCTS } from './product.js';
 
 function createWarehouse(
   id: string,
@@ -145,6 +146,57 @@ test('silos only hold their configured resources during local transport and ware
     quantity: 5,
     direction: 'in',
   }]);
+});
+
+test('Galpão receives only construction materials and respects its shared 400 m³ capacity', () => {
+  const plan = planTransfersDetailed(
+    {
+      stock: new Map([
+        ['wood', 1000],
+        ['stone', 1000],
+        ['iron', 1000],
+        ['steel', 1000],
+        ['rice', 100],
+      ]),
+      minimumStock: new Map(),
+      maximumStock: new Map(),
+      capacityM3: 1000,
+      workPoints: 1_000_000,
+    },
+    [{
+      buildingId: 'galpao',
+      type: 'galpao',
+      stock: 0,
+      inputStocks: {},
+    }],
+  );
+
+  assert.deepEqual(
+    plan.transfers.map(({ productId, quantity }) => [productId, quantity]),
+    [
+      ['wood', 1000],
+      ['stone', 1000],
+      ['iron', 1000],
+      ['steel', 1000],
+    ],
+  );
+  const volumeByProduct = new Map(PRODUCTS.map((product) => [product.id, product.volumeM3]));
+  const usedM3 = plan.transfers.reduce(
+    (total, transfer) =>
+      total + transfer.quantity * (volumeByProduct.get(transfer.productId) ?? Number.NaN),
+    0,
+  );
+  assert.equal(usedM3, RESIDENCES.galpao.storageCapacityM3);
+
+  const galpao = { buildingId: 'galpao', type: 'galpao' as const, stock: 0, inputStocks: {} };
+  applyTransferToLinkedBuilding(galpao, {
+    buildingId: 'galpao',
+    productId: 'wood',
+    quantity: 12,
+    direction: 'in',
+  });
+  assert.deepEqual(galpao.inputStocks, { wood: 12 });
+  assert.equal('woodStock' in galpao, false);
 
   const siloSeller = createWarehouse('silo', 'player-a', 'sell', 5, 20);
   siloSeller.type = 'silo';

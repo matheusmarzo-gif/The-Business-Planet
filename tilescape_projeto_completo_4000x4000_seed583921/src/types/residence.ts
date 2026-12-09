@@ -80,8 +80,8 @@ const LOCAL_DEMAND_CATEGORIES: readonly ConstructionCategory[] = [
   'industrias',
 ];
 
-export function supportsLocalDemand(kind: BuildingKind): boolean {
-  return LOCAL_DEMAND_CATEGORIES.includes(KIND_CATEGORY[kind]);
+export function supportsLocalDemand(kind: BuildingKind, type?: ResidenceType): boolean {
+  return type !== 'galpao' && LOCAL_DEMAND_CATEGORIES.includes(KIND_CATEGORY[kind]);
 }
 
 // 'accumulate': 1 unidade a cada N Work Points, com resto acumulado.
@@ -320,6 +320,7 @@ export type MaxWorkPointsMode = 'production' | 'warehouse';
 
 export function getMaxWorkPointsMode(type: ResidenceType): MaxWorkPointsMode | null {
   if (type === 'warehouse' || type === 'silo') return 'warehouse';
+  if (isWarehouseExtension(type)) return null;
   const kind = RESIDENCES[type].kind;
   return kind === 'workshop' ||
     kind === 'industry' ||
@@ -406,6 +407,7 @@ const CONSTRUCTION_MENU_ORDER: Partial<Record<ConstructionCategory, readonly Res
   industrias: [
     'warehouse',
     'silo',
+    'galpao',
     'flour_mill',
     'chocolate_factory',
     'steelworks',
@@ -566,6 +568,7 @@ export type ResidencePlacementError =
   | 'outside_municipality'
   | 'outside_urban_zone'
   | 'outside_rural_zone'
+  | 'warehouse_required'
   | 'water'
   | 'not_on_water'
   | 'not_adjacent_to_water'
@@ -580,6 +583,15 @@ export function getResidenceDefinition(type: string): ResidenceDefinition | null
 
 export function isStorageBuilding(type: string): boolean {
   return getResidenceDefinition(type)?.kind === 'warehouse';
+}
+
+export function isWarehouseExtension(type: string): boolean {
+  const definition = getResidenceDefinition(type);
+  return Boolean(
+    definition?.kind === 'industry' &&
+      definition.storageCapacityM3 &&
+      definition.allowedStorageProductIds?.length,
+  );
 }
 
 export function canStoreProduct(type: string, productId: string): boolean {

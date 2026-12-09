@@ -8,10 +8,11 @@ import {
 import { RESIDENCES, type ResidenceType } from '../src/types/residence.js';
 import {
   allocateSchoolEnrollmentShares,
-  getEfficiencyAdjustedSchoolQualification,
+  getCompletedSchoolMonths,
+  getPredictedSchoolGain,
   getSchoolAssociatedBenefit,
-  getSchoolEfficiencyIncrement,
   SCHOOL_RULES,
+  summarizeSchoolClassProgress,
   type SchoolBasketCosts,
   type SchoolEnrollmentSimulation,
   type SchoolEducationLevel,
@@ -65,6 +66,17 @@ interface StudentCohort {
   teacherQualification: number | null;
   progressMonths: number;
   lastStudiedMonth: string | null;
+}
+
+interface SchoolClassProgress {
+  schoolId: string;
+  classIndex: number;
+  cycleStartedAt: string;
+  progressMonths: number;
+  elapsedDays: number;
+  studentDays: number;
+  accumulatedPersonQa: number;
+  lastProcessedDay: string;
 }
 
 interface SchoolTeacher {
@@ -322,16 +334,13 @@ async function loadCohorts(
     average_qualification: number;
     class_index: number;
     teacher_qualification: number | null;
-    progress_months: number;
-    last_studied_month: string | null;
   }>(
     `SELECT id, source_key, residence_id, school_id, education_level, students,
             average_qualification::float8 AS average_qualification, class_index,
-            teacher_qualification::float8 AS teacher_qualification, progress_months,
-            to_char(last_studied_month, 'YYYY-MM-DD') AS last_studied_month
+            teacher_qualification::float8 AS teacher_qualification
      FROM school_student_progress
      WHERE residence_id = ANY($1::uuid[])
-     ORDER BY source_key, progress_months DESC, id`,
+     ORDER BY source_key, id`,
     [residenceIds],
   );
   return rows.map((row) => ({
@@ -344,8 +353,8 @@ async function loadCohorts(
     averageQualification: row.average_qualification,
     classIndex: row.class_index,
     teacherQualification: row.teacher_qualification,
-    progressMonths: row.progress_months,
-    lastStudiedMonth: row.last_studied_month,
+    progressMonths: 0,
+    lastStudiedMonth: null,
   }));
 }
 
@@ -364,9 +373,7 @@ function synchronizeStudentCohorts(
   const synchronized: StudentCohort[] = [];
   for (const source of sources) {
     const cohorts = [...(bySource.get(source.key) ?? [])].sort(
-      (first, second) =>
-        second.progressMonths - first.progressMonths ||
-        first.id.localeCompare(second.id),
+      (first, second) => first.id.localeCompare(second.id),
     );
     let remaining = source.students;
     let assignedQualification = 0;
@@ -403,210 +410,175 @@ function synchronizeStudentCohorts(
   return synchronized;
 }
 
+function allocateGraduatesProportionally(
+  graduates: number,
+  cohorts: readonly StudentCohort[],
+): number[] {
+  const totalStudents = cohorts.reduce((total, cohort) => total + cohort.students, 0);
+  if (graduates <= 0 || totalStudents <= 0) return cohorts.map(() => 0);
+  const allocations = cohorts.map((cohort) => {
+    const exactCount = (graduates * cohort.students) / totalStudents;
+    return {
+      count: Math.floor(exactCount),
+      remainder: exactCount % 1,
+      cohort,
+    };
+  });
+  let remaining = graduates - allocations.reduce((total, allocation) => total + allocation.count, 0);
+  const remainderOrder = allocations
+    .map((allocation, index) => ({ index, ...allocation }))
+    .sort((first, second) =>
+      second.remainder - first.remainder ||
+      first.cohort.sourceKey.localeCompare(second.cohort.sourceKey) ||
+      first.cohort.id.localeCompare(second.cohort.id),
+    );
+  for (const allocation of remainderOrder) {
+    if (remaining <= 0) break;
+    if (allocations[allocation.index].count >= allocations[allocation.index].cohort.students) {
+      continue;
+    }
+    allocations[allocation.index].count += 1;
+    remaining -= 1;
+  }
+  return allocations.map((allocation) => allocation.count);
+}
+
 async function graduateStudents(
   client: PoolClient,
-  cohorts: StudentCohort[],
+  cohorts: readonly StudentCohort[],
   schools: readonly SchoolSystemBuilding[],
-  workforceBySchool: ReadonlyMap<string, SchoolWorkforce>,
-  efficiencyByClass: ReadonlyMap<string, number>,
+  classProgressByKey: ReadonlyMap<string, SchoolClassProgress>,
+  completedClassKeys: ReadonlySet<string>,
 ): Promise<StudentCohort[]> {
-  const schoolsById = new Map(schools.map((school) => [school.id, school]));
-  const graduatingBySource = new Map<
-    string,
-    { source: StudentSource; graduates: { cohort: StudentCohort; newQualification: number }[] }
-  >();
+  if (completedClassKeys.size === 0) return [...cohorts];
   const sourcesByKey = new Map(
     (await loadStudentSources(client, [...new Set(schools.map((school) => school.cityId))]))
       .map((source) => [source.key, source]),
   );
-  const remainingCohorts: StudentCohort[] = [];
+  const completedClasses = new Map<string, StudentCohort[]>();
   for (const cohort of cohorts) {
-    const school = cohort.schoolId ? schoolsById.get(cohort.schoolId) : undefined;
-    const workforce = cohort.schoolId ? workforceBySchool.get(cohort.schoolId) : undefined;
-    if (
-      !school ||
-      !workforce ||
-      workforce.teacherCount <= 0 ||
-      cohort.progressMonths < SCHOOL_RULES[school.type].cycleYears * 12
-    ) {
-      remainingCohorts.push(cohort);
-      continue;
-    }
-    const source = sourcesByKey.get(cohort.sourceKey);
-    if (!source) continue;
-    const newQualification = getEfficiencyAdjustedSchoolQualification(
-      school.type,
-      cohort.teacherQualification ?? workforce.averageTeacherQualification,
-      cohort.averageQualification,
-      school.classSize,
-      efficiencyByClass.get(`${school.id}:${cohort.classIndex}`) ?? 0,
-    );
-    const graduation = graduatingBySource.get(cohort.sourceKey) ?? { source, graduates: [] };
-    graduation.graduates.push({ cohort, newQualification });
-    graduatingBySource.set(cohort.sourceKey, graduation);
+    if (!cohort.schoolId) continue;
+    const key = `${cohort.schoolId}:${cohort.classIndex}`;
+    if (!completedClassKeys.has(key)) continue;
+    const classCohorts = completedClasses.get(key) ?? [];
+    classCohorts.push(cohort);
+    completedClasses.set(key, classCohorts);
   }
-  if (graduatingBySource.size === 0) return cohorts;
 
-  const transferred: StudentCohort[] = [];
-  const commonGroupUpdates: {
-    residenceId: string;
-    educationLevel: number;
-    remainingStudents: number;
-    remainingQualification: number;
-    graduatedStudents: number;
-    graduatedQualification: number;
-  }[] = [];
-  for (const { source, graduates } of graduatingBySource.values()) {
-    const graduatedIds = new Set(graduates.map(({ cohort }) => cohort.id));
-    const sourceRemaining = cohorts.filter(
-      (cohort) => cohort.sourceKey === source.key && !graduatedIds.has(cohort.id),
+  const graduatedBySource = new Map<string, {
+    source: StudentSource;
+    students: number;
+    originalQualificationTotal: number;
+    graduatedQualificationTotal: number;
+  }>();
+  for (const [classKey, classCohorts] of completedClasses) {
+    const progress = classProgressByKey.get(classKey);
+    if (!progress) continue;
+    const { averageClassSize, qaAcquired } = summarizeSchoolClassProgress(
+      progress.elapsedDays,
+      progress.studentDays,
+      progress.accumulatedPersonQa,
     );
-    const graduatedStudents = graduates.reduce(
-      (total, { cohort }) => total + cohort.students,
+    const studentsInClass = classCohorts.reduce(
+      (total, cohort) => total + cohort.students,
       0,
     );
-    const graduatedQualification = graduates.reduce(
-      (total, { cohort, newQualification }) =>
-        total + cohort.students * newQualification,
-      0,
-    ) / graduatedStudents;
-
-    if (source.individualId) {
-      const graduate = graduates[0];
-      await client.query(
-        `UPDATE extraordinary_residents
-         SET education_level = $2, qualification = $3
-         WHERE id = $1 AND status = 'dependent'`,
-        [
-          source.individualId,
-          source.educationLevel + 1,
-          graduate.newQualification,
-        ],
-      );
-      if (source.educationLevel < 3) {
-        transferred.push({
-          id: randomUUID(),
-          sourceKey: getIndividualSourceKey(source.individualId),
-          residenceId: source.residenceId,
-          schoolId: null,
-          educationLevel: (source.educationLevel + 1) as SchoolEducationLevel,
-          students: 1,
-          averageQualification: graduate.newQualification,
-          classIndex: 0,
-          teacherQualification: 0,
-          progressMonths: 0,
-          lastStudiedMonth: null,
-        });
+    const graduateCount = Math.min(studentsInClass, Math.round(averageClassSize));
+    const graduateCounts = allocateGraduatesProportionally(graduateCount, classCohorts);
+    for (const [index, cohort] of classCohorts.entries()) {
+      const students = graduateCounts[index];
+      if (students <= 0) continue;
+      const source = sourcesByKey.get(cohort.sourceKey);
+      if (!source) continue;
+      const graduatedQualification = cohort.averageQualification + qaAcquired;
+      if (source.individualId) {
+        await client.query(
+          `UPDATE extraordinary_residents
+           SET education_level = $2, qualification = $3
+           WHERE id = $1 AND status = 'dependent'`,
+          [
+            source.individualId,
+            source.educationLevel + 1,
+            graduatedQualification,
+          ],
+        );
+        continue;
       }
-    } else {
-      const remainingStudents = sourceRemaining.reduce(
-        (total, cohort) => total + cohort.students,
-        0,
-      );
-      const remainingQualification = remainingStudents > 0
-        ? sourceRemaining.reduce(
-            (total, cohort) => total + cohort.students * cohort.averageQualification,
-            0,
-          ) / remainingStudents
-        : 0;
-      commonGroupUpdates.push({
-        residenceId: source.residenceId,
-        educationLevel: source.educationLevel,
-        remainingStudents,
-        remainingQualification,
-        graduatedStudents,
-        graduatedQualification,
-      });
-      if (source.educationLevel < 3) {
-        transferred.push({
-          id: randomUUID(),
-          sourceKey: getGroupSourceKey(source.residenceId, source.educationLevel + 1),
-          residenceId: source.residenceId,
-          schoolId: null,
-          educationLevel: (source.educationLevel + 1) as SchoolEducationLevel,
-          students: graduatedStudents,
-          averageQualification: graduatedQualification,
-          classIndex: 0,
-          teacherQualification: 0,
-          progressMonths: 0,
-          lastStudiedMonth: null,
-        });
-      }
+      const graduation = graduatedBySource.get(source.key) ?? {
+        source,
+        students: 0,
+        originalQualificationTotal: 0,
+        graduatedQualificationTotal: 0,
+      };
+      graduation.students += students;
+      graduation.originalQualificationTotal += students * cohort.averageQualification;
+      graduation.graduatedQualificationTotal += students * graduatedQualification;
+      graduatedBySource.set(source.key, graduation);
     }
   }
 
-  for (const update of commonGroupUpdates) {
-    if (update.remainingStudents === 0) {
+  for (const { source, students, originalQualificationTotal, graduatedQualificationTotal }
+    of graduatedBySource.values()) {
+    const remainingStudents = source.students - students;
+    if (remainingStudents === 0) {
       await client.query(
         `DELETE FROM resident_population_groups
          WHERE residence_id = $1 AND status = 'dependent' AND education_level = $2`,
-        [update.residenceId, update.educationLevel],
+        [source.residenceId, source.educationLevel],
       );
     } else {
+      const remainingQualification = (
+        source.students * source.averageQualification - originalQualificationTotal
+      ) / remainingStudents;
       await client.query(
         `UPDATE resident_population_groups
          SET people = $3, average_qualification = $4
          WHERE residence_id = $1 AND status = 'dependent' AND education_level = $2`,
         [
-          update.residenceId,
-          update.educationLevel,
-          update.remainingStudents,
-          update.remainingQualification,
+          source.residenceId,
+          source.educationLevel,
+          remainingStudents,
+          remainingQualification,
         ],
       );
     }
-    if (update.educationLevel < 4) {
-      await client.query(
-        `INSERT INTO resident_population_groups
-           (residence_id, status, education_level, people, average_qualification)
-         VALUES ($1, 'dependent', $2, $3, $4)
-         ON CONFLICT (residence_id, status, education_level)
-         DO UPDATE SET
-           average_qualification =
-             (resident_population_groups.people * resident_population_groups.average_qualification +
-              EXCLUDED.people * EXCLUDED.average_qualification) /
-             (resident_population_groups.people + EXCLUDED.people),
-           people = resident_population_groups.people + EXCLUDED.people`,
-        [
-          update.residenceId,
-          update.educationLevel + 1,
-          update.graduatedStudents,
-          update.graduatedQualification,
-        ],
-      );
-    } else {
-      await client.query(
-        `INSERT INTO resident_population_groups
-           (residence_id, status, education_level, people, average_qualification)
-         VALUES ($1, 'dependent', 4, $2, $3)
-         ON CONFLICT (residence_id, status, education_level)
-         DO UPDATE SET
-           average_qualification =
-             (resident_population_groups.people * resident_population_groups.average_qualification +
-              EXCLUDED.people * EXCLUDED.average_qualification) /
-             (resident_population_groups.people + EXCLUDED.people),
-           people = resident_population_groups.people + EXCLUDED.people`,
-        [
-          update.residenceId,
-          update.graduatedStudents,
-          update.graduatedQualification,
-        ],
-      );
-    }
+    const graduatedQualification = graduatedQualificationTotal / students;
+    await client.query(
+      `INSERT INTO resident_population_groups
+         (residence_id, status, education_level, people, average_qualification)
+       VALUES ($1, 'dependent', $2, $3, $4)
+       ON CONFLICT (residence_id, status, education_level)
+       DO UPDATE SET
+         average_qualification =
+           (resident_population_groups.people * resident_population_groups.average_qualification +
+            EXCLUDED.people * EXCLUDED.average_qualification) /
+           (resident_population_groups.people + EXCLUDED.people),
+         people = resident_population_groups.people + EXCLUDED.people`,
+      [
+        source.residenceId,
+        source.educationLevel + 1,
+        students,
+        graduatedQualification,
+      ],
+    );
   }
-  return [
-    ...remainingCohorts.filter(
-      (cohort) => !graduatingBySource.has(cohort.sourceKey),
-    ),
-    ...cohorts.filter(
-      (cohort) =>
-        graduatingBySource.has(cohort.sourceKey) &&
-        !graduatingBySource.get(cohort.sourceKey)?.graduates.some(
-          ({ cohort: graduate }) => graduate.id === cohort.id,
-        ),
-    ),
-    ...transferred,
-  ];
+
+  await client.query(
+    `DELETE FROM school_cycle_class_progress
+     WHERE (school_id, class_index) IN (
+       SELECT batch.school_id, batch.class_index
+       FROM UNNEST($1::uuid[], $2::smallint[]) AS batch(school_id, class_index)
+     )`,
+    [
+      [...completedClassKeys].map((key) => key.slice(0, key.lastIndexOf(':'))),
+      [...completedClassKeys].map((key) => Number(key.slice(key.lastIndexOf(':') + 1))),
+    ],
+  );
+  return cohorts.filter(
+    (cohort) =>
+      !cohort.schoolId ||
+      !completedClassKeys.has(`${cohort.schoolId}:${cohort.classIndex}`),
+  );
 }
 
 function allocateSchoolEnrollments(
@@ -908,6 +880,135 @@ async function persistSchoolTeachers(
   );
 }
 
+async function loadSchoolClassProgress(
+  client: PoolClient,
+  schoolIds: readonly string[],
+): Promise<Map<string, SchoolClassProgress>> {
+  if (schoolIds.length === 0) return new Map();
+  const { rows } = await client.query<{
+    school_id: string;
+    class_index: number;
+    cycle_started_at: string;
+    progress_months: number;
+    elapsed_days: number;
+    student_days: number;
+    accumulated_person_qa: number;
+    last_processed_day: string;
+  }>(
+    `SELECT school_id, class_index,
+            to_char(cycle_started_at, 'YYYY-MM-DD') AS cycle_started_at,
+            progress_months, elapsed_days, student_days::float8 AS student_days,
+            accumulated_person_qa::float8 AS accumulated_person_qa,
+            to_char(last_processed_day, 'YYYY-MM-DD') AS last_processed_day
+     FROM school_cycle_class_progress
+     WHERE school_id = ANY($1::uuid[])`,
+    [schoolIds],
+  );
+  return new Map(rows.map((row) => {
+    const progress: SchoolClassProgress = {
+      schoolId: row.school_id,
+      classIndex: row.class_index,
+      cycleStartedAt: row.cycle_started_at,
+      progressMonths: row.progress_months,
+      elapsedDays: row.elapsed_days,
+      studentDays: row.student_days,
+      accumulatedPersonQa: row.accumulated_person_qa,
+      lastProcessedDay: row.last_processed_day,
+    };
+    return [`${progress.schoolId}:${progress.classIndex}`, progress];
+  }));
+}
+
+async function updateSchoolClassProgress(
+  client: PoolClient,
+  day: string,
+  schools: readonly SchoolSystemBuilding[],
+  workforceBySchool: ReadonlyMap<string, SchoolWorkforce>,
+  cohorts: readonly StudentCohort[],
+  classProgressByKey: ReadonlyMap<string, SchoolClassProgress>,
+  completedClassKeys: ReadonlySet<string>,
+): Promise<void> {
+  const classTotals = new Map<string, { students: number; qualificationTotal: number }>();
+  for (const cohort of cohorts) {
+    if (!cohort.schoolId) continue;
+    const key = `${cohort.schoolId}:${cohort.classIndex}`;
+    const totals = classTotals.get(key) ?? { students: 0, qualificationTotal: 0 };
+    totals.students += cohort.students;
+    totals.qualificationTotal += cohort.students * cohort.averageQualification;
+    classTotals.set(key, totals);
+  }
+
+  const entries = schools.flatMap((school) =>
+    Array.from({ length: school.classCount }, (_, classIndex) => {
+      const key = `${school.id}:${classIndex}`;
+      const existing = completedClassKeys.has(key)
+        ? undefined
+        : classProgressByKey.get(key);
+      if (existing && existing.lastProcessedDay >= day) return null;
+      const totals = classTotals.get(key) ?? { students: 0, qualificationTotal: 0 };
+      const teacher = workforceBySchool.get(school.id)?.teachers[classIndex];
+      if (!existing && (!teacher || totals.students === 0)) return null;
+
+      const cycleStartedAt = existing?.cycleStartedAt ?? day;
+      const progressMonths = existing
+        ? getCompletedSchoolMonths(cycleStartedAt, day)
+        : 0;
+      const expectedCycleGain = teacher && totals.students > 0
+        ? getPredictedSchoolGain(
+            school.type,
+            teacher.qualification,
+            totals.qualificationTotal / totals.students,
+            school.classSize,
+          )
+        : 0;
+      return {
+        schoolId: school.id,
+        classIndex,
+        cycleStartedAt,
+        progressMonths,
+        studentDays: totals.students,
+        accumulatedPersonQa: (expectedCycleGain /
+          (SCHOOL_RULES[school.type].cycleYears * 365)) * totals.students,
+      };
+    }).filter((entry): entry is NonNullable<typeof entry> => entry !== null),
+  );
+  if (entries.length === 0) return;
+
+  await client.query(
+    `INSERT INTO school_cycle_class_progress
+       (school_id, class_index, cycle_started_at, progress_months, elapsed_days,
+        student_days, accumulated_person_qa, last_processed_day)
+     SELECT batch.school_id, batch.class_index, batch.cycle_started_at,
+            batch.progress_months, 1, batch.student_days,
+            batch.accumulated_person_qa, $3::date
+     FROM UNNEST(
+       $1::uuid[], $2::smallint[], $4::date[], $5::integer[],
+       $6::double precision[], $7::double precision[]
+     ) AS batch(
+       school_id, class_index, cycle_started_at, progress_months,
+       student_days, accumulated_person_qa
+     )
+     ON CONFLICT (school_id, class_index)
+     DO UPDATE SET
+       progress_months = EXCLUDED.progress_months,
+       elapsed_days = school_cycle_class_progress.elapsed_days + 1,
+       student_days = school_cycle_class_progress.student_days + EXCLUDED.student_days,
+       accumulated_person_qa =
+         school_cycle_class_progress.accumulated_person_qa + EXCLUDED.accumulated_person_qa,
+       last_processed_day = EXCLUDED.last_processed_day
+     WHERE school_cycle_class_progress.last_processed_day < EXCLUDED.last_processed_day`,
+    [
+      entries.map((entry) => entry.schoolId),
+      entries.map((entry) => entry.classIndex),
+      day,
+      entries.map((entry) => entry.cycleStartedAt),
+      entries.map((entry) => entry.progressMonths),
+      entries.map((entry) => entry.studentDays),
+      entries.map((entry) => entry.accumulatedPersonQa),
+    ],
+  );
+}
+
 export async function runSchoolSystem(
   client: PoolClient,
   input: {
@@ -934,14 +1035,14 @@ export async function runSchoolSystem(
       'DELETE FROM school_cycle_teachers WHERE school_id = ANY($1::uuid[])',
       [inactiveSchoolIds],
     );
-    const efficiencyReset = await client.query(
-      'DELETE FROM school_cycle_class_efficiency WHERE school_id = ANY($1::uuid[])',
+    const classProgressReset = await client.query(
+      'DELETE FROM school_cycle_class_progress WHERE school_id = ANY($1::uuid[])',
       [inactiveSchoolIds],
     );
     resetProgress =
       (progressReset.rowCount ?? 0) > 0 ||
       (teacherReset.rowCount ?? 0) > 0 ||
-      (efficiencyReset.rowCount ?? 0) > 0;
+      (classProgressReset.rowCount ?? 0) > 0;
   }
   const schools = input.schools.filter((school) => school.cycleActive);
   const cityIds = [...new Set(schools.map((school) => school.cityId))];
@@ -964,40 +1065,27 @@ export async function runSchoolSystem(
     sources,
     await loadCohorts(client, residenceIds),
   );
-  if (day.slice(8, 10) === '01') {
-    const currentMonth = `${day.slice(0, 7)}-01`;
-    cohorts = cohorts.map((cohort) =>
-      cohort.schoolId && (!cohort.lastStudiedMonth || cohort.lastStudiedMonth < currentMonth)
-        ? {
-            ...cohort,
-            progressMonths: cohort.progressMonths + 1,
-            lastStudiedMonth: currentMonth,
-          }
-        : cohort,
-    );
-  }
-  const { rows: classEfficiencyRows } = await client.query<{
-    school_id: string;
-    class_index: number;
-    efficiency_ratio: number;
-  }>(
-    `SELECT school_id, class_index, efficiency_ratio::float8 AS efficiency_ratio
-     FROM school_cycle_class_efficiency
-     WHERE school_id = ANY($1::uuid[])`,
-    [schools.map((school) => school.id)],
+  const classProgressByKey = await loadSchoolClassProgress(
+    client,
+    schools.map((school) => school.id),
   );
-  const efficiencyByClass = new Map(
-    classEfficiencyRows.map((row) => [
-      `${row.school_id}:${row.class_index}`,
-      row.efficiency_ratio,
-    ]),
+  const completedClassKeys = new Set(
+    [...classProgressByKey.entries()]
+      .filter(([key, progress]) => {
+        const schoolId = key.slice(0, key.lastIndexOf(':'));
+        const school = schoolById.get(schoolId);
+        return school !== undefined &&
+          getCompletedSchoolMonths(progress.cycleStartedAt, day) >=
+            SCHOOL_RULES[school.type].cycleYears * 12;
+      })
+      .map(([key]) => key),
   );
   cohorts = await graduateStudents(
     client,
     cohorts,
     schools,
-    workforceBySchool,
-    efficiencyByClass,
+    classProgressByKey,
+    completedClassKeys,
   );
   const refreshedSources = await loadStudentSources(client, cityIds);
   cohorts = synchronizeStudentCohorts(refreshedSources, cohorts);
@@ -1028,56 +1116,21 @@ export async function runSchoolSystem(
   await persistCohorts(client, residenceIds, balancedCohorts);
 
   const studentCountBySchool = new Map<string, number>();
-  const studentsByClass = new Map<string, number>();
   for (const enrollment of enrollments) {
     studentCountBySchool.set(
       enrollment.schoolId,
       (studentCountBySchool.get(enrollment.schoolId) ?? 0) + enrollment.students,
     );
   }
-  for (const cohort of balancedCohorts) {
-    if (!cohort.schoolId) continue;
-    const key = `${cohort.schoolId}:${cohort.classIndex}`;
-    studentsByClass.set(key, (studentsByClass.get(key) ?? 0) + cohort.students);
-  }
-  const efficiencyEntries = schools.flatMap((school) => {
-    const teachers = workforceBySchool.get(school.id)?.teachers ?? [];
-    return Array.from({ length: school.classCount }, (_, classIndex) => ({
-      schoolId: school.id,
-      classIndex,
-      increment: getSchoolEfficiencyIncrement(
-        school.type,
-        teachers[classIndex]
-          ? studentsByClass.get(`${school.id}:${classIndex}`) ?? 0
-          : 0,
-        school.classSize,
-      ),
-    }));
-  });
-  if (efficiencyEntries.length > 0) {
-    await client.query(
-      `INSERT INTO school_cycle_class_efficiency
-         (school_id, class_index, efficiency_ratio, last_processed_day)
-       SELECT batch.school_id, batch.class_index, batch.increment, $4::date
-       FROM UNNEST($1::uuid[], $2::smallint[], $3::double precision[])
-         AS batch(school_id, class_index, increment)
-       ON CONFLICT (school_id, class_index)
-       DO UPDATE SET
-         efficiency_ratio = LEAST(
-           1,
-           school_cycle_class_efficiency.efficiency_ratio + EXCLUDED.efficiency_ratio
-         ),
-         last_processed_day = EXCLUDED.last_processed_day
-       WHERE school_cycle_class_efficiency.last_processed_day IS NULL
-          OR school_cycle_class_efficiency.last_processed_day < EXCLUDED.last_processed_day`,
-      [
-        efficiencyEntries.map((entry) => entry.schoolId),
-        efficiencyEntries.map((entry) => entry.classIndex),
-        efficiencyEntries.map((entry) => entry.increment),
-        day,
-      ],
-    );
-  }
+  await updateSchoolClassProgress(
+    client,
+    day,
+    schools,
+    workforceBySchool,
+    balancedCohorts,
+    classProgressByKey,
+    completedClassKeys,
+  );
   const revenueByOwner = new Map<string, number>();
   for (const school of schools) {
     const students = studentCountBySchool.get(school.id) ?? 0;

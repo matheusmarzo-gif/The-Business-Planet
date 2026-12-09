@@ -183,14 +183,13 @@ import {
   type ShopResidenceTransaction,
 } from '../src/types/commerce.js';
 import {
-  getEfficiencyAdjustedSchoolQualification,
-  getProjectedSchoolEfficiencyRatio,
   isSchoolType,
   parseSchoolCycleAction,
   parseSchoolEnrollmentSimulationSettings,
   parseSchoolSettings,
   SCHOOL_RULES,
   SCHOOL_TYPES,
+  summarizeSchoolClassProgress,
   type SchoolType,
 } from '../src/types/schools.js';
 import { runSchoolSystem, simulateSchoolEnrollment } from './school-system.js';
@@ -14884,18 +14883,22 @@ async function start() {
         response.status(400).json({ error: 'not_a_school' });
         return;
       }
-      const [progressResult, historyResult, efficiencyResult] = await Promise.all([
+      const [progressResult, historyResult] = await Promise.all([
         pool.query<{
           students: number;
           average_progress_months: number;
         }>(
-          `SELECT COALESCE(SUM(students), 0)::int AS students,
-                  COALESCE(
-                    SUM(students * progress_months)::float8 / NULLIF(SUM(students), 0),
-                    0
-                  )::float8 AS average_progress_months
-           FROM school_student_progress
-           WHERE school_id = $1`,
+          `SELECT
+             COALESCE((
+               SELECT SUM(students)::int
+               FROM school_student_progress
+               WHERE school_id = $1
+             ), 0) AS students,
+             COALESCE((
+               SELECT AVG(progress_months)::float8
+               FROM school_cycle_class_progress
+               WHERE school_id = $1
+             ), 0) AS average_progress_months`,
           [request.params.id],
         ),
         pool.query<{
@@ -14910,12 +14913,6 @@ async function start() {
            LIMIT 1`,
           [request.params.id],
         ),
-        pool.query<{ efficiency_percent: number }>(
-          `SELECT COALESCE(AVG(efficiency_ratio), 0)::float8 * 100 AS efficiency_percent
-           FROM school_cycle_class_efficiency
-           WHERE school_id = $1`,
-          [request.params.id],
-        ),
       ]);
       const progress = progressResult.rows[0];
       const history = historyResult.rows[0];
@@ -14924,7 +14921,6 @@ async function start() {
         teacherCount: history?.teacher_count ?? 0,
         dailyRevenue: Number(history?.fee_revenue ?? 0),
         averageProgressMonths: progress?.average_progress_months ?? 0,
-        efficiencyPercent: efficiencyResult.rows[0]?.efficiency_percent ?? 0,
         lastProcessedDay: history?.day ?? null,
       });
     })().catch((error: unknown) => {
@@ -14972,12 +14968,16 @@ async function start() {
         teacher_workplace_number: number | null;
         teacher_city_name: string | null;
         students: number;
-        average_progress_months: number;
+        progress_months: number;
+        elapsed_days: number;
+        student_days: number;
+        accumulated_person_qa: number;
         average_student_qualification: number;
-        efficiency_percent: number;
-        efficiency_ratio: number;
       }>(
-        `SELECT metric.class_index, teacher.qualification::float8 AS teacher_qualification,
+        `SELECT metric.class_index, metric.progress_months, metric.elapsed_days,
+                metric.student_days::float8 AS student_days,
+                metric.accumulated_person_qa::float8 AS accumulated_person_qa,
+                teacher.qualification::float8 AS teacher_qualification,
                 person.id AS extraordinary_teacher_id,
                 person.name AS extraordinary_teacher_name,
                 person.age AS extraordinary_teacher_age,
@@ -14991,18 +14991,11 @@ async function start() {
                 city.name AS teacher_city_name,
                 COALESCE(SUM(progress.students), 0)::int AS students,
                 COALESCE(
-                  SUM(progress.students * progress.progress_months)::float8 /
-                    NULLIF(SUM(progress.students), 0),
-                  0
-                ) AS average_progress_months,
-                COALESCE(
                   SUM(progress.students * progress.average_qualification) /
                     NULLIF(SUM(progress.students), 0),
                   0
-                )::float8 AS average_student_qualification,
-                (metric.efficiency_ratio * 100)::float8 AS efficiency_percent,
-                metric.efficiency_ratio::float8 AS efficiency_ratio
-         FROM school_cycle_class_efficiency metric
+                )::float8 AS average_student_qualification
+         FROM school_cycle_class_progress metric
          LEFT JOIN school_cycle_teachers teacher
            ON teacher.school_id = metric.school_id
           AND teacher.class_index = metric.class_index
@@ -15015,20 +15008,22 @@ async function start() {
            ON progress.school_id = metric.school_id
           AND progress.class_index = metric.class_index
          WHERE metric.school_id = $1
-         GROUP BY metric.class_index, teacher.qualification, person.id, person.name,
+         GROUP BY metric.class_index, metric.progress_months, metric.elapsed_days,
+                 metric.student_days, metric.accumulated_person_qa,
+                 teacher.qualification, person.id, person.name,
                  person.age, person.status, person.education_level, person.qualification,
                  home.building_type, home.building_number, workplace.building_type,
-                 workplace.building_number, city.name, metric.efficiency_ratio
+                 workplace.building_number, city.name
          ORDER BY metric.class_index`,
         [request.params.id],
       );
       response.json({
         classes: rows.map((row) => {
           const cycleMonths = SCHOOL_RULES[schoolType].cycleYears * 12;
-          const expectedEfficiencyRatio = getProjectedSchoolEfficiencyRatio(
-            row.efficiency_ratio,
-            row.average_progress_months,
-            cycleMonths,
+          const progress = summarizeSchoolClassProgress(
+            row.elapsed_days,
+            row.student_days,
+            row.accumulated_person_qa,
           );
           return {
             classNumber: row.class_index + 1,
@@ -15062,22 +15057,14 @@ async function start() {
                 }
               : null,
             students: row.students,
-            progressMonths: row.average_progress_months,
+            progressMonths: row.progress_months,
             cycleMonths,
             averageStudentQualification: row.average_student_qualification,
-            expectedEfficiencyPercent: expectedEfficiencyRatio === null
-              ? null
-              : expectedEfficiencyRatio * 100,
+            qaAcquired: progress.qaAcquired,
+            averageClassSize: progress.averageClassSize,
             expectedFinalQualification: row.teacher_qualification === null
               ? null
-              : getEfficiencyAdjustedSchoolQualification(
-                  schoolType,
-                  row.teacher_qualification,
-                  row.average_student_qualification,
-                  building.school_class_size,
-                  expectedEfficiencyRatio ?? row.efficiency_ratio,
-                ),
-            efficiencyPercent: row.efficiency_percent,
+              : row.average_student_qualification + progress.qaAcquired,
           };
         }),
       });
@@ -15143,12 +15130,12 @@ async function start() {
             building.id,
           ]);
           await client.query(
-            'DELETE FROM school_cycle_class_efficiency WHERE school_id = $1',
+            'DELETE FROM school_cycle_class_progress WHERE school_id = $1',
             [building.id],
           );
         } else if (!building.school_cycle_active) {
           await client.query(
-            'DELETE FROM school_cycle_class_efficiency WHERE school_id = $1',
+            'DELETE FROM school_cycle_class_progress WHERE school_id = $1',
             [building.id],
           );
           const desiredTeachers = Math.min(

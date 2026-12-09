@@ -2,16 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   allocateSchoolEnrollmentShares,
-  getEfficiencyAdjustedSchoolQualification,
+  getCompletedSchoolMonths,
   getExpectedFinalSchoolQualification,
   getPredictedSchoolGain,
-  getProjectedSchoolEfficiencyRatio,
   getSchoolRoomInfluence,
-  getSchoolEfficiencyIncrement,
   parseSchoolCycleAction,
   parseSchoolEnrollmentSimulationSettings,
   parseSchoolSettings,
   SCHOOL_RULES,
+  summarizeSchoolClassProgress,
 } from './schools.js';
 
 test('school I accepts residents with no schooling before they graduate to level I', () => {
@@ -54,30 +53,22 @@ test('expected class qualification uses that class teacher and its average stude
   ) < 1e-12);
 });
 
-test('school efficiency scales only the qualification gain', () => {
-  const expectedGain = getPredictedSchoolGain('school_i', 100, 4, 40);
-  assert.equal(
-    getEfficiencyAdjustedSchoolQualification('school_i', 100, 4, 40, 0.8),
-    4 + expectedGain * 0.8,
-  );
-  assert.throws(
-    () => getEfficiencyAdjustedSchoolQualification('school_i', 100, 4, 40, 1.01),
-    RangeError,
-  );
+test('school class months count from the class start date, not student enrollment averages', () => {
+  assert.equal(getCompletedSchoolMonths('2026-12-09', '2027-01-08'), 0);
+  assert.equal(getCompletedSchoolMonths('2026-12-09', '2027-01-09'), 1);
+  assert.equal(getCompletedSchoolMonths('2024-01-31', '2024-02-28'), 0);
+  assert.equal(getCompletedSchoolMonths('2024-01-31', '2024-02-29'), 1);
 });
 
-test('projected school efficiency extrapolates observed progress to the full cycle', () => {
-  assert.equal(getProjectedSchoolEfficiencyRatio(0, 0, 48), null);
-  assert.ok(Math.abs((getProjectedSchoolEfficiencyRatio(0.4, 24, 48) ?? 0) - 0.8) < 1e-12);
-  assert.equal(getProjectedSchoolEfficiencyRatio(0.75, 24, 48), 1);
-});
-
-test('school efficiency accumulates the daily class occupancy fraction over its cycle', () => {
-  const fullClassIncrement = getSchoolEfficiencyIncrement('school_i', 10, 10);
-  const halfClassIncrement = getSchoolEfficiencyIncrement('school_i', 5, 10);
-  assert.equal(fullClassIncrement * (4 * 365), 1);
-  assert.equal(halfClassIncrement * (4 * 365), 0.5);
-  assert.throws(() => getSchoolEfficiencyIncrement('school_i', 11, 0), RangeError);
+test('school class progress averages enrollment and apportions accumulated person-QA', () => {
+  assert.deepEqual(summarizeSchoolClassProgress(10, 50, 4), {
+    averageClassSize: 5,
+    qaAcquired: 0.8,
+  });
+  assert.deepEqual(summarizeSchoolClassProgress(10, 0, 0), {
+    averageClassSize: 0,
+    qaAcquired: 0,
+  });
 });
 
 test('school settings reject out-of-range class sizes and invalid qualification values', () => {

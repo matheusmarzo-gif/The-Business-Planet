@@ -105,7 +105,6 @@ export interface SchoolSummary {
   teacherCount: number;
   dailyRevenue: number;
   averageProgressMonths: number;
-  efficiencyPercent: number;
   lastProcessedDay: string | null;
 }
 
@@ -117,9 +116,9 @@ export interface SchoolClassSummary {
   progressMonths: number;
   cycleMonths: number;
   averageStudentQualification: number;
+  qaAcquired: number;
+  averageClassSize: number;
   expectedFinalQualification: number | null;
-  efficiencyPercent: number;
-  expectedEfficiencyPercent: number | null;
 }
 
 export interface SchoolBasketCosts {
@@ -281,55 +280,76 @@ export function getExpectedFinalSchoolQualification(
     getPredictedSchoolGain(type, teacherQualification, studentQualification, classSize);
 }
 
-export function getEfficiencyAdjustedSchoolQualification(
-  type: SchoolType,
-  teacherQualification: number,
-  studentQualification: number,
-  classSize: number,
-  efficiencyRatio: number,
-): number {
-  if (!Number.isFinite(efficiencyRatio) || efficiencyRatio < 0 || efficiencyRatio > 1) {
-    throw new RangeError('A eficiência acumulada precisa estar entre 0 e 1.');
-  }
-  return studentQualification +
-    getPredictedSchoolGain(type, teacherQualification, studentQualification, classSize) *
-      efficiencyRatio;
-}
-
-export function getProjectedSchoolEfficiencyRatio(
-  currentEfficiencyRatio: number,
-  elapsedMonths: number,
-  cycleMonths: number,
-): number | null {
+function parseSchoolDate(value: string): { year: number; month: number; day: number } {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) throw new RangeError('A data escolar precisa estar no formato AAAA-MM-DD.');
+  const [, yearText, monthText, dayText] = match;
+  const year = Number(yearText);
+  const month = Number(monthText);
+  const day = Number(dayText);
+  const date = new Date(Date.UTC(year, month - 1, day));
   if (
-    !Number.isFinite(currentEfficiencyRatio) ||
-    currentEfficiencyRatio < 0 ||
-    currentEfficiencyRatio > 1
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
   ) {
-    throw new RangeError('A eficiência acumulada precisa estar entre 0 e 1.');
+    throw new RangeError('A data escolar informada não é válida.');
   }
-  if (!Number.isFinite(elapsedMonths) || elapsedMonths < 0) {
-    throw new RangeError('Os meses decorridos precisam ser finitos e não negativos.');
-  }
-  if (!Number.isFinite(cycleMonths) || cycleMonths <= 0) {
-    throw new RangeError('A duração do ciclo precisa ser finita e positiva.');
-  }
-  if (elapsedMonths === 0) return null;
-  return Math.min(1, (currentEfficiencyRatio * cycleMonths) / elapsedMonths);
+  return { year, month, day };
 }
 
-export function getSchoolEfficiencyIncrement(
-  type: SchoolType,
-  students: number,
-  classSize: number,
-): number {
-  if (!Number.isInteger(students) || students < 0) {
-    throw new RangeError('O número de alunos precisa ser um inteiro não negativo.');
+export function getCompletedSchoolMonths(startDay: string, currentDay: string): number {
+  const start = parseSchoolDate(startDay);
+  const current = parseSchoolDate(currentDay);
+  const startTime = Date.UTC(start.year, start.month - 1, start.day);
+  const currentTime = Date.UTC(current.year, current.month - 1, current.day);
+  if (currentTime < startTime) {
+    throw new RangeError('A data atual não pode preceder o início da turma.');
   }
-  if (!Number.isInteger(classSize) || classSize < 1 || classSize > 80) {
-    throw new RangeError('O tamanho da turma precisa estar entre 1 e 80 alunos.');
+
+  let months = (current.year - start.year) * 12 + current.month - start.month;
+  const anniversaryMonth = start.month - 1 + months;
+  const anniversaryYear = start.year + Math.floor(anniversaryMonth / 12);
+  const anniversaryMonthOfYear = anniversaryMonth % 12;
+  const lastDayOfAnniversaryMonth =
+    new Date(Date.UTC(anniversaryYear, anniversaryMonthOfYear + 1, 0)).getUTCDate();
+  const anniversaryDay = Math.min(start.day, lastDayOfAnniversaryMonth);
+  const anniversaryTime = Date.UTC(
+    anniversaryYear,
+    anniversaryMonthOfYear,
+    anniversaryDay,
+  );
+  if (currentTime < anniversaryTime) months -= 1;
+  return Math.max(0, months);
+}
+
+export function summarizeSchoolClassProgress(
+  elapsedDays: number,
+  studentDays: number,
+  accumulatedPersonQa: number,
+): { averageClassSize: number; qaAcquired: number } {
+  if (!Number.isInteger(elapsedDays) || elapsedDays < 0) {
+    throw new RangeError('Os dias decorridos precisam ser um inteiro não negativo.');
   }
-  return Math.min(1, students / classSize) / (SCHOOL_RULES[type].cycleYears * 365);
+  if (!Number.isFinite(studentDays) || studentDays < 0) {
+    throw new RangeError('Os dias-aluno precisam ser finitos e não negativos.');
+  }
+  if (!Number.isFinite(accumulatedPersonQa) || accumulatedPersonQa < 0) {
+    throw new RangeError('A QA acumulada precisa ser finita e não negativa.');
+  }
+  if (elapsedDays === 0) {
+    if (studentDays !== 0 || accumulatedPersonQa !== 0) {
+      throw new RangeError('Uma turma sem dias decorridos não pode ter progresso acumulado.');
+    }
+    return { averageClassSize: 0, qaAcquired: 0 };
+  }
+  const averageClassSize = studentDays / elapsedDays;
+  return {
+    averageClassSize,
+    qaAcquired: averageClassSize > 0
+      ? accumulatedPersonQa / averageClassSize
+      : 0,
+  };
 }
 
 export function getSchoolAssociatedBenefit(input: SchoolBenefitInput): number {

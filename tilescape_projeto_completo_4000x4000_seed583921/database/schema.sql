@@ -485,12 +485,18 @@ CREATE TABLE IF NOT EXISTS school_cycle_teachers (
   PRIMARY KEY (school_id, class_index)
 );
 
-CREATE TABLE IF NOT EXISTS school_cycle_class_efficiency (
+DROP TABLE IF EXISTS school_cycle_class_efficiency;
+
+CREATE TABLE IF NOT EXISTS school_cycle_class_progress (
   school_id UUID NOT NULL REFERENCES all_buildings (id) ON DELETE CASCADE,
   class_index SMALLINT NOT NULL CHECK (class_index BETWEEN 0 AND 24),
-  efficiency_ratio DOUBLE PRECISION NOT NULL DEFAULT 0
-    CHECK (efficiency_ratio BETWEEN 0 AND 1),
-  last_processed_day DATE,
+  cycle_started_at DATE NOT NULL,
+  progress_months INTEGER NOT NULL DEFAULT 0 CHECK (progress_months >= 0),
+  elapsed_days INTEGER NOT NULL DEFAULT 0 CHECK (elapsed_days >= 0),
+  student_days BIGINT NOT NULL DEFAULT 0 CHECK (student_days >= 0),
+  accumulated_person_qa DOUBLE PRECISION NOT NULL DEFAULT 0
+    CHECK (accumulated_person_qa >= 0),
+  last_processed_day DATE NOT NULL,
   PRIMARY KEY (school_id, class_index)
 );
 

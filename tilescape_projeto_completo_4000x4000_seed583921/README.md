@@ -157,30 +157,32 @@ lotar; é uma prévia somente de leitura.
 O dono inicia o ciclo pelo botão **Iniciar ciclo de ensino**. Enquanto ele
 estiver ativo, o número desejado de professores e o tamanho das turmas ficam
 bloqueados. O salário ofertado, o custo da diária e a qualificação mínima dos
-alunos podem continuar sendo ajustados durante o ciclo. O progresso avança no
-primeiro dia de cada mês do jogo. A turma se forma somente ao completar os
-meses previstos. A eficiência acumulada ao longo do ciclo multiplica o ganho de
-QA previsto (por exemplo, 80% de eficiência aplica 80% do ganho); os alunos
-avançam de grupo escolar e deixam a turma concluída.
+alunos podem continuar sendo ajustados durante o ciclo. Os meses decorridos são
+contados desde o início da turma, que começa quando há professor e ao menos um
+aluno, e o ciclo termina ao completar os meses previstos. Diariamente, o ganho
+de QA previsto para o ciclo é dividido por sua duração e acumulado conforme a
+quantidade de alunos presentes. A turma registra a QA já adquirida e o tamanho
+médio dos alunos ao longo do ciclo. Ao concluir, gradua até o tamanho médio
+histórico (arredondado e limitado aos alunos atuais), aplica a QA acumulada por
+pessoa e procura novos alunos para o próximo ciclo.
 Interromper o ciclo apaga o progresso em andamento e libera novamente essas
 configurações.
-Escolas que já tinham alunos em progresso antes desta atualização mantêm esses
-ciclos ativos.
+Turmas que já estavam em andamento mantêm seus alunos, mas iniciam um novo
+progresso de ciclo com este modelo.
 
 **Ver turmas** abre a lista de turmas com QA do professor, quantidade e QA média
-dos alunos, meses decorridos (média ponderada pelo número de alunos), expectativa
-de QA final e eficiência. A QA final prevista aplica ao ganho a eficiência
-projetada ao fim do ciclo, extrapolando o ritmo observado até então. Quando o
+dos alunos, meses decorridos, QA já adquirida e tamanho médio da turma. A QA já
+adquirida é a QA acumulada em pessoa-dia dividida pelo tamanho médio da turma;
+este último corresponde aos alunos-dia divididos pelos dias desde o início do
+ciclo. As turmas sem professor ou alunos não iniciam um ciclo. Quando o
 professor é um morador extraordinário, seu nome abre o painel com os dados da
-pessoa. A eficiência de cada turma acumula diariamente a fração de ocupação em
-relação ao tamanho máximo da turma, dividida pela duração do ciclo em dias; 100%
-significa lotação máxima durante todo o ciclo. O painel da escola mostra a eficiência média das turmas, alunos
-matriculados, progresso médio, receita da última diária e a data do último
-processamento; **Atualizar frequência** consulta novamente esses dados. Escolas
-cobram a diária dos alunos e não têm aluguel residencial. Como os moradores não
-possuem carteiras individuais, a receita diária é creditada ao dono da escola,
-sem débito separado dos alunos. As escolas têm capacidades, custos de
-construção, ciclos e fórmulas de ensino próprios.
+pessoa. O painel da escola mostra alunos matriculados, progresso médio, receita
+da última diária e a data do último processamento; **Atualizar frequência**
+consulta novamente esses dados. Escolas cobram a diária dos alunos e não têm
+aluguel residencial. Como os moradores não possuem carteiras individuais, a
+receita diária é creditada ao dono da escola, sem débito separado dos alunos.
+As escolas têm capacidades, custos de construção, ciclos e fórmulas de ensino
+próprios.
 
 ### Benefício associado das residências
 

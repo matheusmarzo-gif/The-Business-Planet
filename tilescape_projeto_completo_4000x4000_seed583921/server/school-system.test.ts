@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { PoolClient } from 'pg';
 import { CONSUMPTION_PRODUCT_IDS } from '../src/types/commerceDemand.js';
-import { getEfficiencyAdjustedSchoolQualification } from '../src/types/schools.js';
 import { runSchoolSystem, simulateSchoolEnrollment } from './school-system.js';
 
 test('school processing binds the school id when writing daily history', async () => {
@@ -69,7 +68,7 @@ test('school processing binds the school id when writing daily history', async (
   assert.deepEqual(teacherQuery.values?.[3], [extraordinaryTeacherId]);
 });
 
-test('a class graduates after its full month count and adjusts QA by accumulated efficiency', async () => {
+test('a completed class graduates its historical average size and restarts enrollment', async () => {
   const schoolId = '00000000-0000-0000-0000-000000000001';
   const cityId = '00000000-0000-0000-0000-000000000002';
   const studentResidenceId = '00000000-0000-0000-0000-000000000003';
@@ -97,7 +96,6 @@ test('a class graduates after its full month count and adjusts QA by accumulated
     }],
   ]);
   const queries: { sql: string; values: unknown[] | undefined }[] = [];
-  let efficiencyRatio = 1;
   const client = {
     query: async (sql: string, values?: unknown[]) => {
       queries.push({ sql, values });
@@ -133,14 +131,24 @@ test('a class graduates after its full month count and adjusts QA by accumulated
             average_qualification: 4,
             class_index: 0,
             teacher_qualification: 25.69,
-            progress_months: 47,
-            last_studied_month: '2026-11-01',
           }],
         };
       }
-      if (normalizedSql.includes('from school_cycle_class_efficiency')) {
+      if (
+        normalizedSql.startsWith('select school_id, class_index') &&
+        normalizedSql.includes('from school_cycle_class_progress')
+      ) {
         return {
-          rows: [{ school_id: schoolId, class_index: 0, efficiency_ratio: efficiencyRatio }],
+          rows: [{
+            school_id: schoolId,
+            class_index: 0,
+            cycle_started_at: '2022-12-01',
+            progress_months: 47,
+            elapsed_days: 50,
+            student_days: 500,
+            accumulated_person_qa: 8,
+            last_processed_day: '2026-11-30',
+          }],
         };
       }
       if (normalizedSql.startsWith('delete from resident_population_groups')) {
@@ -215,39 +223,25 @@ test('a class graduates after its full month count and adjusts QA by accumulated
     shops: [],
     history: [],
   };
-  await runSchoolSystem(client, { ...input, day: '2026-11-02' });
-  assert.equal(population.get(0)?.people, 100);
-  assert.equal(population.get(1)?.people, 100);
-
-  efficiencyRatio = 0.8;
   const result = await runSchoolSystem(client, { ...input, day: '2026-12-01' });
 
-  const graduatedQualification = getEfficiencyAdjustedSchoolQualification(
-    'school_i',
-    25.69,
-    4,
-    20,
-    0.8,
-  );
-  assert.equal(population.get(0)?.people, 80);
-  assert.equal(population.get(0)?.average_qualification, 5.25);
-  assert.equal(population.get(1)?.people, 120);
+  const graduatedQualification = 4 + 8 / (500 / 50);
+  assert.equal(population.get(0)?.people, 90);
+  assert.ok(Math.abs(
+    (population.get(0)?.average_qualification ?? 0) - (100 * 5 - 10 * 4) / 90,
+  ) < 1e-12);
+  assert.equal(population.get(1)?.people, 110);
   assert.ok(Math.abs(
     (population.get(1)?.average_qualification ?? 0) -
-      (100 * 10 + 20 * graduatedQualification) / 120,
+      (100 * 10 + 10 * graduatedQualification) / 110,
   ) < 1e-12);
   assert.equal(result.studentCountBySchool.get(schoolId) ?? 0, 20);
-  const persistedCohorts = queries.filter(({ sql }) =>
-    sql.includes('INSERT INTO school_student_progress'),
-  ).pop();
-  assert.ok(persistedCohorts);
-  const persistedSchoolIds = persistedCohorts.values?.[3];
-  const persistedEducationLevels = persistedCohorts.values?.[4];
-  assert.ok(Array.isArray(persistedSchoolIds));
-  assert.ok(Array.isArray(persistedEducationLevels));
-  assert.ok(persistedSchoolIds.some(
-    (schoolId, index) => schoolId === null && persistedEducationLevels[index] === 1,
-  ));
+  const restartedClass = queries.find(({ sql }) =>
+    sql.startsWith('INSERT INTO school_cycle_class_progress'),
+  );
+  assert.ok(restartedClass);
+  assert.deepEqual(restartedClass.values?.[3], ['2026-12-01']);
+  assert.deepEqual(restartedClass.values?.[4], [0]);
 });
 
 test('school enrollment simulation weights participation by remaining class seats', async () => {

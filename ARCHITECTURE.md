@@ -229,8 +229,11 @@ de todos os locais é valorizado pelo custo anterior, e produção própria e
 compras entre jogadores entram na média ponderada por quantidade. Nas fazendas,
 Work Points por unidade usa a eficiência sazonal do mês de plantio multiplicada
 pela média observada de mão de obra do ciclo; cada colheita é ponderada pelas
-unidades produzidas. Estoque inicial e Work Points por unidade observados são
-persistidos no histórico para que reinicializações não alterem os cálculos. A
+unidades produzidas. Ferramentas consumidas pela quantidade de trabalhadores
+são divididas pela produção total do dia (`production_history.produced_total`),
+em vez de serem tratadas como insumo fixo por lote. O histórico persiste a
+produção total diária, o estoque inicial e Work Points por unidade observados
+para que reinicializações não alterem os cálculos. A
 receita líquida estimada em **Contábil → Lojas** usa o custo unitário estimado atual da aba **Produto**
 para valorar as vendas e perdas do período selecionado, além de subtrair os
 salários. Os históricos de consumo industrial e custos são mantidos por 35 dias.

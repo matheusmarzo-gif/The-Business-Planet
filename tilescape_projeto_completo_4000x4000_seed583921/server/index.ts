@@ -112,6 +112,7 @@ import {
   getAccountingStockLossByProduct,
   estimateConstructionMaterialValue,
   estimateInventoryValue,
+  getConsumedInputQuantityPerProducedUnit,
   getEstimatedInventoryUnitCost,
   estimateBlendedUnitCost,
   estimateProductionUnitCostBreakdown,
@@ -4979,6 +4980,7 @@ async function logProductionBatch(
          UPDATE production_history history
          SET work_points = COALESCE(batch.work_points, history.work_points),
              produced = COALESCE(batch.produced, history.produced),
+             produced_total = history.produced_total + COALESCE(batch.produced, 0),
              transported = history.transported + COALESCE(batch.transported, 0),
              efficiency = COALESCE(batch.efficiency, history.efficiency),
              work_points_per_unit = COALESCE(
@@ -4989,10 +4991,14 @@ async function logProductionBatch(
          RETURNING history.building_id
        )
        INSERT INTO production_history
-         (building_id, day, work_points, produced, transported, efficiency, work_points_per_unit)
+         (
+           building_id, day, work_points, produced, produced_total, transported,
+           efficiency, work_points_per_unit
+         )
        SELECT batch.building_id, $1::date,
               COALESCE(batch.work_points, 0), COALESCE(batch.produced, 0),
-              COALESCE(batch.transported, 0), COALESCE(batch.efficiency, 100),
+              COALESCE(batch.produced, 0), COALESCE(batch.transported, 0),
+              COALESCE(batch.efficiency, 100),
               batch.work_points_per_unit
        FROM batch
        LEFT JOIN updated USING (building_id)
@@ -5095,7 +5101,7 @@ function getProductionUnitCostCalculation(
   const inputsPerUnit = recordedInputs?.length
     ? recordedInputs.map((input) => ({
         productId: input.productId,
-        quantity: input.quantity / produced,
+        quantity: getConsumedInputQuantityPerProducedUnit(input.quantity, produced),
         unitCost: getPreviousInputCost(input.productId),
       }))
     : getConfiguredProductionInputsPerUnit(definition).map((input) => ({
@@ -5209,7 +5215,8 @@ async function recordProductCostEstimates(
       employee_expense: number;
     }>(
       `SELECT building.id, building.created_by AS user_id, building.building_type,
-              history.produced, history.work_points, history.work_points_per_unit,
+              history.produced_total AS produced, history.work_points,
+              history.work_points_per_unit,
               COALESCE(payroll.employee_expense, 0)::float8 AS employee_expense
        FROM production_history history
        JOIN all_buildings building ON building.id = history.building_id
@@ -5414,7 +5421,8 @@ async function getAccountingProductCostBreakdowns(
           work_points_per_unit: number | null;
           employee_expense: number;
         }>(
-          `SELECT building.id, building.building_type, history.produced, history.work_points,
+          `SELECT building.id, building.building_type,
+                  history.produced_total AS produced, history.work_points,
                   history.work_points_per_unit,
                   COALESCE(payroll.employee_expense, 0)::float8 AS employee_expense
            FROM production_history history

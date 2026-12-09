@@ -693,6 +693,7 @@ CREATE TABLE IF NOT EXISTS production_history (
   day DATE NOT NULL,
   work_points DOUBLE PRECISION NOT NULL DEFAULT 0 CHECK (work_points >= 0),
   produced DOUBLE PRECISION NOT NULL DEFAULT 0 CHECK (produced >= 0),
+  produced_total DOUBLE PRECISION NOT NULL DEFAULT 0 CHECK (produced_total >= 0),
   transported DOUBLE PRECISION NOT NULL DEFAULT 0 CHECK (transported >= 0),
   efficiency DOUBLE PRECISION NOT NULL DEFAULT 100 CHECK (efficiency >= 0),
   work_points_per_unit DOUBLE PRECISION CHECK (
@@ -700,6 +701,18 @@ CREATE TABLE IF NOT EXISTS production_history (
   ),
   PRIMARY KEY (building_id, day)
 );
+
+ALTER TABLE production_history
+  ADD COLUMN IF NOT EXISTS produced_total DOUBLE PRECISION
+  CHECK (produced_total IS NULL OR produced_total >= 0);
+
+UPDATE production_history
+SET produced_total = produced
+WHERE produced_total IS NULL;
+
+ALTER TABLE production_history
+  ALTER COLUMN produced_total SET DEFAULT 0,
+  ALTER COLUMN produced_total SET NOT NULL;
 
 ALTER TABLE production_history
   ADD COLUMN IF NOT EXISTS work_points_per_unit DOUBLE PRECISION

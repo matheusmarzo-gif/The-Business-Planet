@@ -1452,6 +1452,9 @@ valorizado pelo custo anterior, compras externas e como essas fontes formam a
 média ponderada exibida. Nas fazendas, Work Points por unidade considera o fator
 sazonal do mês de plantio e a mão de obra média observada no ciclo colhido;
 colheitas de diferentes fazendas são ponderadas pelas unidades produzidas.
+Ferramentas consumidas conforme o número de funcionários são rateadas pela
+produção total do dia: ferramentas consumidas no dia ÷ unidades produzidas no
+dia.
 **Lojas e perda de estoque** soma as vendas das
 lojas e as perdas por validade de todos os estoques; passe o cursor para ver
 as parcelas de lojas, armazéns e demais locais. As perdas fora das lojas passam

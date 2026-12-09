@@ -489,6 +489,21 @@ export function estimateProductionUnitCostBreakdown(
   };
 }
 
+export function getConsumedInputQuantityPerProducedUnit(
+  consumedQuantity: number,
+  producedQuantity: number,
+): number {
+  if (
+    !Number.isFinite(consumedQuantity) ||
+    consumedQuantity < 0 ||
+    !Number.isFinite(producedQuantity) ||
+    producedQuantity <= 0
+  ) {
+    throw new RangeError('O consumo e a produção precisam ser quantidades válidas.');
+  }
+  return consumedQuantity / producedQuantity;
+}
+
 export function estimateProductionUnitCost(
   workPointsPerUnit: number,
   costPerWorkPoint: number,

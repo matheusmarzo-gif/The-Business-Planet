@@ -8,6 +8,7 @@ import {
   estimateBlendedUnitCost,
   estimateProductionUnitCost,
   estimateProductionUnitCostBreakdown,
+  getConsumedInputQuantityPerProducedUnit,
   getEstimatedInventoryUnitCost,
   getAccountingStockLossByProduct,
   getAccountingFarmWorkPointsNeeded,
@@ -296,6 +297,14 @@ test('returns the unit production cost components for accounting details', () =>
         { productId: 'charcoal', quantity: 1, unitCost: null, costPerUnit: 0 },
       ],
     },
+  );
+});
+
+test('allocates worker-based tool consumption across daily total production', () => {
+  assert.equal(getConsumedInputQuantityPerProducedUnit(1.35, 16), 0.084375);
+  assert.throws(
+    () => getConsumedInputQuantityPerProducedUnit(1.35, 0),
+    RangeError,
   );
 });
 

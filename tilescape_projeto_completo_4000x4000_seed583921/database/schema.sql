@@ -294,6 +294,10 @@ ALTER TABLE all_buildings
   ADD COLUMN IF NOT EXISTS desired_workers_by_work_points BOOLEAN NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS desired_work_points_per_day INTEGER NOT NULL DEFAULT 0
     CHECK (desired_work_points_per_day BETWEEN 0 AND 1000000000);
+ALTER TABLE all_buildings
+  ADD COLUMN IF NOT EXISTS max_work_points_enabled BOOLEAN NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS max_work_points_target INTEGER NOT NULL DEFAULT 0
+    CHECK (max_work_points_target BETWEEN 0 AND 1000000000);
 UPDATE all_buildings
 SET fixed_desired_workers = desired_workers
 WHERE fixed_desired_workers IS NULL;

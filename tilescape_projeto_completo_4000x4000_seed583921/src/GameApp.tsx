@@ -2027,6 +2027,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       desiredWorkers: number;
       desiredWorkersByWorkPoints: boolean;
       desiredWorkPointsPerDay: number;
+      maxWorkPointsEnabled: boolean;
       minimumWorkerTechnique: number;
     },
   ) => {
@@ -2218,6 +2219,8 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
               fixedDesiredWorkers: building.fixedDesiredWorkers,
               desiredWorkersByWorkPoints: building.desiredWorkersByWorkPoints,
               desiredWorkPointsPerDay: building.desiredWorkPointsPerDay,
+              maxWorkPointsEnabled: building.maxWorkPointsEnabled,
+              maxWorkPointsTarget: building.maxWorkPointsTarget,
               workHoursPerDay: building.workHoursPerDay,
               wage: building.wage,
               wageByTechnique: building.wageByTechnique,
@@ -2238,6 +2241,8 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
               fixedDesiredWorkers: building.fixedDesiredWorkers,
               desiredWorkersByWorkPoints: building.desiredWorkersByWorkPoints,
               desiredWorkPointsPerDay: building.desiredWorkPointsPerDay,
+              maxWorkPointsEnabled: building.maxWorkPointsEnabled,
+              maxWorkPointsTarget: building.maxWorkPointsTarget,
               workHoursPerDay: building.workHoursPerDay,
               wage: building.wage,
               wageByTechnique: building.wageByTechnique,
@@ -2257,6 +2262,8 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
               fixedDesiredWorkers: building.fixedDesiredWorkers,
               desiredWorkersByWorkPoints: building.desiredWorkersByWorkPoints,
               desiredWorkPointsPerDay: building.desiredWorkPointsPerDay,
+              maxWorkPointsEnabled: building.maxWorkPointsEnabled,
+              maxWorkPointsTarget: building.maxWorkPointsTarget,
               workHoursPerDay: building.workHoursPerDay,
               wage: building.wage,
               wageByTechnique: building.wageByTechnique,
@@ -2278,6 +2285,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       desiredWorkers: number;
       desiredWorkersByWorkPoints: boolean;
       desiredWorkPointsPerDay: number;
+      maxWorkPointsEnabled: boolean;
       minimumWorkerTechnique: number;
     },
   ) => {
@@ -2663,6 +2671,8 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       fixedDesiredWorkers: 0,
       desiredWorkersByWorkPoints: false,
       desiredWorkPointsPerDay: 0,
+      maxWorkPointsEnabled: false,
+      maxWorkPointsTarget: 0,
       workPointsDone: 0,
       price: DEFAULT_SHOP_PRICE,
       stock: 0,

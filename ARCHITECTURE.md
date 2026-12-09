@@ -25,6 +25,15 @@ de acumular o resto de Work Points. A Ferramentaria armazena até 200 ferramenta
 para poder receber uma produção de dois lotes no mesmo ciclo.
 Receitas com saída bônus podem definir uma unidade bônus probabilística por
 lote, usada pela Porcelana e pela Joalheria.
+Construções artesanais e industriais concluídas podem automatizar a meta diária
+de Work Points pela quantidade de lotes possível com os insumos locais, limitada
+também pelo espaço livre no estoque de saída; sem insumos suficientes para um
+lote ou com o estoque cheio, a meta é zero. Recursos de produção probabilística
+usam o espaço de saída para estimar a meta. Armazéns e silos usam a demanda de
+transporte registrada no dia anterior acrescida de 10% (arredondada para cima),
+com mínimo de 100 Work Points. A meta automática e sua ativação são persistidas
+por construção, sem substituir as configurações manuais guardadas para quando a
+automação for desligada.
 
 O mapa base é determinístico: não é persistido tile a tile. Cidades, estradas
 e residências são sobrepostas ao terreno gerado. Atualmente, a Prefeitura
@@ -1375,7 +1384,7 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `POST /api/residential-buildings/:id/complete` | Master | Conclui uma residência instantaneamente. |
 | `DELETE /api/residential-buildings/:id` | Criador da residência | Demole a residência sem confirmação; moradores são transferidos para outras casas concluídas com espaço. Sem capacidade livre, retorna `409 residence_occupied`. |
 | `GET /api/residential-buildings/:id/ownership` | Autenticado | Informa se o usuário é o criador da construção. |
-| `PATCH /api/residential-buildings/:id/work-settings` | Criador; obras e construções não residenciais concluídas | Valida o número fixo de funcionários (0–100 em obras ou 0–máximo após concluídas) ou a meta de Work Points/dia, salário fixo ou C$ por ponto de técnica, jornada (4–14 h) e técnica mínima (10–80); estima a equipe com técnica média atual ou técnica municipal na ausência de empregados e reduz empregados excedentes. Para escolas, força jornada de 8 horas e modo de equipe/salário fixos; durante um ciclo ativo, rejeita alteração do número desejado de professores, mas permite ajustar o salário ofertado. |
+| `PATCH /api/residential-buildings/:id/work-settings` | Criador; obras e construções não residenciais concluídas | Valida o número fixo de funcionários (0–100 em obras ou 0–máximo após concluídas) ou a meta de Work Points/dia, salário fixo ou C$ por ponto de técnica, jornada (4–14 h) e técnica mínima (10–80); estima a equipe com técnica média atual ou técnica municipal na ausência de empregados e reduz empregados excedentes. Pode ativar a meta automática máxima para produções artesanais/industriais e armazéns/silos; o servidor atualiza a meta na alocação diária a partir dos insumos ou da demanda de transporte do dia anterior. Para escolas, força jornada de 8 horas e modo de equipe/salário fixos; durante um ciclo ativo, rejeita alteração do número desejado de professores, mas permite ajustar o salário ofertado. |
 | `PATCH /api/residential-buildings/:id/school-settings` | Dono da escola | Salva tamanho de turma e QA mínima de alunos/professores; bloqueia mudanças no tamanho enquanto o ciclo estiver ativo, mas permite ajustar a QA mínima dos alunos. |
 | `PATCH /api/residential-buildings/:id/school-cycle` | Dono da escola concluída | Inicia ou interrompe o ciclo. Interromper desativa-o e apaga coortes/progresso em andamento e alocações de QA das turmas. |
 | `PATCH /api/residential-buildings/:id/price` | Dono de loja ou escola | Atualiza preço de venda ou custo da diária escolar, inclusive durante um ciclo ativo. |

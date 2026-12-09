@@ -59,6 +59,8 @@ export interface AccountingShop {
   fixedDesiredWorkers: number;
   desiredWorkersByWorkPoints: boolean;
   desiredWorkPointsPerDay: number;
+  maxWorkPointsEnabled: boolean;
+  maxWorkPointsTarget: number;
   workHoursPerDay: number;
   wage: number;
   wageByTechnique: boolean;
@@ -129,6 +131,8 @@ export interface AccountingProductionBuilding {
   fixedDesiredWorkers: number;
   desiredWorkersByWorkPoints: boolean;
   desiredWorkPointsPerDay: number;
+  maxWorkPointsEnabled: boolean;
+  maxWorkPointsTarget: number;
   workHoursPerDay: number;
   wage: number;
   wageByTechnique: boolean;
@@ -152,6 +156,8 @@ export interface AccountingFarm {
   fixedDesiredWorkers: number;
   desiredWorkersByWorkPoints: boolean;
   desiredWorkPointsPerDay: number;
+  maxWorkPointsEnabled: boolean;
+  maxWorkPointsTarget: number;
   workHoursPerDay: number;
   wage: number;
   wageByTechnique: boolean;

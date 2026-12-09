@@ -238,6 +238,11 @@ function isResidentialBuilding(value: unknown): value is ResidentialBuilding {
     Number.isSafeInteger(building.desiredWorkPointsPerDay) &&
     building.desiredWorkPointsPerDay >= 0 &&
     building.desiredWorkPointsPerDay <= MAX_WORK_POINTS_TARGET &&
+    typeof building.maxWorkPointsEnabled === 'boolean' &&
+    typeof building.maxWorkPointsTarget === 'number' &&
+    Number.isSafeInteger(building.maxWorkPointsTarget) &&
+    building.maxWorkPointsTarget >= 0 &&
+    building.maxWorkPointsTarget <= MAX_WORK_POINTS_TARGET &&
     farmAutomation !== null &&
     typeof farmAutomation.enabled === 'boolean' &&
     Array.isArray(farmAutomation.plantingMonths) &&

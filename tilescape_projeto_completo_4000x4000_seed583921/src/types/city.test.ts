@@ -18,6 +18,7 @@ import { STARTING_BALANCE, formatMoney } from './wallet';
 import { isCurrencyAmount, roundCurrency } from './currency';
 import {
   nextEfficiencyPenalty,
+  getMaximumProductionWorkPoints,
   planFishing,
   planProduction,
   rollToolDemand,
@@ -38,6 +39,7 @@ import {
   isStorageBuilding,
   isWithinWorkerSearchRadius,
   parseWorkSettings,
+  getMaxWorkPointsMode,
   RESIDENCES,
   SHOP_TYPES,
   parseInputProductSelection,
@@ -62,6 +64,7 @@ import {
   getEmploymentSummary,
   advanceConstruction,
   getMaxDesiredWorkers,
+  getWarehouseMaximumWorkPointsTarget,
 } from './employment';
 import {
   getBasicBasketBreakdown,
@@ -2064,6 +2067,7 @@ describe('work settings', () => {
       minimumWorkerTechnique: 10,
       desiredWorkersByWorkPoints: false,
       desiredWorkPointsPerDay: 0,
+      maxWorkPointsEnabled: false,
       wageByTechnique: false,
       wagePerTechniqueRate: 1,
     });
@@ -2093,6 +2097,7 @@ describe('work settings', () => {
         minimumWorkerTechnique: 80,
         desiredWorkersByWorkPoints: false,
         desiredWorkPointsPerDay: 0,
+        maxWorkPointsEnabled: false,
         wageByTechnique: false,
         wagePerTechniqueRate: 1,
       },
@@ -2114,6 +2119,7 @@ describe('work settings', () => {
         minimumWorkerTechnique: 10,
         desiredWorkersByWorkPoints: true,
         desiredWorkPointsPerDay: 1000,
+        maxWorkPointsEnabled: false,
         wageByTechnique: true,
         wagePerTechniqueRate: 1.5,
       },
@@ -2152,6 +2158,24 @@ describe('work settings', () => {
     assert.equal(parseWorkSettings({ wage: 10, workHoursPerDay: 15, desiredWorkers: 0 }), null);
     assert.ok(parseWorkSettings({ wage: 10, workHoursPerDay: 4, desiredWorkers: 0 }));
     assert.ok(parseWorkSettings({ wage: 10, workHoursPerDay: 14, desiredWorkers: 0 }));
+    assert.equal(
+      parseWorkSettings({
+        wage: 10,
+        workHoursPerDay: 8,
+        desiredWorkers: 0,
+        maxWorkPointsEnabled: true,
+      })?.maxWorkPointsEnabled,
+      true,
+    );
+    assert.equal(
+      parseWorkSettings({
+        wage: 10,
+        workHoursPerDay: 8,
+        desiredWorkers: 0,
+        maxWorkPointsEnabled: 'true',
+      }),
+      null,
+    );
     assert.deepEqual(parseWorkSettings({ wage: 1.5, workHoursPerDay: 8, desiredWorkers: 0 }), {
       wage: 1.5,
       workHoursPerDay: 8,
@@ -2159,6 +2183,7 @@ describe('work settings', () => {
       minimumWorkerTechnique: 10,
       desiredWorkersByWorkPoints: false,
       desiredWorkPointsPerDay: 0,
+      maxWorkPointsEnabled: false,
       wageByTechnique: false,
       wagePerTechniqueRate: 1,
     });
@@ -2655,6 +2680,8 @@ describe('municipal zones', () => {
         fixedDesiredWorkers: 0,
         desiredWorkersByWorkPoints: false,
         desiredWorkPointsPerDay: 0,
+        maxWorkPointsEnabled: false,
+        maxWorkPointsTarget: 0,
         averageWorkerTechnique: null,
         workPointsDone: 0,
         price: 10,
@@ -2726,6 +2753,8 @@ describe('municipal zones', () => {
         fixedDesiredWorkers: 0,
         desiredWorkersByWorkPoints: false,
         desiredWorkPointsPerDay: 0,
+        maxWorkPointsEnabled: false,
+        maxWorkPointsTarget: 0,
         averageWorkerTechnique: null,
         workPointsDone: 0,
         price: 10,
@@ -3133,6 +3162,85 @@ describe('fishery', () => {
 });
 
 describe('recursos e ferramentaria', () => {
+  it('sets automatic producer Work Points from the limiting stocked recipe input', () => {
+    assert.equal(
+      getMaximumProductionWorkPoints(
+        {
+          mode: 'batch',
+          workPointsPerUnit: 1000,
+          batchSize: 4,
+          batchInputs: { grain: 2, charcoal: 1 },
+        },
+        { grain: 4, charcoal: 4 },
+      ),
+      2000,
+    );
+    assert.equal(
+      getMaximumProductionWorkPoints(
+        {
+          mode: 'batch',
+          workPointsPerUnit: 500,
+          batchInputRates: { steel: 0.25 },
+          batchInputs: { charcoal: 5 },
+        },
+        { steel: 1, charcoal: 15 },
+      ),
+      1500,
+    );
+    assert.equal(
+      getMaximumProductionWorkPoints(
+        {
+          mode: 'batch',
+          workPointsPerUnit: 100,
+          batchStockProductId: 'flour',
+          batchStockAmount: 1,
+        },
+        { flour: 7 },
+      ),
+      700,
+    );
+    assert.equal(
+      getMaximumProductionWorkPoints(
+        { mode: 'batch', workPointsPerUnit: 100, batchInputs: { flour: 1 } },
+        { flour: 0 },
+      ),
+      0,
+    );
+    assert.equal(
+      getMaximumProductionWorkPoints(
+        { mode: 'chance', workPointsPerUnit: 100 },
+        {},
+        6,
+      ),
+      600,
+    );
+    assert.equal(
+      getMaximumProductionWorkPoints(
+        { mode: 'batch', workPointsPerUnit: 100, batchSize: 4, batchInputs: { flour: 1 } },
+        { flour: 10 },
+        3,
+      ),
+      0,
+    );
+  });
+
+  it('applies max Work Points automation only to producers and storage buildings', () => {
+    assert.equal(getMaxWorkPointsMode('toolmaker'), 'production');
+    assert.equal(getMaxWorkPointsMode('chocolate_factory'), 'production');
+    assert.equal(getMaxWorkPointsMode('iron_mine'), 'production');
+    assert.equal(getMaxWorkPointsMode('fishery'), 'production');
+    assert.equal(getMaxWorkPointsMode('warehouse'), 'warehouse');
+    assert.equal(getMaxWorkPointsMode('silo'), 'warehouse');
+    assert.equal(getMaxWorkPointsMode('farm_rice'), null);
+    assert.equal(getMaxWorkPointsMode('shop_rice'), null);
+  });
+
+  it('adds an exact ten percent buffer and a 100-point minimum to warehouse demand', () => {
+    assert.equal(getWarehouseMaximumWorkPointsTarget(1100), 1210);
+    assert.equal(getWarehouseMaximumWorkPointsTarget(0), 100);
+    assert.equal(getWarehouseMaximumWorkPointsTarget(1_000_000_000), 1_000_000_000);
+  });
+
   it('uses chance mode for quarries and caps by free space', () => {
     const rule = RESIDENCES.quarry.production!;
     assert.equal(planProduction(rule, { progress: 0, workPoints: 6000, penalty: 0, freeSpace: 10 }).units, 2);

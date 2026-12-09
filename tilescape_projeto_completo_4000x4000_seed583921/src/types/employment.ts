@@ -130,6 +130,13 @@ export function getWorkersForWorkPoints(
   return Math.min(maximumWorkers, Math.ceil(workPointsPerDay / pointsPerWorker));
 }
 
+export function getWarehouseMaximumWorkPointsTarget(lastDayDemand: number): number {
+  if (!Number.isFinite(lastDayDemand) || lastDayDemand < 0) {
+    throw new RangeError('A demanda observada do armazém precisa ser um valor não negativo.');
+  }
+  return Math.min(MAX_WORK_POINTS_TARGET, Math.max(100, Math.ceil(lastDayDemand * 1.1)));
+}
+
 export function getTechniqueAdjustedWage(
   rate: number,
   technique: number,

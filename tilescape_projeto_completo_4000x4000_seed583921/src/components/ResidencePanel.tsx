@@ -17,6 +17,7 @@ import {
   WORKER_SEARCH_RADIUS,
   RESIDENCES,
   supportsLocalDemand,
+  getMaxWorkPointsMode,
   getResidentialBuildingName,
   type ResidentialBuilding,
   type ResidenceType,
@@ -68,6 +69,7 @@ interface ResidencePanelProps {
     desiredWorkers: number;
     desiredWorkersByWorkPoints: boolean;
     desiredWorkPointsPerDay: number;
+    maxWorkPointsEnabled: boolean;
     minimumWorkerTechnique: number;
   }) => void;
   onSaveRent: (rent: number) => void;
@@ -277,6 +279,7 @@ export default function ResidencePanel({
   onClose,
 }: ResidencePanelProps) {
   const definition = RESIDENCES[building.type];
+  const maxWorkPointsMode = getMaxWorkPointsMode(building.type);
   const schoolRule = isSchoolType(building.type) ? SCHOOL_RULES[building.type] : undefined;
   const isSchool = definition.kind === 'school' && schoolRule !== undefined;
   const isResidence = definition.kind === 'residence';
@@ -298,6 +301,9 @@ export default function ResidencePanel({
   );
   const [desiredWorkPoints, setDesiredWorkPoints] = useState(
     String(building.desiredWorkPointsPerDay),
+  );
+  const [maxWorkPointsEnabled, setMaxWorkPointsEnabled] = useState(
+    building.maxWorkPointsEnabled,
   );
   const [minimumWorkerTechnique, setMinimumWorkerTechnique] = useState(
     String(building.minimumWorkerTechnique),
@@ -411,6 +417,7 @@ export default function ResidencePanel({
     setDesired(String(building.fixedDesiredWorkers));
     setDesiredByWorkPoints(building.desiredWorkersByWorkPoints);
     setDesiredWorkPoints(String(building.desiredWorkPointsPerDay));
+    setMaxWorkPointsEnabled(building.maxWorkPointsEnabled);
     setMinimumWorkerTechnique(String(building.minimumWorkerTechnique));
     setSaleSimulationMessage('');
     setIsSimulatingSale(false);
@@ -430,6 +437,7 @@ export default function ResidencePanel({
     building.fixedDesiredWorkers,
     building.desiredWorkersByWorkPoints,
     building.desiredWorkPointsPerDay,
+    building.maxWorkPointsEnabled,
     building.minimumWorkerTechnique,
   ]);
 
@@ -460,6 +468,7 @@ export default function ResidencePanel({
       desiredWorkers: Number(desired),
       desiredWorkersByWorkPoints: isSchool ? false : desiredByWorkPoints,
       desiredWorkPointsPerDay: isSchool ? 0 : Number(desiredWorkPoints),
+      maxWorkPointsEnabled: !isSchool && maxWorkPointsEnabled,
       minimumWorkerTechnique: isSchool
         ? MIN_WORKER_TECHNIQUE
         : Number(minimumWorkerTechnique),
@@ -1202,38 +1211,60 @@ export default function ResidencePanel({
             </>
           ) : (
             <>
-              <label className="farm-automation-toggle">
-                <input
-                  type="checkbox"
-                  checked={desiredByWorkPoints}
-                  disabled={!isOwner || isSaving || (cropRule !== undefined && building.farmAutomation.enabled)}
-                  onChange={(event) => setDesiredByWorkPoints(event.target.checked)}
-                />
-                Definir funcionários desejados por Work Points?
-              </label>
-              <label>
-                {desiredByWorkPoints
-                  ? 'Work Points desejados por dia'
-                  : `Funcionários desejados (0 a ${maxDesiredWorkers})`}
-                <input
-                  type="number"
-                  min={0}
-                  max={desiredByWorkPoints ? 1_000_000_000 : maxDesiredWorkers}
-                  step={1}
-                  value={desiredByWorkPoints ? desiredWorkPoints : desired}
-                  disabled={
-                    !isOwner ||
-                    isSaving ||
-                    (cropRule !== undefined && building.farmAutomation.enabled)
-                  }
-                  onChange={(event) =>
-                    desiredByWorkPoints
-                      ? setDesiredWorkPoints(event.target.value)
-                      : setDesired(event.target.value)
-                  }
-                />
-              </label>
-              {desiredByWorkPoints && (
+              {maxWorkPointsMode !== null && building.status === 'completed' && (
+                <label className="farm-automation-toggle">
+                  <input
+                    type="checkbox"
+                    checked={maxWorkPointsEnabled}
+                    disabled={!isOwner || isSaving}
+                    onChange={(event) => setMaxWorkPointsEnabled(event.target.checked)}
+                  />
+                  Máximo de Work Points
+                </label>
+              )}
+              {maxWorkPointsEnabled ? (
+                <small>
+                  Meta automática atual: {number.format(building.maxWorkPointsTarget)} Work Points/dia.
+                  {maxWorkPointsMode === 'warehouse'
+                    ? ' Calculada pela demanda de transporte do dia anterior, com 10% de margem e mínimo de 100.'
+                    : ' Calculada conforme os insumos disponíveis e o espaço livre no estoque de saída; sem insumos para um lote ou com estoque cheio, a meta será zero.'}
+                </small>
+              ) : (
+                <>
+                  <label className="farm-automation-toggle">
+                    <input
+                      type="checkbox"
+                      checked={desiredByWorkPoints}
+                      disabled={!isOwner || isSaving || (cropRule !== undefined && building.farmAutomation.enabled)}
+                      onChange={(event) => setDesiredByWorkPoints(event.target.checked)}
+                    />
+                    Definir funcionários desejados por Work Points?
+                  </label>
+                  <label>
+                    {desiredByWorkPoints
+                      ? 'Work Points desejados por dia'
+                      : `Funcionários desejados (0 a ${maxDesiredWorkers})`}
+                    <input
+                      type="number"
+                      min={0}
+                      max={desiredByWorkPoints ? 1_000_000_000 : maxDesiredWorkers}
+                      step={1}
+                      value={desiredByWorkPoints ? desiredWorkPoints : desired}
+                      disabled={
+                        !isOwner ||
+                        isSaving ||
+                        (cropRule !== undefined && building.farmAutomation.enabled)
+                      }
+                      onChange={(event) =>
+                        desiredByWorkPoints
+                          ? setDesiredWorkPoints(event.target.value)
+                          : setDesired(event.target.value)
+                      }
+                    />
+                  </label>
+                </>
+              )}
+              {!maxWorkPointsEnabled && desiredByWorkPoints && (
                 <small>
                   Meta estimada atualmente: {number.format(building.desiredWorkers)} funcionário(s).
                   O limite desta construção é {number.format(maxDesiredWorkers)}.
@@ -1300,8 +1331,10 @@ export default function ResidencePanel({
                         wagePerTechniqueRate: Number(wagePerTechniqueRate),
                         workHoursPerDay: Number(hours),
                         desiredWorkers: Number(desired),
-                        desiredWorkersByWorkPoints: desiredByWorkPoints,
-                        desiredWorkPointsPerDay: Number(desiredWorkPoints),
+                        desiredWorkersByWorkPoints: maxWorkPointsEnabled || desiredByWorkPoints,
+                        desiredWorkPointsPerDay: maxWorkPointsEnabled
+                          ? building.maxWorkPointsTarget
+                          : Number(desiredWorkPoints),
                         minimumWorkerTechnique: Number(minimumWorkerTechnique),
                       })
                         .then((hired) => {

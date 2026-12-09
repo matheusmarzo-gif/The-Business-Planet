@@ -51,6 +51,7 @@ import {
   parseInputProductSelection,
   parseRent,
   parseWorkSettings,
+  getMaxWorkPointsMode,
   getResidentialBuildingName,
   RESIDENCES,
   RESIDENCE_STATS,
@@ -152,6 +153,7 @@ import {
   getMaxDesiredWorkers,
   getTechniqueAdjustedWage,
   getWorkersForWorkPoints,
+  getWarehouseMaximumWorkPointsTarget,
   getPayroll,
   type EmploymentSummaryWorkplace,
   type JobAssignment,
@@ -188,6 +190,7 @@ import {
 import { runSchoolSystem, simulateSchoolEnrollment } from './school-system.js';
 import {
   nextEfficiencyPenalty,
+  getMaximumProductionWorkPoints,
   planProduction,
   rollToolDemand,
   routeProductionStockUsage,
@@ -945,6 +948,8 @@ type ResidentialBuildingRow = {
   fixed_desired_workers: number;
   desired_workers_by_work_points: boolean;
   desired_work_points_per_day: number;
+  max_work_points_enabled: boolean;
+  max_work_points_target: number;
   minimum_worker_technique: number;
   work_points_done: number;
   price: number;
@@ -1050,6 +1055,7 @@ const ALL_BUILDING_COLUMNS = `id, building_type, building_number, tile_x, tile_y
   (SELECT minimum_wage FROM city_assemblies WHERE id = all_buildings.city_id) AS city_minimum_wage,
   work_hours_per_day, minimum_worker_technique, rent, occupants, wellbeing, desired_workers,
   fixed_desired_workers, desired_workers_by_work_points, desired_work_points_per_day,
+  max_work_points_enabled, max_work_points_target,
   work_points_done, price, school_class_size, school_min_student_qa, school_min_teacher_qa,
   school_cycle_active,
   stock, stock_levels, tool_stock, wood_stock, iron_stock, charcoal_stock, sugarcane_stock, selected_input_product_id,
@@ -1074,6 +1080,30 @@ const ALL_BUILDING_COLUMNS = `id, building_type, building_number, tile_x, tile_y
        / NULLIF((SELECT SUM(j.count) FROM job_assignments j
                  WHERE j.residence_id = all_buildings.id), 0),
            0)::float8 AS average_income`;
+
+function getMaxWorkPointsTarget(
+  building: ResidentialBuildingRow,
+  warehouseDemand = 0,
+): number {
+  const mode = getMaxWorkPointsMode(building.building_type);
+  if (mode === 'warehouse') return getWarehouseMaximumWorkPointsTarget(warehouseDemand);
+  if (mode !== 'production') return 0;
+  const definition = getResidenceDefinition(building.building_type);
+  const production = definition?.production;
+  if (!definition || !production) return 0;
+
+  const stockByProduct = { ...building.input_stocks };
+  if (stockByProduct.wood === undefined) stockByProduct.wood = building.wood_stock;
+  if (stockByProduct.iron === undefined) stockByProduct.iron = building.iron_stock;
+  if (stockByProduct.charcoal === undefined) stockByProduct.charcoal = building.charcoal_stock;
+  if (stockByProduct.tools === undefined) stockByProduct.tools = building.tool_stock;
+  if (stockByProduct.sugarcane === undefined) stockByProduct.sugarcane = building.sugarcane_stock;
+  const freeOutputSpace = Math.max(
+    0,
+    getStockCapacity(definition, 'stock', building.stock_levels) - building.stock,
+  );
+  return getMaximumProductionWorkPoints(production, stockByProduct, freeOutputSpace);
+}
 
 function mapResidentialBuilding(
   row: ResidentialBuildingRow,
@@ -1118,6 +1148,13 @@ function mapResidentialBuilding(
   };
   const desiredWorkers = !canCalculateDynamicSettings
     ? row.desired_workers
+    : row.max_work_points_enabled
+    ? getWorkersForWorkPoints(
+        row.max_work_points_target,
+        row.work_hours_per_day,
+        technique,
+        maximumWorkers,
+      )
     : farmAutomation.enabled
     ? farmPhaseWorkers(row.crop_phase)
     : row.desired_workers_by_work_points
@@ -1157,6 +1194,8 @@ function mapResidentialBuilding(
     fixedDesiredWorkers: row.fixed_desired_workers,
     desiredWorkersByWorkPoints: row.desired_workers_by_work_points,
     desiredWorkPointsPerDay: row.desired_work_points_per_day,
+    maxWorkPointsEnabled: row.max_work_points_enabled,
+    maxWorkPointsTarget: row.max_work_points_target,
     workPointsDone: row.work_points_done,
     price: row.price,
     schoolClassSize: row.school_class_size,
@@ -7078,27 +7117,72 @@ async function runDailyEmployment(): Promise<boolean> {
       Object.assign(allocationCounts, getPerformanceEntityCounts(rows));
       const rowsById = new Map(rows.map((row) => [row.id, row]));
       const wellbeingByCity = getCityWellbeingById(rows);
-      const buildings = rows.map((row) =>
-        mapResidentialBuilding(row, wellbeingByCity.get(row.city_id) ?? 0),
+      const autoWarehouseIds = rows
+        .filter(
+          (row) =>
+            row.max_work_points_enabled &&
+            row.status === 'completed' &&
+            getMaxWorkPointsMode(row.building_type) === 'warehouse',
+        )
+        .map((row) => row.id);
+      const { rows: warehouseDemandRows } = autoWarehouseIds.length > 0
+        ? await client.query<{ building_id: string; demand: number }>(
+            `SELECT building_id::text, demand::float8 AS demand
+             FROM warehouse_demand
+             WHERE building_id = ANY($1::uuid[]) AND day = $2::date - 1`,
+            [autoWarehouseIds, state.day],
+          )
+        : { rows: [] };
+      const warehouseDemandById = new Map(
+        warehouseDemandRows.map((row) => [row.building_id, row.demand]),
       );
+      const buildings = rows.map((row) => {
+        if (!row.max_work_points_enabled || row.status !== 'completed') {
+          return mapResidentialBuilding(row, wellbeingByCity.get(row.city_id) ?? 0);
+        }
+        const maxWorkPointsTarget = getMaxWorkPointsTarget(
+          row,
+          warehouseDemandById.get(row.id) ?? 0,
+        );
+        const technique = row.average_worker_technique ??
+          getWorkerTechnique(wellbeingByCity.get(row.city_id) ?? 0);
+        const desiredWorkers = getWorkersForWorkPoints(
+          maxWorkPointsTarget,
+          row.work_hours_per_day,
+          technique,
+          getMaxDesiredWorkers(row.building_type, row.status),
+        );
+        return mapResidentialBuilding(
+          {
+            ...row,
+            desired_workers: desiredWorkers,
+            max_work_points_target: maxWorkPointsTarget,
+          },
+          wellbeingByCity.get(row.city_id) ?? 0,
+        );
+      });
       const employmentSettings = buildings.map((building) => ({
         id: building.id,
         desiredWorkers: building.desiredWorkers,
+        maxWorkPointsTarget: building.maxWorkPointsTarget,
         wage: building.wage,
       }));
       if (employmentSettings.length > 0) {
         const { rowCount } = await client.query(
           `UPDATE all_buildings building
            SET desired_workers = settings.desired_workers,
+               max_work_points_target = settings.max_work_points_target,
                wage = settings.wage
-           FROM UNNEST($1::uuid[], $2::integer[], $3::numeric[])
-             AS settings(id, desired_workers, wage)
+           FROM UNNEST($1::uuid[], $2::integer[], $3::integer[], $4::numeric[])
+             AS settings(id, desired_workers, max_work_points_target, wage)
            WHERE building.id = settings.id
              AND (building.desired_workers IS DISTINCT FROM settings.desired_workers
+               OR building.max_work_points_target IS DISTINCT FROM settings.max_work_points_target
                OR building.wage IS DISTINCT FROM settings.wage)`,
           [
             employmentSettings.map((building) => building.id),
             employmentSettings.map((building) => building.desiredWorkers),
+            employmentSettings.map((building) => building.maxWorkPointsTarget),
             employmentSettings.map((building) => building.wage),
           ],
         );
@@ -9361,6 +9445,8 @@ async function start() {
           fixed_desired_workers: number;
           desired_workers_by_work_points: boolean;
           desired_work_points_per_day: number;
+          max_work_points_enabled: boolean;
+          max_work_points_target: number;
           employed: number;
           work_hours_per_day: number;
           wage: string;
@@ -9377,7 +9463,8 @@ async function start() {
           `SELECT building.id, building.building_type, building.status, building.building_number,
                   building.tile_x, building.tile_y, building.desired_workers,
                   building.fixed_desired_workers, building.desired_workers_by_work_points,
-                  building.desired_work_points_per_day,
+                  building.desired_work_points_per_day, building.max_work_points_enabled,
+                  building.max_work_points_target,
                   COALESCE((SELECT SUM(j.count)::int FROM job_assignments j
                             WHERE j.workplace_id = building.id), 0) AS employed,
                   building.work_hours_per_day, building.wage, building.wage_by_technique,
@@ -9633,6 +9720,8 @@ async function start() {
           fixed_desired_workers: number;
           desired_workers_by_work_points: boolean;
           desired_work_points_per_day: number;
+          max_work_points_enabled: boolean;
+          max_work_points_target: number;
           employed: number;
           work_hours_per_day: number;
           wage: string;
@@ -9646,7 +9735,8 @@ async function start() {
           `SELECT building.id, building.building_type, building.status, building.building_number,
                   building.tile_x, building.tile_y, building.desired_workers,
                   building.fixed_desired_workers, building.desired_workers_by_work_points,
-                  building.desired_work_points_per_day,
+                  building.desired_work_points_per_day, building.max_work_points_enabled,
+                  building.max_work_points_target,
                   COALESCE((SELECT SUM(j.count)::int FROM job_assignments j
                             WHERE j.workplace_id = building.id), 0) AS employed,
                   building.work_hours_per_day, building.wage, building.wage_by_technique,
@@ -9685,6 +9775,8 @@ async function start() {
           fixed_desired_workers: number;
           desired_workers_by_work_points: boolean;
           desired_work_points_per_day: number;
+          max_work_points_enabled: boolean;
+          max_work_points_target: number;
           employed: number;
           work_hours_per_day: number;
           wage: string;
@@ -9716,7 +9808,8 @@ async function start() {
           `SELECT building.id, building.building_type, building.status, building.building_number,
                   building.tile_x, building.tile_y, building.desired_workers,
                   building.fixed_desired_workers, building.desired_workers_by_work_points,
-                  building.desired_work_points_per_day,
+                  building.desired_work_points_per_day, building.max_work_points_enabled,
+                  building.max_work_points_target,
                   COALESCE((SELECT SUM(j.count)::int FROM job_assignments j
                             WHERE j.workplace_id = building.id), 0) AS employed,
                   building.work_hours_per_day, building.wage, building.wage_by_technique,
@@ -10174,6 +10267,8 @@ async function start() {
           fixedDesiredWorkers: row.fixed_desired_workers,
           desiredWorkersByWorkPoints: row.desired_workers_by_work_points,
           desiredWorkPointsPerDay: row.desired_work_points_per_day,
+          maxWorkPointsEnabled: row.max_work_points_enabled,
+          maxWorkPointsTarget: row.max_work_points_target,
           workHoursPerDay: row.work_hours_per_day,
           wage: Number(row.wage),
           wageByTechnique: row.wage_by_technique,
@@ -10231,6 +10326,8 @@ async function start() {
           fixedDesiredWorkers: row.fixed_desired_workers,
           desiredWorkersByWorkPoints: row.desired_workers_by_work_points,
           desiredWorkPointsPerDay: row.desired_work_points_per_day,
+          maxWorkPointsEnabled: row.max_work_points_enabled,
+          maxWorkPointsTarget: row.max_work_points_target,
           workHoursPerDay: row.work_hours_per_day,
           wage: Number(row.wage),
           wageByTechnique: row.wage_by_technique,
@@ -10272,6 +10369,8 @@ async function start() {
             fixedDesiredWorkers: row.fixed_desired_workers,
             desiredWorkersByWorkPoints: row.desired_workers_by_work_points,
             desiredWorkPointsPerDay: row.desired_work_points_per_day,
+            maxWorkPointsEnabled: row.max_work_points_enabled,
+            maxWorkPointsTarget: row.max_work_points_target,
             workHoursPerDay: row.work_hours_per_day,
             wage: Number(row.wage),
             wageByTechnique: row.wage_by_technique,
@@ -13691,12 +13790,27 @@ async function start() {
         }
         const definition = getResidenceDefinition(building.building_type);
         const isSchool = isSchoolType(building.building_type);
+        const maxWorkPointsMode = getMaxWorkPointsMode(building.building_type);
+        if (
+          settings.maxWorkPointsEnabled &&
+          (maxWorkPointsMode === null || building.status !== 'completed')
+        ) {
+          await client.query('ROLLBACK');
+          response.status(400).json({ error: 'invalid_work_settings' });
+          return;
+        }
         const workHoursPerDay = isSchool ? 8 : settings.workHoursPerDay;
         const wageByTechnique = isSchool ? false : settings.wageByTechnique;
         const desiredWorkersByWorkPoints = isSchool
           ? false
-          : settings.desiredWorkersByWorkPoints;
-        const desiredWorkPointsPerDay = isSchool ? 0 : settings.desiredWorkPointsPerDay;
+          : settings.maxWorkPointsEnabled
+            ? building.desired_workers_by_work_points
+            : settings.desiredWorkersByWorkPoints;
+        const desiredWorkPointsPerDay = isSchool
+          ? 0
+          : settings.maxWorkPointsEnabled
+            ? building.desired_work_points_per_day
+            : settings.desiredWorkPointsPerDay;
         const minimumWorkerTechnique = isSchool
           ? DEFAULT_MIN_WORKER_TECHNIQUE
           : settings.minimumWorkerTechnique;
@@ -13733,6 +13847,21 @@ async function start() {
           return;
         }
         const maximumWorkers = getMaxDesiredWorkers(building.building_type, building.status);
+        const warehouseDemand = settings.maxWorkPointsEnabled && maxWorkPointsMode === 'warehouse'
+          ? (await client.query<{ demand: number }>(
+              `SELECT COALESCE((
+                 SELECT demand
+                 FROM warehouse_demand
+                 WHERE building_id = $1
+                   AND day = (SELECT (world_time AT TIME ZONE 'UTC')::date - 1
+                              FROM world_state WHERE id = 1)
+               ), 0)::float8 AS demand`,
+              [request.params.id],
+            )).rows[0]?.demand ?? 0
+          : 0;
+        const maxWorkPointsTarget = settings.maxWorkPointsEnabled
+          ? getMaxWorkPointsTarget(building, warehouseDemand)
+          : building.max_work_points_target;
         const configuredWorkers = desiredWorkersByWorkPoints
           ? getWorkersForWorkPoints(
               desiredWorkPointsPerDay,
@@ -13771,17 +13900,25 @@ async function start() {
                   )
                 : currentFarmSettings.harvestWorkers
               : 0;
-        const targetWorkers = building.farm_auto_planting_enabled
-          ? farmPhaseWorkers
-          : configuredWorkers;
+        const targetWorkers = settings.maxWorkPointsEnabled
+          ? getWorkersForWorkPoints(
+              maxWorkPointsTarget,
+              workHoursPerDay,
+              technique,
+              maximumWorkers,
+            )
+          : building.farm_auto_planting_enabled
+            ? farmPhaseWorkers
+            : configuredWorkers;
         const { rows } = await client.query<ResidentialBuildingRow>(
           `UPDATE all_buildings
              SET wage = $3, work_hours_per_day = $4, desired_workers = $5,
                  fixed_desired_workers = $6, desired_workers_by_work_points = $7,
                  desired_work_points_per_day = $8, wage_by_technique = $9,
-                 wage_per_technique_rate = $10, minimum_worker_technique = $11
+                 wage_per_technique_rate = $10, minimum_worker_technique = $11,
+                 max_work_points_enabled = $12, max_work_points_target = $13
              WHERE id = $1 AND created_by = $2
-               AND (status = 'under_construction' OR building_type <> ALL($12::text[]))
+               AND (status = 'under_construction' OR building_type <> ALL($14::text[]))
            RETURNING ${ALL_BUILDING_COLUMNS}`,
           [
             request.params.id,
@@ -13789,12 +13926,16 @@ async function start() {
             wage,
             workHoursPerDay,
             targetWorkers,
-            settings.desiredWorkers,
+            settings.maxWorkPointsEnabled
+              ? building.fixed_desired_workers
+              : settings.desiredWorkers,
             desiredWorkersByWorkPoints,
             desiredWorkPointsPerDay,
             wageByTechnique,
             settings.wagePerTechniqueRate,
             minimumWorkerTechnique,
+            settings.maxWorkPointsEnabled,
+            maxWorkPointsTarget,
             RESIDENCE_BUILDING_TYPES,
           ],
         );

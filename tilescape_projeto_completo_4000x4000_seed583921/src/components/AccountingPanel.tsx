@@ -9,6 +9,7 @@ import {
   MIN_WORKER_TECHNIQUE,
   MIN_WORK_HOURS,
   RESIDENCES,
+  getMaxWorkPointsMode,
   type ResidenceType,
 } from '../types/residence';
 import { getMaxDesiredWorkers } from '../types/employment';
@@ -71,6 +72,7 @@ interface AccountingPanelProps {
       desiredWorkers: number;
       desiredWorkersByWorkPoints: boolean;
       desiredWorkPointsPerDay: number;
+      maxWorkPointsEnabled: boolean;
       minimumWorkerTechnique: number;
     },
   ) => Promise<void>;
@@ -138,6 +140,9 @@ function AccountingBuildingDetails({
   const [desiredWorkPointsPerDay, setDesiredWorkPointsPerDay] = useState(
     String(building.desiredWorkPointsPerDay),
   );
+  const [maxWorkPointsEnabled, setMaxWorkPointsEnabled] = useState(
+    building.maxWorkPointsEnabled,
+  );
   const [workHoursPerDay, setWorkHoursPerDay] = useState(String(building.workHoursPerDay));
   const [wage, setWage] = useState(String(building.wage));
   const [wageByTechnique, setWageByTechnique] = useState(building.wageByTechnique);
@@ -157,6 +162,7 @@ function AccountingBuildingDetails({
   const [message, setMessage] = useState('');
   const isShop = 'price' in building;
   const farm = 'farmAutomation' in building ? building : null;
+  const maxWorkPointsMode = getMaxWorkPointsMode(building.type);
 
   return (
     <div
@@ -168,41 +174,63 @@ function AccountingBuildingDetails({
           Funcionários atuais
           <output>{integer.format(building.employed)}</output>
         </label>
-        <label>
-          {desiredWorkersByWorkPoints
-            ? 'Work Points desejados por dia'
-            : 'Funcionários desejados'}
-          <input
-            type="number"
-            min={0}
-            max={desiredWorkersByWorkPoints
-              ? 1_000_000_000
-              : getMaxDesiredWorkers(building.type, building.status)}
-            step={1}
-            required
-            value={desiredWorkersByWorkPoints ? desiredWorkPointsPerDay : desiredWorkers}
-            disabled={isSavingSettings || Boolean(farm?.farmAutomation.enabled)}
-            onChange={(event) =>
-              desiredWorkersByWorkPoints
-                ? setDesiredWorkPointsPerDay(event.target.value)
-                : setDesiredWorkers(event.target.value)
-            }
-          />
-        </label>
-        <label className="farm-automation-toggle">
-          <input
-            type="checkbox"
-            checked={desiredWorkersByWorkPoints}
-            disabled={isSavingSettings || Boolean(farm?.farmAutomation.enabled)}
-            onChange={(event) => setDesiredWorkersByWorkPoints(event.target.checked)}
-          />
-          Definir por Work Points por dia
-        </label>
-        {desiredWorkersByWorkPoints && (
+        {maxWorkPointsMode !== null && building.status === 'completed' && (
+          <label className="farm-automation-toggle">
+            <input
+              type="checkbox"
+              checked={maxWorkPointsEnabled}
+              disabled={isSavingSettings}
+              onChange={(event) => setMaxWorkPointsEnabled(event.target.checked)}
+            />
+            Máximo de Work Points
+          </label>
+        )}
+        {maxWorkPointsEnabled ? (
           <small>
-            Meta diária de {integer.format(Number(desiredWorkPointsPerDay) || 0)} Work Points;
-            equipe atual calculada: {integer.format(building.desiredWorkers)}.
+            Meta automática atual: {integer.format(building.maxWorkPointsTarget)} Work Points/dia.
+            {maxWorkPointsMode === 'warehouse'
+              ? ' Baseada na demanda de transporte do dia anterior, com 10% de margem e mínimo de 100.'
+              : ' Baseada nos insumos disponíveis e no espaço livre do estoque de saída; sem insumos para um lote ou com estoque cheio, a meta será zero.'}
           </small>
+        ) : (
+          <>
+            <label>
+              {desiredWorkersByWorkPoints
+                ? 'Work Points desejados por dia'
+                : 'Funcionários desejados'}
+              <input
+                type="number"
+                min={0}
+                max={desiredWorkersByWorkPoints
+                  ? 1_000_000_000
+                  : getMaxDesiredWorkers(building.type, building.status)}
+                step={1}
+                required
+                value={desiredWorkersByWorkPoints ? desiredWorkPointsPerDay : desiredWorkers}
+                disabled={isSavingSettings || Boolean(farm?.farmAutomation.enabled)}
+                onChange={(event) =>
+                  desiredWorkersByWorkPoints
+                    ? setDesiredWorkPointsPerDay(event.target.value)
+                    : setDesiredWorkers(event.target.value)
+                }
+              />
+            </label>
+            <label className="farm-automation-toggle">
+              <input
+                type="checkbox"
+                checked={desiredWorkersByWorkPoints}
+                disabled={isSavingSettings || Boolean(farm?.farmAutomation.enabled)}
+                onChange={(event) => setDesiredWorkersByWorkPoints(event.target.checked)}
+              />
+              Definir por Work Points por dia
+            </label>
+            {desiredWorkersByWorkPoints && (
+              <small>
+                Meta diária de {integer.format(Number(desiredWorkPointsPerDay) || 0)} Work Points;
+                equipe atual calculada: {integer.format(building.desiredWorkers)}.
+              </small>
+            )}
+          </>
         )}
         {farm?.farmAutomation.enabled && (
           <small className="accounting-farm-automation-note">
@@ -306,6 +334,7 @@ function AccountingBuildingDetails({
                 desiredWorkers: Number(desiredWorkers),
                 desiredWorkersByWorkPoints,
                 desiredWorkPointsPerDay: Number(desiredWorkPointsPerDay),
+                maxWorkPointsEnabled,
                 minimumWorkerTechnique: Number(minimumWorkerTechnique),
               });
               setMessage('Configurações salvas.');

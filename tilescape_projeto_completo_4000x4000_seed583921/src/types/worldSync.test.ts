@@ -121,6 +121,8 @@ test('preserves owned building details when its public summary is updated', () =
     fixedDesiredWorkers: 4,
     desiredWorkersByWorkPoints: false,
     desiredWorkPointsPerDay: 0,
+    maxWorkPointsEnabled: false,
+    maxWorkPointsTarget: 0,
     workPointsDone: 0,
     price: 10,
     stock: 7,

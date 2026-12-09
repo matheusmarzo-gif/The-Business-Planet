@@ -1,4 +1,5 @@
 import type { ProductionRule, ResidenceDefinition } from './residence.js';
+import { MAX_WORK_POINTS_TARGET } from './residence.js';
 import { BUILDING_CONFIGS, GAME_RULES } from '../generated/gameConfig.js';
 
 export const FISH_WORK_POINTS = BUILDING_CONFIGS.fishery.production.workPointsPerUnit;
@@ -96,6 +97,61 @@ export function routeProductionStockUsage(
       definition.inputCapacities?.charcoal === undefined ? result.charcoalUsed : 0,
     inputStocksUsed,
   };
+}
+
+export function getMaximumProductionWorkPoints(
+  rule: ProductionRule,
+  stockByProduct: Readonly<Record<string, number>>,
+  freeOutputSpace = Infinity,
+): number {
+  if (Number.isNaN(freeOutputSpace) || freeOutputSpace < 0) {
+    throw new RangeError('O espaço livre do estoque de produção precisa ser não negativo.');
+  }
+  if (rule.mode === 'chance') {
+    return Math.min(
+      MAX_WORK_POINTS_TARGET,
+      Math.ceil(freeOutputSpace * rule.workPointsPerUnit),
+    );
+  }
+  if (rule.mode !== 'batch') return 0;
+
+  const inputsPerBatch = new Map<string, number>();
+  const addInput = (productId: string, quantity: number) => {
+    if (quantity > 0) {
+      inputsPerBatch.set(productId, (inputsPerBatch.get(productId) ?? 0) + quantity);
+    }
+  };
+  for (const [productId, quantity] of Object.entries(rule.batchInputs ?? {})) {
+    addInput(productId, quantity);
+  }
+  addInput('wood', rule.batchWood ?? 0);
+  addInput('iron', rule.batchIron ?? 0);
+  addInput('charcoal', rule.batchCharcoal ?? 0);
+  addInput('tools', rule.batchTools ?? 0);
+  for (const [productId, quantity] of Object.entries(rule.batchInputRates ?? {})) {
+    addInput(productId, quantity);
+  }
+  if (rule.batchStockProductId) {
+    addInput(rule.batchStockProductId, rule.batchStockAmount ?? 0);
+  }
+  if (inputsPerBatch.size === 0) return 0;
+
+  let possibleBatches = Math.floor(freeOutputSpace / (rule.batchSize ?? 1));
+  for (const [productId, quantityPerBatch] of inputsPerBatch) {
+    const stock = stockByProduct[productId] ?? 0;
+    if (!Number.isFinite(stock) || stock < 0) {
+      throw new RangeError(`O estoque de ${productId} para produção é inválido.`);
+    }
+    possibleBatches = Math.min(
+      possibleBatches,
+      Math.floor(stock / quantityPerBatch + 1e-9),
+    );
+  }
+  if (!Number.isFinite(possibleBatches)) return 0;
+  return Math.min(
+    MAX_WORK_POINTS_TARGET,
+    Math.floor(possibleBatches * rule.workPointsPerUnit + 1e-9),
+  );
 }
 
 /**

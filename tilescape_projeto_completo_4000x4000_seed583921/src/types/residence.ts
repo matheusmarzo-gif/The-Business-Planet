@@ -230,6 +230,7 @@ export function parseWorkSettings(
   minimumWorkerTechnique: number;
   desiredWorkersByWorkPoints: boolean;
   desiredWorkPointsPerDay: number;
+  maxWorkPointsEnabled: boolean;
   wageByTechnique: boolean;
   wagePerTechniqueRate: number;
 } | null {
@@ -241,6 +242,7 @@ export function parseWorkSettings(
     : settings.minimumWorkerTechnique;
   const desiredWorkersByWorkPoints = settings.desiredWorkersByWorkPoints ?? false;
   const desiredWorkPointsPerDay = settings.desiredWorkPointsPerDay ?? 0;
+  const maxWorkPointsEnabled = settings.maxWorkPointsEnabled ?? false;
   const wageByTechnique = settings.wageByTechnique ?? false;
   const wagePerTechniqueRate = settings.wagePerTechniqueRate ?? DEFAULT_WAGE_PER_TECHNIQUE_RATE;
   if (
@@ -265,6 +267,7 @@ export function parseWorkSettings(
     !Number.isSafeInteger(desiredWorkPointsPerDay) ||
     desiredWorkPointsPerDay < 0 ||
     desiredWorkPointsPerDay > MAX_WORK_POINTS_TARGET ||
+    typeof maxWorkPointsEnabled !== 'boolean' ||
     typeof wageByTechnique !== 'boolean' ||
     typeof wagePerTechniqueRate !== 'number' ||
     !isCurrencyAmount(wagePerTechniqueRate) ||
@@ -280,6 +283,7 @@ export function parseWorkSettings(
     minimumWorkerTechnique,
     desiredWorkersByWorkPoints,
     desiredWorkPointsPerDay,
+    maxWorkPointsEnabled,
     wageByTechnique,
     wagePerTechniqueRate: roundCurrency(wagePerTechniqueRate),
   };
@@ -311,6 +315,19 @@ export function isRentIncreaseWithinCityAverageStepLimit(
 }
 
 export const RESIDENCES: Record<ResidenceType, ResidenceDefinition> = BUILDING_CONFIGS;
+
+export type MaxWorkPointsMode = 'production' | 'warehouse';
+
+export function getMaxWorkPointsMode(type: ResidenceType): MaxWorkPointsMode | null {
+  if (type === 'warehouse' || type === 'silo') return 'warehouse';
+  const kind = RESIDENCES[type].kind;
+  return kind === 'workshop' ||
+    kind === 'industry' ||
+    kind === 'resource' ||
+    kind === 'fishery'
+    ? 'production'
+    : null;
+}
 
 const CONSTRUCTION_MENU_ORDER: Partial<Record<ConstructionCategory, readonly ResidenceType[]>> = {
   residencias: [
@@ -456,6 +473,8 @@ export interface ResidentialBuilding {
   fixedDesiredWorkers: number;
   desiredWorkersByWorkPoints: boolean;
   desiredWorkPointsPerDay: number;
+  maxWorkPointsEnabled: boolean;
+  maxWorkPointsTarget: number;
   workPointsDone: number;
   price: number;
   stock: number;

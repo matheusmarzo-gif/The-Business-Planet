@@ -170,7 +170,9 @@ incompatíveis, e as existentes são reconciliadas na inicialização do servido
 Somente moradores ativos podem trabalhar; dependentes não entram na alocação,
 e personagens extraordinários ativos são alocados individualmente em ordem
 decrescente de QA antes dos grupos agregados das residências. A ordem das
-residências agregadas permanece por apreço interno, bem-estar e ID.
+residências agregadas permanece por apreço interno, bem-estar e ID. Para um
+extraordinário, o benefício de uma vaga de professor em qualquer Escola I–IV
+recebe um multiplicador de cinco, na alocação diária e na prévia de contratação.
 O painel mostra a técnica média dos trabalhadores atualmente alocados a cada
 construção. Nas vendas, uma loja só atende residências da mesma cidade e ainda
 respeita o raio de alcance de 60 tiles. **Simular venda** consulta o servidor e

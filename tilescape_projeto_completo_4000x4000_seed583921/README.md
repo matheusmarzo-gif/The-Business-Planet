@@ -27,7 +27,8 @@ mesma consulta agregada para toda a cidade; use **Visualizar** ao lado de um
 morador extraordinário para abrir seus dados em uma nova janela. Apenas
 moradores ativos podem ocupar vagas de trabalho. A alocação processa primeiro
 os moradores extraordinários, em ordem decrescente de QA, e depois os grupos
-agregados das residências.
+agregados das residências. Para vagas de professor nas Escolas I–IV, o benefício
+das vagas é multiplicado por cinco para moradores extraordinários.
 
 Para um guia passo a passo de execução no Docker, publicação do PC pelo
 Cloudflare Tunnel e migração segura dos dados, consulte

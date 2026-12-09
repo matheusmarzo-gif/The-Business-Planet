@@ -193,6 +193,60 @@ test('processes extraordinary residents globally by descending QA before househo
   assert.deepEqual(assignments.aggregateAssignments, []);
 });
 
+test('multiplies extraordinary candidates benefit by five for school vacancies only', () => {
+  const home: EmploymentResidence = {
+    id: 'home',
+    cityId: 'city',
+    type: 'house_poor1',
+    x: 0,
+    y: 0,
+    occupants: 1,
+    availableWorkers: 1,
+    wellbeing: 100,
+    internalAppeal: 10,
+    technique: 10,
+  };
+  const factory: EmploymentWorkplace = {
+    id: 'a-factory',
+    cityId: 'city',
+    type: 'furniture_factory',
+    x: 1,
+    y: 0,
+    wage: 20,
+    workHoursPerDay: 8,
+    desiredWorkers: 1,
+  };
+  const school: EmploymentWorkplace = {
+    ...factory,
+    id: 'z-school',
+    type: 'school_i',
+    wage: 10,
+  };
+  const extraordinary: EmploymentResidence = {
+    ...home,
+    id: 'home:extraordinary',
+    assignmentResidenceId: home.id,
+    workerId: 'extraordinary',
+    qualification: 100,
+  };
+
+  const individualAssignments = allocateWorkersWithIndividualCandidates(
+    [home],
+    [factory, school],
+    [extraordinary],
+  ).individualAssignments;
+  const householdAssignments = allocateWorkers([home], [factory, school]);
+
+  assert.deepEqual(
+    individualAssignments.map(({ workplaceId }) => workplaceId),
+    ['z-school'],
+  );
+  assert.deepEqual(
+    householdAssignments.map(({ workplaceId }) => workplaceId),
+    ['a-factory'],
+  );
+});
+
 test('enforces a workplace qualification minimum for individual residents', () => {
   const workplace: EmploymentWorkplace = {
     id: 'school',

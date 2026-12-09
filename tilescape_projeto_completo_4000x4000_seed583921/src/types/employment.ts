@@ -13,6 +13,8 @@ import {
 import { roundCurrency } from './currency.js';
 import { GAME_RULES } from '../generated/gameConfig.js';
 
+const EXTRAORDINARY_SCHOOL_BENEFIT_MULTIPLIER = 5;
+
 export interface EmploymentResidence {
   id: string;
   cityId: string;
@@ -296,15 +298,20 @@ function allocateWorkersInternal(
         workplace.y +
         workplaceDefinition.height / 2 -
         (residence.y + residenceDefinition.height / 2);
+      const benefitMultiplier =
+        individualCandidates && workplaceDefinition.kind === 'school'
+          ? EXTRAORDINARY_SCHOOL_BENEFIT_MULTIPLIER
+          : 1;
       return [{
         workplace,
         vacancies,
-        benefit: getWorkBenefit(
-          vacancies,
-          workplace.wage,
-          workplace.workHoursPerDay,
-          Math.hypot(dx, dy),
-        ),
+        benefit:
+          getWorkBenefit(
+            vacancies,
+            workplace.wage,
+            workplace.workHoursPerDay,
+            Math.hypot(dx, dy),
+          ) * benefitMultiplier,
       }];
     });
     const seats = Math.min(

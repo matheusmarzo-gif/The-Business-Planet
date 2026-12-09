@@ -25,7 +25,9 @@ Ao selecionar uma residência concluída, use **Ver Moradores** para consultar
 seus grupos de população e moradores extraordinários. A Prefeitura oferece a
 mesma consulta agregada para toda a cidade; use **Visualizar** ao lado de um
 morador extraordinário para abrir seus dados em uma nova janela. Apenas
-moradores ativos podem ocupar vagas de trabalho.
+moradores ativos podem ocupar vagas de trabalho. Na contratação, moradores
+extraordinários têm prioridade sobre os grupos agregados da mesma residência;
+entre eles, a maior QA tem prioridade.
 
 Para um guia passo a passo de execução no Docker, publicação do PC pelo
 Cloudflare Tunnel e migração segura dos dados, consulte

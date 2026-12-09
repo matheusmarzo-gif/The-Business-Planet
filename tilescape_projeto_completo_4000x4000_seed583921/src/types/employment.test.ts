@@ -128,6 +128,57 @@ test('respects qualification for individual teachers before allocating household
   }]);
 });
 
+test('hires extraordinary residents in the same home by descending QA', () => {
+  const home: EmploymentResidence = {
+    id: 'home',
+    cityId: 'city',
+    type: 'house_poor1',
+    x: 0,
+    y: 0,
+    occupants: 2,
+    availableWorkers: 2,
+    wellbeing: 100,
+    internalAppeal: 10,
+    technique: 10,
+  };
+  const workplace: EmploymentWorkplace = {
+    id: 'workplace',
+    cityId: 'city',
+    type: 'furniture_factory',
+    x: 1,
+    y: 0,
+    wage: 10,
+    workHoursPerDay: 8,
+    desiredWorkers: 1,
+  };
+  const extraordinary = (workerId: string, qualification: number): EmploymentResidence => ({
+    ...home,
+    id: `${home.id}:${workerId}`,
+    assignmentResidenceId: home.id,
+    workerId,
+    occupants: 1,
+    availableWorkers: 1,
+    qualification,
+  });
+
+  const assignments = allocateWorkersWithIndividualCandidates(
+    [home],
+    [workplace],
+    [
+      extraordinary('a-lower-qa', 75),
+      extraordinary('z-higher-qa', 125),
+    ],
+  );
+
+  assert.deepEqual(assignments.individualAssignments, [{
+    workplaceId: 'workplace',
+    residenceId: 'home',
+    count: 1,
+    workerId: 'z-higher-qa',
+  }]);
+  assert.deepEqual(assignments.aggregateAssignments, []);
+});
+
 test('enforces a workplace qualification minimum for individual residents', () => {
   const workplace: EmploymentWorkplace = {
     id: 'school',

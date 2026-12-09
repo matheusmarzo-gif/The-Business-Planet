@@ -244,9 +244,10 @@ export function getEmploymentSummary(workplaces: EmploymentSummaryWorkplace[]): 
  * id crescente. As vagas remanescentes são atualizadas para cada residência
  * seguinte; a maior sobra distribui os arredondamentos inteiros entre ofertas.
  */
-export function allocateWorkers(
+function allocateWorkersInternal(
   residences: EmploymentResidence[],
   workplaces: EmploymentWorkplace[],
+  individualCandidates = false,
 ): JobAssignment[] {
   const openJobs = new Map<string, number>();
   for (const workplace of workplaces) {
@@ -262,6 +263,10 @@ export function allocateWorkers(
     (a, b) =>
       b.internalAppeal - a.internalAppeal ||
       b.wellbeing - a.wellbeing ||
+      (individualCandidates
+        ? (b.qualification ?? Number.NEGATIVE_INFINITY) -
+          (a.qualification ?? Number.NEGATIVE_INFINITY)
+        : 0) ||
       a.id.localeCompare(b.id),
   );
   for (const residence of sortedResidences) {
@@ -369,6 +374,13 @@ export function allocateWorkers(
   return assignments;
 }
 
+export function allocateWorkers(
+  residences: EmploymentResidence[],
+  workplaces: EmploymentWorkplace[],
+): JobAssignment[] {
+  return allocateWorkersInternal(residences, workplaces);
+}
+
 export function allocateWorkersWithIndividualCandidates(
   residences: EmploymentResidence[],
   workplaces: EmploymentWorkplace[],
@@ -377,7 +389,11 @@ export function allocateWorkersWithIndividualCandidates(
   individualAssignments: JobAssignment[];
   aggregateAssignments: JobAssignment[];
 } {
-  const individualAssignments = allocateWorkers(individualCandidates, workplaces);
+  const individualAssignments = allocateWorkersInternal(
+    individualCandidates,
+    workplaces,
+    true,
+  );
   const individualCountByResidence = new Map<string, number>();
   for (const candidate of individualCandidates) {
     const residenceId = candidate.assignmentResidenceId ?? candidate.id;

@@ -695,8 +695,15 @@ CREATE TABLE IF NOT EXISTS production_history (
   produced DOUBLE PRECISION NOT NULL DEFAULT 0 CHECK (produced >= 0),
   transported DOUBLE PRECISION NOT NULL DEFAULT 0 CHECK (transported >= 0),
   efficiency DOUBLE PRECISION NOT NULL DEFAULT 100 CHECK (efficiency >= 0),
+  work_points_per_unit DOUBLE PRECISION CHECK (
+    work_points_per_unit IS NULL OR work_points_per_unit >= 0
+  ),
   PRIMARY KEY (building_id, day)
 );
+
+ALTER TABLE production_history
+  ADD COLUMN IF NOT EXISTS work_points_per_unit DOUBLE PRECISION
+  CHECK (work_points_per_unit IS NULL OR work_points_per_unit >= 0);
 
 CREATE INDEX IF NOT EXISTS production_history_day_idx
   ON production_history (day, building_id);
@@ -718,8 +725,15 @@ CREATE TABLE IF NOT EXISTS product_cost_history (
   day DATE NOT NULL,
   unit_cost NUMERIC(14, 6) NOT NULL CHECK (unit_cost >= 0),
   source_quantity DOUBLE PRECISION NOT NULL DEFAULT 0 CHECK (source_quantity >= 0),
+  opening_stock_quantity DOUBLE PRECISION CHECK (
+    opening_stock_quantity IS NULL OR opening_stock_quantity >= 0
+  ),
   PRIMARY KEY (user_id, product_id, day)
 );
+
+ALTER TABLE product_cost_history
+  ADD COLUMN IF NOT EXISTS opening_stock_quantity DOUBLE PRECISION
+  CHECK (opening_stock_quantity IS NULL OR opening_stock_quantity >= 0);
 
 CREATE INDEX IF NOT EXISTS product_cost_history_user_day_idx
   ON product_cost_history (user_id, day DESC);

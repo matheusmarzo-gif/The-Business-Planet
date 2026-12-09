@@ -227,6 +227,7 @@ import {
   FARM_CROP_TYPES,
   getDailyWorkRatio,
   getHarvestDay,
+  getObservedFarmWorkPointsPerUnit,
   isAutomatableFarmType,
   isFarmCropType,
   parseFarmAutomationSettings,
@@ -4916,6 +4917,7 @@ interface ProductionHistoryEntry {
   produced?: number;
   transported?: number;
   efficiency?: number;
+  workPointsPerUnit?: number;
 }
 
 async function applyWalletBatch(
@@ -4969,23 +4971,29 @@ async function logProductionBatch(
          SELECT *
          FROM UNNEST(
            $2::uuid[], $3::double precision[], $4::double precision[],
-           $5::double precision[], $6::double precision[]
-         ) AS input_rows(building_id, work_points, produced, transported, efficiency)
+           $5::double precision[], $6::double precision[], $7::double precision[]
+         ) AS input_rows(
+           building_id, work_points, produced, transported, efficiency, work_points_per_unit
+         )
        ), updated AS (
          UPDATE production_history history
          SET work_points = COALESCE(batch.work_points, history.work_points),
              produced = COALESCE(batch.produced, history.produced),
              transported = history.transported + COALESCE(batch.transported, 0),
-             efficiency = COALESCE(batch.efficiency, history.efficiency)
+             efficiency = COALESCE(batch.efficiency, history.efficiency),
+             work_points_per_unit = COALESCE(
+               batch.work_points_per_unit, history.work_points_per_unit
+             )
          FROM batch
          WHERE history.building_id = batch.building_id AND history.day = $1::date
          RETURNING history.building_id
        )
        INSERT INTO production_history
-         (building_id, day, work_points, produced, transported, efficiency)
+         (building_id, day, work_points, produced, transported, efficiency, work_points_per_unit)
        SELECT batch.building_id, $1::date,
               COALESCE(batch.work_points, 0), COALESCE(batch.produced, 0),
-              COALESCE(batch.transported, 0), COALESCE(batch.efficiency, 100)
+              COALESCE(batch.transported, 0), COALESCE(batch.efficiency, 100),
+              batch.work_points_per_unit
        FROM batch
        LEFT JOIN updated USING (building_id)
        WHERE updated.building_id IS NULL`,
@@ -4996,6 +5004,7 @@ async function logProductionBatch(
         entries.map((entry) => entry.produced ?? null),
         entries.map((entry) => entry.transported ?? null),
         entries.map((entry) => entry.efficiency ?? null),
+        entries.map((entry) => entry.workPointsPerUnit ?? null),
       ],
     );
     await client.query('RELEASE SAVEPOINT production_log', []);
@@ -5008,8 +5017,16 @@ async function logProductionBatch(
 
 function getProductionWorkPointsPerProductUnit(
   definition: (typeof RESIDENCES)[ResidenceType],
+  observedFarmWorkPointsPerUnit: number | null = null,
 ): number | null {
   if (definition.cropRule) {
+    if (
+      observedFarmWorkPointsPerUnit !== null &&
+      Number.isFinite(observedFarmWorkPointsPerUnit) &&
+      observedFarmWorkPointsPerUnit >= 0
+    ) {
+      return observedFarmWorkPointsPerUnit;
+    }
     const rule = definition.cropRule;
     let total = 0;
     for (let month = 1; month <= 12; month += 1) {
@@ -5065,9 +5082,13 @@ function getProductionUnitCostCalculation(
   recordedInputs: readonly { productId: string; quantity: number }[] | undefined,
   previousCost: number | null,
   getPreviousInputCost: (productId: string) => number | null,
+  observedFarmWorkPointsPerUnit: number | null = null,
 ): { unitCost: number | null; breakdown: ProductionUnitCostBreakdown | null } {
   const costPerWorkPoint = workPoints > 0 ? employeeExpense / workPoints : null;
-  const workPointsPerUnit = getProductionWorkPointsPerProductUnit(definition);
+  const workPointsPerUnit = getProductionWorkPointsPerProductUnit(
+    definition,
+    observedFarmWorkPointsPerUnit,
+  );
   if (costPerWorkPoint === null || workPointsPerUnit === null) {
     return { unitCost: previousCost, breakdown: null };
   }
@@ -5090,9 +5111,72 @@ function getProductionUnitCostCalculation(
   return { unitCost: breakdown.unitCost, breakdown };
 }
 
-async function recordProductCostEstimates(client: PoolClient, day: string): Promise<void> {
+async function loadOpeningProductStocks(client: PoolClient): Promise<Map<string, number>> {
+  const stockBuildings = Object.entries(RESIDENCES).flatMap(
+    ([buildingType, definition]) =>
+      definition.stockProductId ? [[buildingType, definition.stockProductId] as const] : [],
+  );
+  const { rows } = await client.query<{
+    user_id: string;
+    product_id: string;
+    quantity: number;
+  }>(
+    `WITH inventories AS (
+       SELECT building.created_by AS user_id, stock.product_id,
+              SUM(stock.quantity)::float8 AS quantity
+       FROM warehouse_stock stock
+       JOIN all_buildings building ON building.id = stock.building_id
+       GROUP BY building.created_by, stock.product_id
+       UNION ALL
+       SELECT building.created_by AS user_id, stock.product_id,
+              SUM(stock.quantity)::float8 AS quantity
+       FROM building_input_stock stock
+       JOIN all_buildings building ON building.id = stock.building_id
+       GROUP BY building.created_by, stock.product_id
+       UNION ALL
+       SELECT building.created_by AS user_id, products.product_id,
+              SUM(building.stock)::float8 AS quantity
+       FROM all_buildings building
+       JOIN UNNEST($1::text[], $2::text[]) AS products(building_type, product_id)
+         ON products.building_type = building.building_type
+       WHERE building.stock > 0
+       GROUP BY building.created_by, products.product_id
+       UNION ALL
+       SELECT building.created_by AS user_id, stock.product_id,
+              SUM(stock.quantity)::float8 AS quantity
+       FROM all_buildings building
+       CROSS JOIN LATERAL (
+         VALUES
+           ('tools'::text, building.tool_stock::double precision),
+           ('wood'::text, building.wood_stock::double precision),
+           ('iron'::text, building.iron_stock::double precision),
+           ('charcoal'::text, building.charcoal_stock::double precision),
+           ('sugarcane'::text, building.sugarcane_stock::double precision)
+       ) AS stock(product_id, quantity)
+       WHERE stock.quantity > 0
+       GROUP BY building.created_by, stock.product_id
+     )
+     SELECT user_id, product_id, SUM(quantity)::float8 AS quantity
+     FROM inventories
+     GROUP BY user_id, product_id`,
+    [
+      stockBuildings.map(([buildingType]) => buildingType),
+      stockBuildings.map(([, productId]) => productId),
+    ],
+  );
+  return new Map(
+    rows.map((row) => [`${row.user_id}\u0000${row.product_id}`, row.quantity]),
+  );
+}
+
+async function recordProductCostEstimates(
+  client: PoolClient,
+  day: string,
+  openingStocks: ReadonlyMap<string, number>,
+): Promise<void> {
   const [
     previousCostResult,
+    sameDayCostResult,
     producerHistoryResult,
     productionInputResult,
     importResult,
@@ -5106,15 +5190,26 @@ async function recordProductCostEstimates(client: PoolClient, day: string): Prom
       [day],
     ),
     client.query<{
+      user_id: string;
+      product_id: string;
+      opening_stock_quantity: number | null;
+    }>(
+      `SELECT user_id, product_id, opening_stock_quantity
+       FROM product_cost_history
+       WHERE day = $1::date`,
+      [day],
+    ),
+    client.query<{
       id: string;
       user_id: string;
       building_type: ResidenceType;
       produced: number;
       work_points: number;
+      work_points_per_unit: number | null;
       employee_expense: number;
     }>(
       `SELECT building.id, building.created_by AS user_id, building.building_type,
-              history.produced, history.work_points,
+              history.produced, history.work_points, history.work_points_per_unit,
               COALESCE(payroll.employee_expense, 0)::float8 AS employee_expense
        FROM production_history history
        JOIN all_buildings building ON building.id = history.building_id
@@ -5160,6 +5255,13 @@ async function recordProductCostEstimates(client: PoolClient, day: string): Prom
       Number(row.unit_cost),
     ]),
   );
+  const sameDayOpeningStocks = new Map<string, number | null>();
+  for (const row of sameDayCostResult.rows) {
+    sameDayOpeningStocks.set(
+      `${row.user_id}\u0000${row.product_id}`,
+      row.opening_stock_quantity,
+    );
+  }
   const inputsByBuilding = new Map<string, { productId: string; quantity: number }[]>();
   for (const row of productionInputResult.rows) {
     const inputs = inputsByBuilding.get(row.building_id) ?? [];
@@ -5184,6 +5286,7 @@ async function recordProductCostEstimates(client: PoolClient, day: string): Prom
       previousCosts.get(key) ?? null,
       (inputProductId) =>
         previousCosts.get(`${row.user_id}\u0000${inputProductId}`) ?? null,
+      row.work_points_per_unit,
     );
     const productionUnitCost = calculation.unitCost;
     if (productionUnitCost === null) continue;
@@ -5204,15 +5307,24 @@ async function recordProductCostEstimates(client: PoolClient, day: string): Prom
   }
   const owners = new Set(ownerResult.rows.map((row) => row.user_id));
   for (const row of importResult.rows) owners.add(row.user_id);
-  const entries: { userId: string; productId: string; unitCost: number; sourceQuantity: number }[] =
-    [];
+  const entries: {
+    userId: string;
+    productId: string;
+    unitCost: number;
+    sourceQuantity: number;
+    openingStockQuantity: number | null;
+  }[] = [];
   for (const userId of owners) {
     for (const product of PRODUCTS) {
       const key = `${userId}\u0000${product.id}`;
       const previousUnitCost = previousCosts.get(key) ?? null;
+      const openingStockQuantity = sameDayOpeningStocks.has(key)
+        ? sameDayOpeningStocks.get(key) ?? null
+        : openingStocks.get(key) ?? 0;
       const production = productionByProduct.get(key) ?? { quantity: 0, totalCost: 0 };
       const imported = importsByProduct.get(key) ?? { quantity: 0, expense: 0 };
       const estimate = estimateBlendedUnitCost({
+        openingStockQuantity: openingStockQuantity ?? 0,
         producedQuantity: production.quantity,
         productionUnitCost:
           production.quantity > 0 ? production.totalCost / production.quantity : null,
@@ -5226,24 +5338,30 @@ async function recordProductCostEstimates(client: PoolClient, day: string): Prom
         productId: product.id,
         unitCost: estimate.unitCost,
         sourceQuantity: estimate.sourceQuantity,
+        openingStockQuantity,
       });
     }
   }
   if (entries.length === 0) return;
   await client.query(
-    `INSERT INTO product_cost_history (user_id, product_id, day, unit_cost, source_quantity)
-     SELECT batch.user_id, batch.product_id, $1::date, batch.unit_cost, batch.source_quantity
-     FROM UNNEST($2::text[], $3::text[], $4::numeric[], $5::double precision[])
-       AS batch(user_id, product_id, unit_cost, source_quantity)
+    `INSERT INTO product_cost_history
+       (user_id, product_id, day, unit_cost, source_quantity, opening_stock_quantity)
+     SELECT batch.user_id, batch.product_id, $1::date, batch.unit_cost,
+            batch.source_quantity, batch.opening_stock_quantity
+     FROM UNNEST(
+       $2::text[], $3::text[], $4::numeric[], $5::double precision[], $6::double precision[]
+     ) AS batch(user_id, product_id, unit_cost, source_quantity, opening_stock_quantity)
      ON CONFLICT (user_id, product_id, day) DO UPDATE
      SET unit_cost = EXCLUDED.unit_cost,
-         source_quantity = EXCLUDED.source_quantity`,
+         source_quantity = EXCLUDED.source_quantity,
+         opening_stock_quantity = EXCLUDED.opening_stock_quantity`,
     [
       day,
       entries.map((entry) => entry.userId),
       entries.map((entry) => entry.productId),
       entries.map((entry) => entry.unitCost),
       entries.map((entry) => entry.sourceQuantity),
+      entries.map((entry) => entry.openingStockQuantity),
     ],
   );
   await client.query(
@@ -5265,12 +5383,16 @@ async function recordProductCostEstimates(client: PoolClient, day: string): Prom
 
 async function getAccountingProductCostBreakdowns(
   userId: string,
-  costRows: readonly { productId: string; updatedDay: string }[],
+  costRows: readonly {
+    productId: string;
+    updatedDay: string;
+    openingStockQuantity: number | null;
+  }[],
 ): Promise<Map<string, AccountingProductUnitCostBreakdown>> {
-  const rowsByDay = new Map<string, Set<string>>();
+  const rowsByDay = new Map<string, Map<string, number | null>>();
   for (const row of costRows) {
-    const products = rowsByDay.get(row.updatedDay) ?? new Set<string>();
-    products.add(row.productId);
+    const products = rowsByDay.get(row.updatedDay) ?? new Map<string, number | null>();
+    products.set(row.productId, row.openingStockQuantity);
     rowsByDay.set(row.updatedDay, products);
   }
   const breakdowns = new Map<string, AccountingProductUnitCostBreakdown>();
@@ -5289,9 +5411,11 @@ async function getAccountingProductCostBreakdowns(
           building_type: ResidenceType;
           produced: number;
           work_points: number;
+          work_points_per_unit: number | null;
           employee_expense: number;
         }>(
           `SELECT building.id, building.building_type, history.produced, history.work_points,
+                  history.work_points_per_unit,
                   COALESCE(payroll.employee_expense, 0)::float8 AS employee_expense
            FROM production_history history
            JOIN all_buildings building ON building.id = history.building_id
@@ -5364,6 +5488,7 @@ async function getAccountingProductCostBreakdowns(
         inputsByBuilding.get(row.id),
         previousUnitCost,
         (inputProductId) => previousCosts.get(inputProductId) ?? null,
+        row.work_points_per_unit,
       );
       if (calculation.unitCost === null) continue;
       const production = productionByProduct.get(productId) ?? {
@@ -5410,7 +5535,7 @@ async function getAccountingProductCostBreakdowns(
       ]),
     );
     const dayProducts = rowsByDay.get(day);
-    for (const productId of dayProducts ?? []) {
+    for (const [productId, openingStockQuantity] of dayProducts ?? []) {
       const previousUnitCost = previousCosts.get(productId) ?? null;
       const production = productionByProduct.get(productId);
       const imported = importsByProduct.get(productId) ?? { quantity: 0, expense: 0 };
@@ -5420,6 +5545,7 @@ async function getAccountingProductCostBreakdowns(
           ? production.totalCost / productionQuantity
           : null;
       const estimate = estimateBlendedUnitCost({
+        openingStockQuantity: openingStockQuantity ?? 0,
         producedQuantity: productionQuantity,
         productionUnitCost,
         importedQuantity: imported.quantity,
@@ -5430,6 +5556,7 @@ async function getAccountingProductCostBreakdowns(
       const formulaQuantity = production?.formulaQuantity ?? 0;
       breakdowns.set(productId, {
         calculationDay: day,
+        openingStockQuantity,
         productionQuantity,
         productionUnitCost,
         productionFormulaQuantity: formulaQuantity,
@@ -5494,6 +5621,17 @@ async function runDailyEmployment(): Promise<boolean> {
       await client.query('ROLLBACK');
       return false;
     }
+
+    const tradeSlot =
+      state.hour >= 15 ? `${state.day}T15` : state.hour >= 3 ? `${state.day}T03` : null;
+    const tradeUpdateDue =
+      tradeSlot !== null && (state.last_trade === null || state.last_trade < tradeSlot);
+    const payrollUpdateDue =
+      state.last_payroll !== null && state.last_payroll < state.day;
+    const openingStocks =
+      payrollUpdateDue || tradeUpdateDue
+        ? await loadOpeningProductStocks(client)
+        : new Map<string, number>();
 
     let changed = false;
     let productCostUpdateDue = false;
@@ -6461,6 +6599,7 @@ async function runDailyEmployment(): Promise<boolean> {
           harvested: farm.crop_harvested,
         };
         let farmProduced = 0;
+        let farmWorkPointsPerUnit: number | null = null;
         if (crop.phase === 'growing') {
           const next = advanceGrowth(crop, state.day, farmPoints, cropRule);
           farmUpdates.push({
@@ -6486,6 +6625,9 @@ async function runDailyEmployment(): Promise<boolean> {
             cropRule,
           );
           farmProduced = units;
+          if (farmProduced > 0) {
+            farmWorkPointsPerUnit = getObservedFarmWorkPointsPerUnit(crop, cropRule);
+          }
           farmUpdates.push({
             id: farm.id,
             stockDelta: units,
@@ -6502,6 +6644,9 @@ async function runDailyEmployment(): Promise<boolean> {
           workPoints: farmPoints,
           produced: farmProduced,
           efficiency: getDailyWorkRatio(farmPoints, cropRule.dailyWorkPoints) * 100,
+          ...(farmWorkPointsPerUnit !== null
+            ? { workPointsPerUnit: farmWorkPointsPerUnit }
+            : {}),
         });
         changed = true;
       }
@@ -7654,7 +7799,6 @@ async function runDailyEmployment(): Promise<boolean> {
     }
 
     // Às 03:00 e 15:00 os armazéns compram de armazéns de outros donos em até 60 tiles.
-    const tradeSlot = state.hour >= 15 ? `${state.day}T15` : state.hour >= 3 ? `${state.day}T03` : null;
     if (tradeSlot && (state.last_trade === null || state.last_trade < tradeSlot)) {
       const { rows: warehouseRows } = await client.query<WarehouseTradeBuildingRow>(
         `SELECT b.id, b.created_by, b.building_type, b.tile_x, b.tile_y, b.work_hours_per_day,
@@ -7695,7 +7839,7 @@ async function runDailyEmployment(): Promise<boolean> {
     if (productCostUpdateDue) {
       await client.query('SAVEPOINT product_cost_estimates');
       try {
-        await recordProductCostEstimates(client, state.day);
+        await recordProductCostEstimates(client, state.day, openingStocks);
         await client.query('RELEASE SAVEPOINT product_cost_estimates');
       } catch (costError) {
         await client.query('ROLLBACK TO SAVEPOINT product_cost_estimates');
@@ -9871,11 +10015,21 @@ async function start() {
            GROUP BY history.product_id, location`,
           [userId, SHOP_TYPES, day, periodDays, cityId],
         ),
-        pool.query<{ product_id: string; unit_cost: string; updated_day: string }>(
-          `SELECT product_id, unit_cost::text,
-                  to_char(updated_day, 'YYYY-MM-DD') AS updated_day
-           FROM player_product_costs
-           WHERE user_id = $1`,
+        pool.query<{
+          product_id: string;
+          unit_cost: string;
+          updated_day: string;
+          opening_stock_quantity: number | null;
+        }>(
+          `SELECT cost.product_id, cost.unit_cost::text,
+                  to_char(cost.updated_day, 'YYYY-MM-DD') AS updated_day,
+                  history.opening_stock_quantity::float8 AS opening_stock_quantity
+           FROM player_product_costs cost
+           LEFT JOIN product_cost_history history
+             ON history.user_id = cost.user_id
+            AND history.product_id = cost.product_id
+            AND history.day = cost.updated_day
+           WHERE cost.user_id = $1`,
           [userId],
         ),
         pool.query<{
@@ -10409,6 +10563,7 @@ async function start() {
         productCostResult.rows.map((row) => ({
           productId: row.product_id,
           updatedDay: row.updated_day,
+          openingStockQuantity: row.opening_stock_quantity,
         })),
       );
       const productSummaries = PRODUCTS.map((product) => {

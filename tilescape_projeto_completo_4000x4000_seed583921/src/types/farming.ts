@@ -176,6 +176,29 @@ export function getHarvestYield(
   );
 }
 
+export function getObservedFarmWorkPointsPerUnit(
+  crop: Crop,
+  rule: FarmCropRule,
+): number | null {
+  if (crop.phase !== 'harvesting' || crop.days <= 0 || crop.yieldUnits <= 0) return null;
+  const laborRatio = crop.ratioSum / crop.days;
+  if (!Number.isFinite(laborRatio) || laborRatio < 0 || laborRatio > 1) {
+    throw new RangeError('A eficiência média de mão de obra da safra precisa estar entre 0 e 1.');
+  }
+  const efficiency =
+    getPlantingFactor(getMonthOfDay(crop.plantedDay), rule.plantingEfficiencyByQuarter) *
+    laborRatio;
+  if (efficiency <= 0) return null;
+  const growthDays =
+    (Date.parse(getHarvestDay(crop.plantedDay, rule.growthMonths)) -
+      Date.parse(crop.plantedDay)) /
+    86_400_000;
+  return (
+    (rule.dailyWorkPoints * growthDays) / (rule.baseYield * efficiency) +
+    rule.harvestWorkPointsPerUnit
+  );
+}
+
 // Avança um dia de crescimento; ao chegar ao dia da colheita calcula a produção total.
 export function advanceGrowth(
   crop: Crop,

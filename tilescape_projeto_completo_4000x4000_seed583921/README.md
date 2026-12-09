@@ -1447,8 +1447,11 @@ estoque atual, produção, compras e vendas entre jogadores, consumo e custo
 unitário estimado no período. O consumo separa residências e insumos industriais
 no detalhe ao passar o cursor. Passe o cursor sobre cada **Custo estimado** para
 ver a fórmula e os valores usados: Work Points e custo efetivo por Work Point,
-custo por unidade de cada insumo ao preço do dia anterior, compras externas e
-como produção e compras formam a média ponderada exibida.
+custo por unidade de cada insumo ao preço do dia anterior, estoque inicial
+valorizado pelo custo anterior, compras externas e como essas fontes formam a
+média ponderada exibida. Nas fazendas, Work Points por unidade considera o fator
+sazonal do mês de plantio e a mão de obra média observada no ciclo colhido;
+colheitas de diferentes fazendas são ponderadas pelas unidades produzidas.
 **Lojas e perda de estoque** soma as vendas das
 lojas e as perdas por validade de todos os estoques; passe o cursor para ver
 as parcelas de lojas, armazéns e demais locais. As perdas fora das lojas passam
@@ -1456,10 +1459,11 @@ a ser registradas com esta atualização; períodos anteriores não podem ser
 reconstruídos para esses locais.
 A busca filtra os produtos pelo nome, como no painel do armazém. O custo de
 produção usa o custo salarial por Work Point e o custo estimado no dia anterior
-para os insumos; compras externas e produção própria são combinadas pela
-quantidade. Usar o dia anterior evita ciclos de dependência entre produtos, como
-carvão e ferramentas. Como é uma estimativa, insumos sem custo anterior entram
-inicialmente com custo zero. Os históricos de consumo industrial e custos
+para os insumos; o estoque inicial de todos os locais é valorizado pelo custo
+anterior, e compras externas e produção própria são combinadas pela quantidade.
+Usar o dia anterior evita ciclos de dependência entre produtos, como carvão e
+ferramentas. Como é uma estimativa, insumos e estoques sem custo anterior entram
+sem valor na média. Os históricos de consumo industrial e custos
 começam com esta atualização; períodos anteriores não podem ser reconstruídos.
 O histórico de aluguel começa com esta atualização; salários de construções não
 comerciais anteriores a ela não podem ser reconstruídos. O histórico financeiro

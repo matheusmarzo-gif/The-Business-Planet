@@ -90,7 +90,9 @@ const PRODUCT_UNIT_COST_TOOLTIP =
   'Custo de produção por unidade = Work Points por unidade × custo salarial por Work Point + ' +
   'custo dos insumos por unidade (quantidade × custo estimado do dia anterior). ' +
   'Produção própria e compras de outros jogadores são combinadas por média ponderada ' +
-  'pelas quantidades. Insumos sem estimativa anterior entram com custo zero; sem novas ' +
+  'pelas quantidades. Para fazendas, Work Points por unidade usa a eficiência sazonal ' +
+  'do plantio e a mão de obra observada no ciclo colhido. O estoque inicial é valorizado ' +
+  'pelo custo anterior. Insumos sem estimativa anterior entram com custo zero; sem novas ' +
   'fontes, mantém-se o último custo conhecido.';
 const PRODUCT_UNIT_COST_UNAVAILABLE_TOOLTIP =
   'Sem estimativa: ainda não há custo válido de produção, compras de outros jogadores ou custo anterior registrado.';
@@ -141,9 +143,24 @@ function getProductUnitCostTooltip(
       `Compras externas: ${costQuantity.format(breakdown.importedQuantity)} un; gasto ${currency(breakdown.importExpense)} (média ${currency(breakdown.importExpense / breakdown.importedQuantity)} / un).`,
     );
   }
+  if (breakdown.openingStockQuantity === null) {
+    lines.push('Estoque inicial: detalhamento indisponível para este registro anterior.');
+  } else if (breakdown.openingStockQuantity > 0) {
+    if (breakdown.previousUnitCost !== null) {
+      lines.push(
+        `Estoque inicial: ${costQuantity.format(breakdown.openingStockQuantity)} un × ${currency(breakdown.previousUnitCost)} / un = ${currency(breakdown.openingStockQuantity * breakdown.previousUnitCost)}.`,
+      );
+    } else {
+      lines.push(
+        `Estoque inicial: ${costQuantity.format(breakdown.openingStockQuantity)} un sem custo anterior; não entrou na média ponderada.`,
+      );
+    }
+  }
   if (breakdown.sourceQuantity > 0) {
+    const valuedOpeningStock =
+      breakdown.previousUnitCost === null ? 0 : breakdown.openingStockQuantity ?? 0;
     lines.push(
-      `Média final: (${costQuantity.format(breakdown.productionQuantity)} × ${currency(breakdown.productionUnitCost ?? 0)} + ${currency(breakdown.importExpense)}) ÷ ${costQuantity.format(breakdown.sourceQuantity)} = ${currency(unitCostEstimate)} / un.`,
+      `Média final: (${costQuantity.format(valuedOpeningStock)} × ${currency(breakdown.previousUnitCost ?? 0)} + ${costQuantity.format(breakdown.productionQuantity)} × ${currency(breakdown.productionUnitCost ?? 0)} + ${currency(breakdown.importExpense)}) ÷ ${costQuantity.format(breakdown.sourceQuantity)} = ${currency(unitCostEstimate)} / un.`,
     );
   } else if (breakdown.previousUnitCost !== null) {
     lines.push(

@@ -1,10 +1,44 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  FARM_CROP_RULES,
+  getObservedFarmWorkPointsPerUnit,
   isAutomatableFarmType,
   parseFarmAutomationSettings,
   shouldStartAutomatedCrop,
 } from './farming.js';
+
+test('estimates farm work points using the planted-quarter and observed labor efficiency', () => {
+  const workPointsPerUnit = getObservedFarmWorkPointsPerUnit(
+    {
+      phase: 'harvesting',
+      plantedDay: '2026-01-15',
+      ratioSum: 144,
+      days: 180,
+      yieldUnits: 960,
+      harvested: 0,
+    },
+    FARM_CROP_RULES.farm_corn,
+  );
+  assert.ok(
+    workPointsPerUnit !== null &&
+      Math.abs(workPointsPerUnit - ((1000 * 181) / (1500 * 0.8 * 0.8) + 20)) < 1e-10,
+  );
+  assert.equal(
+    getObservedFarmWorkPointsPerUnit(
+      {
+        phase: 'harvesting',
+        plantedDay: '2026-01-15',
+        ratioSum: 0,
+        days: 180,
+        yieldUnits: 0,
+        harvested: 0,
+      },
+      FARM_CROP_RULES.farm_corn,
+    ),
+    null,
+  );
+});
 
 test('validates and orders farm automation settings', () => {
   assert.deepEqual(

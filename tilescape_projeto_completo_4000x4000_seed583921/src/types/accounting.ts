@@ -428,6 +428,7 @@ export interface ProductionUnitCostBreakdown {
 
 export interface AccountingProductUnitCostBreakdown {
   calculationDay: string;
+  openingStockQuantity: number | null;
   productionQuantity: number;
   productionUnitCost: number | null;
   productionFormulaQuantity: number;
@@ -501,6 +502,7 @@ export function estimateProductionUnitCost(
 }
 
 export function estimateBlendedUnitCost(input: {
+  openingStockQuantity?: number;
   producedQuantity: number;
   productionUnitCost: number | null;
   importedQuantity: number;
@@ -510,6 +512,8 @@ export function estimateBlendedUnitCost(input: {
   const { producedQuantity, productionUnitCost, importedQuantity, importExpense, previousUnitCost } =
     input;
   if (
+    (input.openingStockQuantity !== undefined &&
+      (!Number.isFinite(input.openingStockQuantity) || input.openingStockQuantity < 0)) ||
     !Number.isFinite(producedQuantity) ||
     producedQuantity < 0 ||
     (productionUnitCost !== null &&
@@ -525,13 +529,19 @@ export function estimateBlendedUnitCost(input: {
   }
   const productionCost = productionUnitCost ?? previousUnitCost;
   const pricedProductionQuantity = productionCost === null ? 0 : producedQuantity;
-  const sourceQuantity = pricedProductionQuantity + importedQuantity;
+  const pricedOpeningStockQuantity =
+    previousUnitCost === null ? 0 : input.openingStockQuantity ?? 0;
+  const sourceQuantity =
+    pricedOpeningStockQuantity + pricedProductionQuantity + importedQuantity;
   if (sourceQuantity === 0) {
     return { unitCost: previousUnitCost, sourceQuantity: 0 };
   }
   return {
     unitCost:
-      (pricedProductionQuantity * (productionCost ?? 0) + importExpense) / sourceQuantity,
+      (pricedOpeningStockQuantity * (previousUnitCost ?? 0) +
+        pricedProductionQuantity * (productionCost ?? 0) +
+        importExpense) /
+      sourceQuantity,
     sourceQuantity,
   };
 }

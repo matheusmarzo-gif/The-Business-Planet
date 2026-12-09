@@ -224,9 +224,14 @@ convertida em funcionários com a técnica e jornada atuais e limitada ao
 máximo do tipo de fazenda.
 O Contábil também agrega estoques e movimentações de produtos e estima custos
 unitários por jogador. O custo de mão de obra usa o custo salarial por Work
-Point; matérias-primas usam o custo estimado do dia anterior, e compras entre
-jogadores entram na média ponderada por quantidade. A receita líquida estimada
-em **Contábil → Lojas** usa o custo unitário estimado atual da aba **Produto**
+Point; matérias-primas usam o custo estimado do dia anterior. O estoque inicial
+de todos os locais é valorizado pelo custo anterior, e produção própria e
+compras entre jogadores entram na média ponderada por quantidade. Nas fazendas,
+Work Points por unidade usa a eficiência sazonal do mês de plantio multiplicada
+pela média observada de mão de obra do ciclo; cada colheita é ponderada pelas
+unidades produzidas. Estoque inicial e Work Points por unidade observados são
+persistidos no histórico para que reinicializações não alterem os cálculos. A
+receita líquida estimada em **Contábil → Lojas** usa o custo unitário estimado atual da aba **Produto**
 para valorar as vendas e perdas do período selecionado, além de subtrair os
 salários. Os históricos de consumo industrial e custos são mantidos por 35 dias.
 O painel **Ranking** expõe as classificações globais por valor estimado da
@@ -1114,10 +1119,13 @@ mapeamento e verificar todas as curvas.
   Durante `growing`, soma `min(1, WP do dia / requisito diário)`; no dia de
   colheita/corte a produção é `floor(rendimento máximo · fator do mês do plantio
   · média diária)`. Os requisitos diários, rendimentos, eficiência sazonal e
-  Work Points por unidade colhida/cortada estão em `FARM_CROP_RULES`. A fase
-  passa a `harvesting`; a produção é limitada ao espaço livre do estoque; ao
-  terminar, o plantio é limpo e um novo pode ser feito. `ResidentialBuilding.crop`
-  expõe o estado ao cliente.
+  Work Points de referência estão em `FARM_CROP_RULES`. Ao colher, o custo
+  estimado calcula Work Points por unidade com o fator sazonal do plantio e a
+  média observada de mão de obra acumulada no ciclo; o valor diário é gravado em
+  `production_history.work_points_per_unit` antes de o estado do cultivo poder
+  ser limpo. A fase passa a `harvesting`; a produção é limitada ao espaço livre
+  do estoque; ao terminar, o plantio é limpo e um novo pode ser feito.
+  `ResidentialBuilding.crop` expõe o estado ao cliente.
 - `fish` tem validade padrão de 3 dias e `red_meat` de 30 dias em
   `src/types/product.ts`.
 - Consumo das residências: as compras de todos os produtos disponíveis da

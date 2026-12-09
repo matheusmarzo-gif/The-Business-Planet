@@ -320,6 +320,28 @@ test('blends owned production and external purchases by quantity and carries pri
     }),
     { unitCost: 8, sourceQuantity: 0 },
   );
+  assert.deepEqual(
+    estimateBlendedUnitCost({
+      openingStockQuantity: 100,
+      producedQuantity: 50,
+      productionUnitCost: 10,
+      importedQuantity: 50,
+      importExpense: 1500,
+      previousUnitCost: 8,
+    }),
+    { unitCost: 14, sourceQuantity: 200 },
+  );
+  assert.throws(
+    () => estimateBlendedUnitCost({
+      openingStockQuantity: -1,
+      producedQuantity: 0,
+      productionUnitCost: null,
+      importedQuantity: 0,
+      importExpense: 0,
+      previousUnitCost: 8,
+    }),
+    RangeError,
+  );
 });
 
 test('parses only supported accounting periods', () => {

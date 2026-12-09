@@ -372,6 +372,7 @@ function synchronizeStudentCohorts(
   }
   const synchronized: StudentCohort[] = [];
   for (const source of sources) {
+    const sourceStartIndex = synchronized.length;
     const cohorts = [...(bySource.get(source.key) ?? [])].sort(
       (first, second) => first.id.localeCompare(second.id),
     );
@@ -390,8 +391,27 @@ function synchronizeStudentCohorts(
       assignedQualification += students * cohort.averageQualification;
       remaining -= students;
     }
+    const sourceQualification = source.students * source.averageQualification;
+    if (assignedQualification > sourceQualification && assignedQualification > 0) {
+      const qualificationScale = sourceQualification / assignedQualification;
+      for (let index = sourceStartIndex; index < synchronized.length; index += 1) {
+        synchronized[index] = {
+          ...synchronized[index],
+          averageQualification:
+            synchronized[index].averageQualification * qualificationScale,
+        };
+      }
+      assignedQualification = sourceQualification;
+    } else if (remaining === 0 && assignedQualification === 0 && sourceQualification > 0) {
+      for (let index = sourceStartIndex; index < synchronized.length; index += 1) {
+        synchronized[index] = {
+          ...synchronized[index],
+          averageQualification: source.averageQualification,
+        };
+      }
+      assignedQualification = sourceQualification;
+    }
     if (remaining > 0) {
-      const sourceQualification = source.students * source.averageQualification;
       synchronized.push({
         id: randomUUID(),
         sourceKey: source.key,
@@ -399,7 +419,10 @@ function synchronizeStudentCohorts(
         schoolId: null,
         educationLevel: source.educationLevel,
         students: remaining,
-        averageQualification: (sourceQualification - assignedQualification) / remaining,
+        averageQualification: Math.max(
+          0,
+          (sourceQualification - assignedQualification) / remaining,
+        ),
         classIndex: 0,
         teacherQualification: 0,
         progressMonths: 0,

@@ -4,6 +4,108 @@ import type { PoolClient } from 'pg';
 import { CONSUMPTION_PRODUCT_IDS } from '../src/types/commerceDemand.js';
 import { runSchoolSystem, simulateSchoolEnrollment } from './school-system.js';
 
+test('school cohort qualification reconciliation never produces a negative average', async () => {
+  const schoolId = '00000000-0000-0000-0000-000000000001';
+  const cityId = '00000000-0000-0000-0000-000000000002';
+  const studentResidenceId = '00000000-0000-0000-0000-000000000003';
+  const teacherResidenceId = '00000000-0000-0000-0000-000000000004';
+  const queries: { sql: string; values: unknown[] | undefined }[] = [];
+  const client = {
+    query: async (sql: string, values?: unknown[]) => {
+      queries.push({ sql, values });
+      const normalizedSql = sql.replace(/\s+/g, ' ').toLowerCase();
+      if (normalizedSql.includes('from job_assignments')) {
+        return {
+          rows: [{
+            workplace_id: schoolId,
+            residence_id: teacherResidenceId,
+            count: 1,
+          }],
+        };
+      }
+      if (normalizedSql.includes('group by residence_id')) {
+        return {
+          rows: [{ residence_id: teacherResidenceId, average_qualification: 25 }],
+        };
+      }
+      if (normalizedSql.includes('person.workplace_id = any')) return { rows: [] };
+      if (normalizedSql.includes('from resident_population_groups population')) {
+        return {
+          rows: [{
+            residence_id: studentResidenceId,
+            city_id: cityId,
+            building_type: 'house_poor1',
+            tile_x: 0,
+            tile_y: 0,
+            education_level: 0,
+            people: 10,
+            average_qualification: 5,
+          }],
+        };
+      }
+      if (normalizedSql.startsWith('select id, source_key, residence_id, school_id')) {
+        return {
+          rows: [{
+            id: '00000000-0000-0000-0000-000000000005',
+            source_key: `group:${studentResidenceId}:0`,
+            residence_id: studentResidenceId,
+            school_id: schoolId,
+            education_level: 0,
+            students: 6,
+            average_qualification: 10,
+            class_index: 0,
+            teacher_qualification: 25,
+          }],
+        };
+      }
+      return { rows: [] };
+    },
+  } as unknown as PoolClient;
+
+  await runSchoolSystem(client, {
+    day: '2026-12-01',
+    schools: [{
+      id: schoolId,
+      cityId,
+      ownerId: 'owner',
+      type: 'school_i',
+      x: 0,
+      y: 0,
+      price: 25,
+      classSize: 20,
+      minimumStudentQualification: 0,
+      cycleActive: true,
+      classCount: 1,
+    }],
+    residences: [{
+      id: studentResidenceId,
+      cityId,
+      type: 'house_poor1',
+      x: 0,
+      y: 0,
+      averageIncome: 1_000,
+    }],
+    demandByProduct: new Map(CONSUMPTION_PRODUCT_IDS.map((id) => [id, 1])),
+    averagePrices: new Map(CONSUMPTION_PRODUCT_IDS.map((id) => [id, 10])),
+    shops: [],
+    history: [],
+  });
+
+  const persistedCohorts = queries.find(({ sql }) =>
+    sql.toLowerCase().includes('insert into school_student_progress'),
+  );
+  assert.ok(persistedCohorts);
+  const students = persistedCohorts.values?.[5] as number[];
+  const qualifications = persistedCohorts.values?.[6] as number[];
+  assert.ok(qualifications.every((qualification) => qualification >= 0));
+  assert.ok(Math.abs(
+    students.reduce(
+      (total, count, index) => total + count * qualifications[index],
+      0,
+    ) - 50,
+  ) < 1e-10);
+});
+
 test('school processing binds the school id when writing daily history', async () => {
   const schoolId = '00000000-0000-0000-0000-000000000001';
   const teacherHomeId = '00000000-0000-0000-0000-000000000006';

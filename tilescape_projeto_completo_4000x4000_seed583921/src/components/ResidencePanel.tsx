@@ -1715,7 +1715,11 @@ export default function ResidencePanel({
             ) : schoolClassesError ? (
               <p role="alert">{schoolClassesError}</p>
             ) : schoolClasses.length === 0 ? (
-              <p>Nenhuma turma registrada. Inicie o ciclo de ensino para começar.</p>
+              <p>
+                {building.schoolCycleActive
+                  ? 'O ciclo está ativo, mas nenhuma turma foi registrada ainda. O primeiro registro ocorre após o processamento diário matricular alunos com um professor.'
+                  : 'Nenhuma turma registrada. Inicie o ciclo de ensino para começar.'}
+              </p>
             ) : (
               <div className="school-classes-table-wrap">
                 <table className="school-classes-table">

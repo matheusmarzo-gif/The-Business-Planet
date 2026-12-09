@@ -84,6 +84,14 @@ interface AccountingPanelProps {
 const integer = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
 const quantity = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 3 });
 const unitCost = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+const PRODUCT_UNIT_COST_TOOLTIP =
+  'Custo de produção por unidade = Work Points por unidade × custo salarial por Work Point + ' +
+  'custo dos insumos por unidade (quantidade × custo estimado do dia anterior). ' +
+  'Produção própria e compras de outros jogadores são combinadas por média ponderada ' +
+  'pelas quantidades. Insumos sem estimativa anterior entram com custo zero; sem novas ' +
+  'fontes, mantém-se o último custo conhecido.';
+const PRODUCT_UNIT_COST_UNAVAILABLE_TOOLTIP =
+  'Sem estimativa: ainda não há custo válido de produção, compras de outros jogadores ou custo anterior registrado.';
 const benefit = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 6 });
 const technique = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
 const percent = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
@@ -1522,7 +1530,11 @@ export default function AccountingPanel({
                   <span title={`Residências: ${quantity.format(item.residentialConsumption)} · Produção: ${quantity.format(item.productionInputConsumption)}`}>
                     {quantity.format(item.consumedQuantity)}
                   </span>
-                  <span>
+                  <span
+                    title={item.unitCostEstimate === null
+                      ? PRODUCT_UNIT_COST_UNAVAILABLE_TOOLTIP
+                      : PRODUCT_UNIT_COST_TOOLTIP}
+                  >
                     {item.unitCostEstimate === null
                       ? 'Indisponível'
                       : `C$ ${unitCost.format(item.unitCostEstimate)} / un.`}

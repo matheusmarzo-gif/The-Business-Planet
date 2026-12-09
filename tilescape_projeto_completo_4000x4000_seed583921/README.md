@@ -1445,7 +1445,10 @@ filtro para selecionar o tipo de fazenda e **+** para editar jornada, salário e
 automação do ciclo. **Produto** lista todos os produtos com o
 estoque atual, produção, compras e vendas entre jogadores, consumo e custo
 unitário estimado no período. O consumo separa residências e insumos industriais
-no detalhe ao passar o cursor. **Lojas e perda de estoque** soma as vendas das
+no detalhe ao passar o cursor. Passe o cursor sobre cada **Custo estimado** para
+ver a fórmula: mão de obra por Work Point mais insumos avaliados pelo custo do
+dia anterior; produção própria e compras externas são ponderadas por quantidade.
+**Lojas e perda de estoque** soma as vendas das
 lojas e as perdas por validade de todos os estoques; passe o cursor para ver
 as parcelas de lojas, armazéns e demais locais. As perdas fora das lojas passam
 a ser registradas com esta atualização; períodos anteriores não podem ser

@@ -34,6 +34,7 @@ import {
   type AccountingBuildingPosition,
   type AccountingFarm,
   type AccountingPeriodDays,
+  type AccountingProductUnitCostBreakdown,
   type AccountingProductionBuilding,
   type AccountingSchool,
   type AccountingShop,
@@ -84,6 +85,7 @@ interface AccountingPanelProps {
 const integer = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
 const quantity = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 3 });
 const unitCost = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+const costQuantity = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 6 });
 const PRODUCT_UNIT_COST_TOOLTIP =
   'Custo de produção por unidade = Work Points por unidade × custo salarial por Work Point + ' +
   'custo dos insumos por unidade (quantidade × custo estimado do dia anterior). ' +
@@ -92,6 +94,65 @@ const PRODUCT_UNIT_COST_TOOLTIP =
   'fontes, mantém-se o último custo conhecido.';
 const PRODUCT_UNIT_COST_UNAVAILABLE_TOOLTIP =
   'Sem estimativa: ainda não há custo válido de produção, compras de outros jogadores ou custo anterior registrado.';
+
+function getProductUnitCostTooltip(
+  breakdown: AccountingProductUnitCostBreakdown | null,
+  unitCostEstimate: number,
+): string {
+  const lines = [PRODUCT_UNIT_COST_TOOLTIP];
+  if (!breakdown) {
+    lines.push('O detalhamento deste cálculo não está disponível.');
+    return lines.join('\n');
+  }
+  const currency = (value: number) => `C$ ${unitCost.format(value)}`;
+  lines.push(`Valores usados no cálculo de ${breakdown.calculationDay}:`);
+  if (breakdown.productionQuantity > 0) {
+    lines.push(
+      `Produção própria: ${costQuantity.format(breakdown.productionQuantity)} un × ${currency(breakdown.productionUnitCost ?? 0)} / un.`,
+    );
+    if (
+      breakdown.productionFormulaQuantity > 0 &&
+      breakdown.productionWorkPointsPerUnit !== null &&
+      breakdown.productionCostPerWorkPoint !== null &&
+      breakdown.productionLaborCostPerUnit !== null
+    ) {
+      lines.push(
+        `Mão de obra: ${costQuantity.format(breakdown.productionWorkPointsPerUnit)} Work Points/un × ${currency(breakdown.productionCostPerWorkPoint)} / Work Point = ${currency(breakdown.productionLaborCostPerUnit)} / un (${costQuantity.format(breakdown.productionFormulaQuantity)} un detalhadas).`,
+      );
+      for (const input of breakdown.productionInputs) {
+        const productName =
+          PRODUCTS.find((product) => product.id === input.productId)?.name ?? input.productId;
+        const missingCost = input.unitCost === null
+          ? ' (sem custo anterior; considerado zero)'
+          : '';
+        lines.push(
+          `Insumo ${productName}: ${costQuantity.format(input.quantityPerUnit)} un/un × ${currency(input.unitCost ?? 0)} / un = ${currency(input.costPerUnit)} / un${missingCost}.`,
+        );
+      }
+    }
+    if (breakdown.productionPreviousCostQuantity > 0) {
+      lines.push(
+        `Parte da produção sem custo atual de mão de obra: ${costQuantity.format(breakdown.productionPreviousCostQuantity)} un avaliada pelo custo anterior de ${currency(breakdown.previousUnitCost ?? 0)} / un.`,
+      );
+    }
+  }
+  if (breakdown.importedQuantity > 0) {
+    lines.push(
+      `Compras externas: ${costQuantity.format(breakdown.importedQuantity)} un; gasto ${currency(breakdown.importExpense)} (média ${currency(breakdown.importExpense / breakdown.importedQuantity)} / un).`,
+    );
+  }
+  if (breakdown.sourceQuantity > 0) {
+    lines.push(
+      `Média final: (${costQuantity.format(breakdown.productionQuantity)} × ${currency(breakdown.productionUnitCost ?? 0)} + ${currency(breakdown.importExpense)}) ÷ ${costQuantity.format(breakdown.sourceQuantity)} = ${currency(unitCostEstimate)} / un.`,
+    );
+  } else if (breakdown.previousUnitCost !== null) {
+    lines.push(
+      `Sem produção ou compras valorizadas neste dia; foi mantido o custo anterior de ${currency(breakdown.previousUnitCost)} / un.`,
+    );
+  }
+  return lines.join('\n');
+}
+
 const benefit = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 6 });
 const technique = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
 const percent = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
@@ -1533,7 +1594,10 @@ export default function AccountingPanel({
                   <span
                     title={item.unitCostEstimate === null
                       ? PRODUCT_UNIT_COST_UNAVAILABLE_TOOLTIP
-                      : PRODUCT_UNIT_COST_TOOLTIP}
+                      : getProductUnitCostTooltip(
+                          item.unitCostBreakdown,
+                          item.unitCostEstimate,
+                        )}
                   >
                     {item.unitCostEstimate === null
                       ? 'Indisponível'

@@ -188,6 +188,7 @@ export interface AccountingProduct {
   residentialConsumption: number;
   productionInputConsumption: number;
   unitCostEstimate: number | null;
+  unitCostBreakdown: AccountingProductUnitCostBreakdown | null;
 }
 
 export function getAccountingFarmWorkPointsNeeded(
@@ -408,15 +409,49 @@ export interface AccountingAnnualTaxSettlement {
 }
 
 export interface ProductUnitCostInput {
+  productId?: string;
   quantity: number;
   unitCost: number | null;
 }
 
-export function estimateProductionUnitCost(
+export interface ProductionUnitCostInputBreakdown extends ProductUnitCostInput {
+  costPerUnit: number;
+}
+
+export interface ProductionUnitCostBreakdown {
+  unitCost: number;
+  workPointsPerUnit: number;
+  costPerWorkPoint: number;
+  laborCostPerUnit: number;
+  inputs: ProductionUnitCostInputBreakdown[];
+}
+
+export interface AccountingProductUnitCostBreakdown {
+  calculationDay: string;
+  productionQuantity: number;
+  productionUnitCost: number | null;
+  productionFormulaQuantity: number;
+  productionWorkPointsPerUnit: number | null;
+  productionCostPerWorkPoint: number | null;
+  productionLaborCostPerUnit: number | null;
+  productionInputs: {
+    productId: string;
+    quantityPerUnit: number;
+    unitCost: number | null;
+    costPerUnit: number;
+  }[];
+  productionPreviousCostQuantity: number;
+  previousUnitCost: number | null;
+  importedQuantity: number;
+  importExpense: number;
+  sourceQuantity: number;
+}
+
+export function estimateProductionUnitCostBreakdown(
   workPointsPerUnit: number,
   costPerWorkPoint: number,
   inputs: readonly ProductUnitCostInput[],
-): number {
+): ProductionUnitCostBreakdown {
   if (
     !Number.isFinite(workPointsPerUnit) ||
     workPointsPerUnit < 0 ||
@@ -425,7 +460,7 @@ export function estimateProductionUnitCost(
   ) {
     throw new RangeError('O custo de produção exige Work Points e custo unitário válidos.');
   }
-  const materialCost = inputs.reduce((total, input) => {
+  const inputBreakdowns = inputs.map((input) => {
     if (
       !Number.isFinite(input.quantity) ||
       input.quantity < 0 ||
@@ -433,10 +468,36 @@ export function estimateProductionUnitCost(
     ) {
       throw new RangeError('Os insumos do custo de produção são inválidos.');
     }
-    return total + input.quantity * (input.unitCost ?? 0);
-  }, 0);
-  return Math.round((workPointsPerUnit * costPerWorkPoint + materialCost) * 1_000_000) /
-    1_000_000;
+    return {
+      ...input,
+      costPerUnit: input.quantity * (input.unitCost ?? 0),
+    };
+  });
+  const laborCostPerUnit = workPointsPerUnit * costPerWorkPoint;
+  const materialCostPerUnit = inputBreakdowns.reduce(
+    (total, input) => total + input.costPerUnit,
+    0,
+  );
+  return {
+    unitCost:
+      Math.round((laborCostPerUnit + materialCostPerUnit) * 1_000_000) / 1_000_000,
+    workPointsPerUnit,
+    costPerWorkPoint,
+    laborCostPerUnit,
+    inputs: inputBreakdowns,
+  };
+}
+
+export function estimateProductionUnitCost(
+  workPointsPerUnit: number,
+  costPerWorkPoint: number,
+  inputs: readonly ProductUnitCostInput[],
+): number {
+  return estimateProductionUnitCostBreakdown(
+    workPointsPerUnit,
+    costPerWorkPoint,
+    inputs,
+  ).unitCost;
 }
 
 export function estimateBlendedUnitCost(input: {

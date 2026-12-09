@@ -7,6 +7,7 @@ import {
   estimateInventoryValue,
   estimateBlendedUnitCost,
   estimateProductionUnitCost,
+  estimateProductionUnitCostBreakdown,
   getEstimatedInventoryUnitCost,
   getAccountingStockLossByProduct,
   getAccountingFarmWorkPointsNeeded,
@@ -277,6 +278,25 @@ test('estimates production cost from Work Points and yesterday input prices', ()
     46,
   );
   assert.throws(() => estimateProductionUnitCost(-1, 0.1, []), RangeError);
+});
+
+test('returns the unit production cost components for accounting details', () => {
+  assert.deepEqual(
+    estimateProductionUnitCostBreakdown(400, 0.1, [
+      { productId: 'iron', quantity: 2, unitCost: 3 },
+      { productId: 'charcoal', quantity: 1, unitCost: null },
+    ]),
+    {
+      unitCost: 46,
+      workPointsPerUnit: 400,
+      costPerWorkPoint: 0.1,
+      laborCostPerUnit: 40,
+      inputs: [
+        { productId: 'iron', quantity: 2, unitCost: 3, costPerUnit: 6 },
+        { productId: 'charcoal', quantity: 1, unitCost: null, costPerUnit: 0 },
+      ],
+    },
+  );
 });
 
 test('blends owned production and external purchases by quantity and carries prior estimates', () => {

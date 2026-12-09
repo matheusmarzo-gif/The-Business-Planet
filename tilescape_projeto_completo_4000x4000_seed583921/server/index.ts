@@ -114,14 +114,16 @@ import {
   estimateInventoryValue,
   getEstimatedInventoryUnitCost,
   estimateBlendedUnitCost,
-  estimateProductionUnitCost,
+  estimateProductionUnitCostBreakdown,
   getShopProductUnitCostEstimate,
   getShopSalesAndLossByProduct,
   getAccountingWeekRange,
   parseAccountingPeriodDays,
   parseAccountingWeekOffset,
   type AccountingAnnualTaxForecast,
+  type AccountingProductUnitCostBreakdown,
   type ProductUnitCostInput,
+  type ProductionUnitCostBreakdown,
 } from '../src/types/accounting.js';
 import { rankPlayers } from '../src/types/leaderboard.js';
 import {
@@ -5055,6 +5057,39 @@ function getConfiguredProductionInputsPerUnit(
   return [...quantities].map(([productId, quantity]) => ({ productId, quantity }));
 }
 
+function getProductionUnitCostCalculation(
+  definition: (typeof RESIDENCES)[ResidenceType],
+  produced: number,
+  workPoints: number,
+  employeeExpense: number,
+  recordedInputs: readonly { productId: string; quantity: number }[] | undefined,
+  previousCost: number | null,
+  getPreviousInputCost: (productId: string) => number | null,
+): { unitCost: number | null; breakdown: ProductionUnitCostBreakdown | null } {
+  const costPerWorkPoint = workPoints > 0 ? employeeExpense / workPoints : null;
+  const workPointsPerUnit = getProductionWorkPointsPerProductUnit(definition);
+  if (costPerWorkPoint === null || workPointsPerUnit === null) {
+    return { unitCost: previousCost, breakdown: null };
+  }
+  const inputsPerUnit = recordedInputs?.length
+    ? recordedInputs.map((input) => ({
+        productId: input.productId,
+        quantity: input.quantity / produced,
+        unitCost: getPreviousInputCost(input.productId),
+      }))
+    : getConfiguredProductionInputsPerUnit(definition).map((input) => ({
+        productId: input.productId,
+        quantity: input.quantity,
+        unitCost: getPreviousInputCost(input.productId),
+      }));
+  const breakdown = estimateProductionUnitCostBreakdown(
+    workPointsPerUnit,
+    costPerWorkPoint,
+    inputsPerUnit,
+  );
+  return { unitCost: breakdown.unitCost, breakdown };
+}
+
 async function recordProductCostEstimates(client: PoolClient, day: string): Promise<void> {
   const [
     previousCostResult,
@@ -5140,28 +5175,17 @@ async function recordProductCostEstimates(client: PoolClient, day: string): Prom
     const productId = definition.stockProductId;
     if (!productId || row.produced <= 0) continue;
     const key = `${row.user_id}\u0000${productId}`;
-    const previousCost = previousCosts.get(key) ?? null;
-    const costPerWorkPoint =
-      row.work_points > 0 ? row.employee_expense / row.work_points : null;
-    const workPointsPerUnit = getProductionWorkPointsPerProductUnit(definition);
-    let productionUnitCost = previousCost;
-    if (costPerWorkPoint !== null && workPointsPerUnit !== null) {
-      const recordedInputs = inputsByBuilding.get(row.id);
-      const inputsPerUnit = recordedInputs?.length
-        ? recordedInputs.map((input) => ({
-            quantity: input.quantity / row.produced,
-            unitCost: previousCosts.get(`${row.user_id}\u0000${input.productId}`) ?? null,
-          }))
-        : getConfiguredProductionInputsPerUnit(definition).map((input) => ({
-            quantity: input.quantity,
-            unitCost: previousCosts.get(`${row.user_id}\u0000${input.productId}`) ?? null,
-          }));
-      productionUnitCost = estimateProductionUnitCost(
-        workPointsPerUnit,
-        costPerWorkPoint,
-        inputsPerUnit,
-      );
-    }
+    const calculation = getProductionUnitCostCalculation(
+      definition,
+      row.produced,
+      row.work_points,
+      row.employee_expense,
+      inputsByBuilding.get(row.id),
+      previousCosts.get(key) ?? null,
+      (inputProductId) =>
+        previousCosts.get(`${row.user_id}\u0000${inputProductId}`) ?? null,
+    );
+    const productionUnitCost = calculation.unitCost;
     if (productionUnitCost === null) continue;
     const production = productionByProduct.get(key) ?? { quantity: 0, totalCost: 0 };
     production.quantity += row.produced;
@@ -5237,6 +5261,208 @@ async function recordProductCostEstimates(client: PoolClient, day: string): Prom
       day,
     ],
   );
+}
+
+async function getAccountingProductCostBreakdowns(
+  userId: string,
+  costRows: readonly { productId: string; updatedDay: string }[],
+): Promise<Map<string, AccountingProductUnitCostBreakdown>> {
+  const rowsByDay = new Map<string, Set<string>>();
+  for (const row of costRows) {
+    const products = rowsByDay.get(row.updatedDay) ?? new Set<string>();
+    products.add(row.productId);
+    rowsByDay.set(row.updatedDay, products);
+  }
+  const breakdowns = new Map<string, AccountingProductUnitCostBreakdown>();
+  for (const [day] of rowsByDay) {
+    const [previousCostResult, productionResult, productionInputResult, importResult] =
+      await Promise.all([
+        pool.query<{ product_id: string; unit_cost: string }>(
+          `SELECT DISTINCT ON (product_id) product_id, unit_cost::text
+           FROM product_cost_history
+           WHERE user_id = $1 AND day < $2::date
+           ORDER BY product_id, day DESC`,
+          [userId, day],
+        ),
+        pool.query<{
+          id: string;
+          building_type: ResidenceType;
+          produced: number;
+          work_points: number;
+          employee_expense: number;
+        }>(
+          `SELECT building.id, building.building_type, history.produced, history.work_points,
+                  COALESCE(payroll.employee_expense, 0)::float8 AS employee_expense
+           FROM production_history history
+           JOIN all_buildings building ON building.id = history.building_id
+           LEFT JOIN building_payroll_history payroll
+             ON payroll.building_id = building.id AND payroll.day = history.day
+           WHERE history.day = $2::date AND building.created_by = $1
+             AND building.building_type = ANY($3::text[])
+             AND building.status = 'completed'`,
+          [userId, day, PRODUCT_PRODUCER_TYPES],
+        ),
+        pool.query<{ building_id: string; product_id: string; quantity: number }>(
+          `SELECT history.building_id, history.product_id, history.quantity
+           FROM production_input_history history
+           JOIN all_buildings building ON building.id = history.building_id
+           WHERE history.day = $2::date AND building.created_by = $1
+             AND building.building_type = ANY($3::text[])`,
+          [userId, day, PRODUCT_PRODUCER_TYPES],
+        ),
+        pool.query<{
+          product_id: string;
+          quantity: number;
+          expense: number;
+        }>(
+          `SELECT history.product_id, SUM(history.quantity)::float8 AS quantity,
+                  SUM(history.quantity::numeric * history.unit_price)::float8 AS expense
+           FROM warehouse_trade_history history
+           JOIN all_buildings buyer ON buyer.id = history.buyer_id
+           JOIN all_buildings seller ON seller.id = history.seller_id
+           WHERE history.day = $2::date AND buyer.created_by = $1
+             AND buyer.created_by <> seller.created_by
+           GROUP BY history.product_id`,
+          [userId, day],
+        ),
+      ]);
+    const previousCosts = new Map(
+      previousCostResult.rows.map((row) => [row.product_id, Number(row.unit_cost)]),
+    );
+    const inputsByBuilding = new Map<
+      string,
+      { productId: string; quantity: number }[]
+    >();
+    for (const row of productionInputResult.rows) {
+      const inputs = inputsByBuilding.get(row.building_id) ?? [];
+      inputs.push({ productId: row.product_id, quantity: row.quantity });
+      inputsByBuilding.set(row.building_id, inputs);
+    }
+    const productionByProduct = new Map<string, {
+      quantity: number;
+      totalCost: number;
+      formulaQuantity: number;
+      formulaWorkPoints: number;
+      formulaLaborCost: number;
+      formulaInputs: Map<string, {
+        quantity: number;
+        totalCost: number;
+        unitCost: number | null;
+      }>;
+      previousCostQuantity: number;
+    }>();
+    for (const row of productionResult.rows) {
+      const definition = RESIDENCES[row.building_type];
+      const productId = definition.stockProductId;
+      if (!productId || row.produced <= 0) continue;
+      const previousUnitCost = previousCosts.get(productId) ?? null;
+      const calculation = getProductionUnitCostCalculation(
+        definition,
+        row.produced,
+        row.work_points,
+        row.employee_expense,
+        inputsByBuilding.get(row.id),
+        previousUnitCost,
+        (inputProductId) => previousCosts.get(inputProductId) ?? null,
+      );
+      if (calculation.unitCost === null) continue;
+      const production = productionByProduct.get(productId) ?? {
+        quantity: 0,
+        totalCost: 0,
+        formulaQuantity: 0,
+        formulaWorkPoints: 0,
+        formulaLaborCost: 0,
+        formulaInputs: new Map<string, {
+          quantity: number;
+          totalCost: number;
+          unitCost: number | null;
+        }>(),
+        previousCostQuantity: 0,
+      };
+      production.quantity += row.produced;
+      production.totalCost += row.produced * calculation.unitCost;
+      if (calculation.breakdown) {
+        production.formulaQuantity += row.produced;
+        production.formulaWorkPoints +=
+          row.produced * calculation.breakdown.workPointsPerUnit;
+        production.formulaLaborCost +=
+          row.produced * calculation.breakdown.laborCostPerUnit;
+        for (const input of calculation.breakdown.inputs) {
+          if (!input.productId) continue;
+          const inputTotal = production.formulaInputs.get(input.productId) ?? {
+            quantity: 0,
+            totalCost: 0,
+            unitCost: input.unitCost,
+          };
+          inputTotal.quantity += row.produced * input.quantity;
+          inputTotal.totalCost += row.produced * input.costPerUnit;
+          production.formulaInputs.set(input.productId, inputTotal);
+        }
+      } else if (previousUnitCost !== null) {
+        production.previousCostQuantity += row.produced;
+      }
+      productionByProduct.set(productId, production);
+    }
+    const importsByProduct = new Map(
+      importResult.rows.map((row) => [
+        row.product_id,
+        { quantity: Number(row.quantity), expense: Number(row.expense) },
+      ]),
+    );
+    const dayProducts = rowsByDay.get(day);
+    for (const productId of dayProducts ?? []) {
+      const previousUnitCost = previousCosts.get(productId) ?? null;
+      const production = productionByProduct.get(productId);
+      const imported = importsByProduct.get(productId) ?? { quantity: 0, expense: 0 };
+      const productionQuantity = production?.quantity ?? 0;
+      const productionUnitCost =
+        productionQuantity > 0 && production
+          ? production.totalCost / productionQuantity
+          : null;
+      const estimate = estimateBlendedUnitCost({
+        producedQuantity: productionQuantity,
+        productionUnitCost,
+        importedQuantity: imported.quantity,
+        importExpense: imported.expense,
+        previousUnitCost,
+      });
+      if (estimate.unitCost === null) continue;
+      const formulaQuantity = production?.formulaQuantity ?? 0;
+      breakdowns.set(productId, {
+        calculationDay: day,
+        productionQuantity,
+        productionUnitCost,
+        productionFormulaQuantity: formulaQuantity,
+        productionWorkPointsPerUnit:
+          formulaQuantity > 0 && production
+            ? production.formulaWorkPoints / formulaQuantity
+            : null,
+        productionCostPerWorkPoint:
+          formulaQuantity > 0 && production && production.formulaWorkPoints > 0
+            ? production.formulaLaborCost / production.formulaWorkPoints
+            : null,
+        productionLaborCostPerUnit:
+          formulaQuantity > 0 && production
+            ? production.formulaLaborCost / formulaQuantity
+            : null,
+        productionInputs:
+          formulaQuantity > 0 && production
+            ? [...production.formulaInputs].map(([inputProductId, input]) => ({
+                productId: inputProductId,
+                quantityPerUnit: input.quantity / formulaQuantity,
+                unitCost: input.unitCost,
+                costPerUnit: input.totalCost / formulaQuantity,
+              }))
+            : [],
+        productionPreviousCostQuantity: production?.previousCostQuantity ?? 0,
+        previousUnitCost,
+        importedQuantity: imported.quantity,
+        importExpense: imported.expense,
+        sourceQuantity: estimate.sourceQuantity,
+      });
+    }
+  }
+  return breakdowns;
 }
 
 // Às 12:00 distribui os trabalhadores e às 00:00 cobra a folha de pagamento dos donos.
@@ -9645,8 +9871,9 @@ async function start() {
            GROUP BY history.product_id, location`,
           [userId, SHOP_TYPES, day, periodDays, cityId],
         ),
-        pool.query<{ product_id: string; unit_cost: string }>(
-          `SELECT product_id, unit_cost::text
+        pool.query<{ product_id: string; unit_cost: string; updated_day: string }>(
+          `SELECT product_id, unit_cost::text,
+                  to_char(updated_day, 'YYYY-MM-DD') AS updated_day
            FROM player_product_costs
            WHERE user_id = $1`,
           [userId],
@@ -10177,6 +10404,13 @@ async function start() {
           unitsLost: Number(row.units_lost),
         })),
       );
+      const productCostBreakdowns = await getAccountingProductCostBreakdowns(
+        userId,
+        productCostResult.rows.map((row) => ({
+          productId: row.product_id,
+          updatedDay: row.updated_day,
+        })),
+      );
       const productSummaries = PRODUCTS.map((product) => {
         const flow = productFlows.get(product.id);
         const shopFlow = shopSalesAndLoss.get(product.id);
@@ -10198,6 +10432,7 @@ async function start() {
           residentialConsumption,
           productionInputConsumption,
           unitCostEstimate: productCosts.get(product.id) ?? null,
+          unitCostBreakdown: productCostBreakdowns.get(product.id) ?? null,
         };
       });
       const products = productResult.rows.map((row) => {

@@ -984,14 +984,19 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   const cityZoneEditorCity = zoneEditorCityId
     ? visibleCities.find((city) => city.id === zoneEditorCityId) ?? null
     : null;
-  const zoneOverlay = zoneEditorCityId
-    ? 'all'
-    : activeCategory
-      ? getRequiredCityZone(activeCategory)
-      : null;
+  const zoneOverlay: CityZoneType | 'all' | null =
+    zoneEditorCityId || isPlacingRoads
+      ? 'all'
+      : residencePlacementType && RESIDENCES[residencePlacementType].kind === 'school'
+        ? 'urban'
+        : activeCategory
+          ? getRequiredCityZone(activeCategory)
+          : null;
   const activeZoneCount = zoneOverlay
     ? visibleCities.reduce(
-        (count, city) => count + city.zones.filter((zone) => zone.type === zoneOverlay).length,
+        (count, city) =>
+          count +
+          city.zones.filter((zone) => zoneOverlay === 'all' || zone.type === zoneOverlay).length,
         0,
       )
     : 0;
@@ -3528,7 +3533,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
                 canUseMasterTools
                   ? ' Construção gratuita para a conta Master.'
                   : ' Custo: C$ 100 por tile até completar 100 estradas próprias; depois, o valor dobra a cada faixa de 100.'
-              }`}
+              } Zonas urbanas (azul) e rurais (amarelo) destacadas no mapa.`}
             <button type="button" onClick={() => {
               setIsPlacingRoads(false);
               setRoadPlacementMessage('');
@@ -3590,7 +3595,11 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
           </div>
           {zoneOverlay && (
             <p className={`zone-category-hint ${zoneOverlay}`}>
-              Áreas {zoneOverlay === 'urban' ? 'urbanas (azul)' : 'rurais (verde)'} destacadas no mapa
+              Áreas {zoneOverlay === 'all'
+                ? 'urbanas (azul) e rurais (amarelo)'
+                : zoneOverlay === 'urban'
+                  ? 'urbanas (azul)'
+                  : 'rurais (amarelo)'} destacadas no mapa
               {activeZoneCount === 0
                 ? ': nenhuma região foi definida.'
                 : `: ${activeZoneCount === 1 ? '1 região' : `${activeZoneCount} regiões`}.`}

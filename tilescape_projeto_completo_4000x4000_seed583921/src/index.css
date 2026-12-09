@@ -464,7 +464,7 @@ button { color: inherit; }
 .city-zone-editor-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
 .city-zone-draw-button { min-height: 34px; padding: 6px; border: 1px solid rgba(219,201,158,.2); border-radius: 7px; color: #e8e3d2; background: rgba(255,255,255,.03); font-size: 10px; cursor: pointer; }
 .city-zone-draw-button.urban { border-color: rgba(89,168,235,.45); }
-.city-zone-draw-button.rural { border-color: rgba(119,199,118,.45); }
+.city-zone-draw-button.rural { border-color: rgba(255,212,71,.65); }
 .city-zone-draw-button.active { color: #fff; background: rgba(255,255,255,.13); }
 .city-zone-draw-button:disabled, .city-zone-row button:disabled { opacity: .5; cursor: not-allowed; }
 .city-zone-list { display: grid; gap: 12px; margin-top: 14px; }
@@ -476,7 +476,7 @@ button { color: inherit; }
 .city-zone-row button { width: 23px; height: 23px; flex: 0 0 23px; }
 .city-zone-saving { display: block; margin-top: 10px; color: #c6b27d; font-size: 10px; }
 .zone-category-hint { margin: 0 0 10px; color: #9cb4c8; font-size: 10px; line-height: 1.5; }
-.zone-category-hint.rural { color: #a9c49d; }
+.zone-category-hint.rural { color: #ffd447; }
 
 @media (max-width: 900px) {
   .topbar { padding: 0 17px; gap: 15px; }

@@ -470,11 +470,12 @@ Na janela da Assembleia, a conta Master ou o prefeito em exercício pode abrir
 **Configurar áreas urbanas e rurais** e arrastar no mapa para desenhar vários retângulos por tipo. Cada
 região precisa ficar dentro dos 303 × 303 tiles municipais. Regiões do mesmo
 tipo podem se sobrepor entre si, mas uma área urbana e uma rural não podem
-compartilhar tiles. Regiões urbanas aparecem em azul e rurais em verde durante
-a edição; jogadores também veem somente a região relevante quando selecionam
-uma categoria: Construções Artesanais, Comerciais e Residências usam áreas
-urbanas; Fazendas, Recursos e Indústrias usam áreas rurais. Cada tile da
-construção precisa estar coberto por pelo menos uma região do tipo exigido; a
+compartilhar tiles. Regiões urbanas aparecem em azul e rurais em amarelo durante
+a edição. Ao selecionar uma categoria, jogadores veem a região relevante:
+Construções Artesanais, Comerciais e Residências usam áreas urbanas; Fazendas,
+Recursos e Indústrias usam áreas rurais. Ao selecionar uma Escola, a área urbana
+é destacada; ao iniciar a construção de estradas, ambas as zonas são exibidas.
+Cada tile da construção precisa estar coberto por pelo menos uma região do tipo exigido; a
 construção pode atravessar várias áreas do mesmo tipo, desde que a união delas
 cubra todo o footprint, inclusive tiles compartilhados pela interseção. A
 definição das zonas é persistida e sincronizada em tempo real. Jogadores

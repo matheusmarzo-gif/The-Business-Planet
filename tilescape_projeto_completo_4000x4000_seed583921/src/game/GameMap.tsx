@@ -378,10 +378,10 @@ export function GameMap({
     if (zoneOverlay) {
       const zoneGraphics = new PIXI.Graphics();
       for (const city of cities) {
-        if (zoneOverlay === 'all' && city.id !== zoneEditorCityId) continue;
+        if (zoneEditorCityId && city.id !== zoneEditorCityId) continue;
         for (const zone of city.zones) {
           if (zoneOverlay !== 'all' && zone.type !== zoneOverlay) continue;
-          const color = zone.type === 'urban' ? 0x59a8eb : 0x77c776;
+          const color = zone.type === 'urban' ? 0x59a8eb : 0xffd447;
           zoneGraphics.lineStyle(0.12, color, 0.9);
           zoneGraphics.beginFill(color, 0.2);
           zoneGraphics.drawRect(
@@ -625,7 +625,7 @@ export function GameMap({
       const zoneColor = isValid
         ? zoneDrawingType === 'urban'
           ? 0x59a8eb
-          : 0x77c776
+          : 0xffd447
         : 0xff4b55;
       const preview = new PIXI.Graphics();
       preview.lineStyle(0.12, zoneColor, 1);

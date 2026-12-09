@@ -504,10 +504,11 @@ das cidades legíveis em tamanho fixo na tela.
   tipo podem se sobrepor; regiões urbanas e rurais não podem compartilhar
   tiles. O servidor repete a validação sob o lock transacional antes de
   substituir a lista persistida.
-- Áreas urbanas são mostradas em azul e rurais em verde somente durante a
-  edição master ou ao selecionar uma categoria correspondente. Artesanais,
-  Comerciais e Residências mapeiam à área urbana; Fazendas, Recursos e
-  Indústrias mapeiam à rural. Prefeitura e Estrada de Terra não usam zonas.
+- Áreas urbanas são mostradas em azul e rurais em amarelo durante a edição ou
+  ao selecionar uma categoria correspondente. Artesanais, Comerciais e
+  Residências mapeiam à área urbana; Fazendas, Recursos e Indústrias mapeiam à
+  rural. Ao selecionar uma Escola, o mapa destaca a zona urbana; ao iniciar a
+  construção de estradas, destaca ambas as zonas em todas as cidades.
   Cada tile do footprint deve estar coberto por pelo menos uma região do tipo
   exigido; a união de várias regiões do mesmo tipo pode cobrir a construção
   inteira, inclusive quando ela atravessa a interseção delas.

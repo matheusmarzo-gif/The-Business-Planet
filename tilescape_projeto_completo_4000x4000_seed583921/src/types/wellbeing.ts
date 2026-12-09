@@ -20,6 +20,11 @@ const WELLBEING_BASKETS = [
   NOBLE_GOODS_BASKET_PRODUCT_IDS,
 ] as const;
 
+const SPECIAL_SUBSTITUTIONS_BY_PRODUCT: ReadonlyMap<string, readonly string[]> = new Map([
+  ['bread', ['rice', 'wheat', 'barley', 'corn', 'potato']],
+  ['cheese', ['milk']],
+]);
+
 const WELLBEING_POINTS_BY_PRODUCT = new Map<string, number>([
   ...BASIC_BASKET_PRODUCT_IDS.map((productId) => [productId, 12.5] as const),
   ...INTERMEDIATE_BASKET_PRODUCT_IDS.map((productId) => [productId, 6.25] as const),
@@ -158,6 +163,55 @@ export function calculateResidenceProductWellbeingContributions(
           contribution: substitutedPoints,
         });
       }
+    }
+  }
+
+  for (const [donorProductId, targetProductIds] of SPECIAL_SUBSTITUTIONS_BY_PRODUCT) {
+    const donorDemand = dailyDemandByProduct.get(donorProductId);
+    if (donorDemand === undefined) {
+      throw new Error(`A demanda diária não está configurada para ${donorProductId}.`);
+    }
+    if (donorDemand <= 0) continue;
+
+    const donor = consumedByProduct.get(donorProductId) ?? { quantity: 0, consumerDays: 0 };
+    const averageDailyQuantity = donor.consumerDays > 0
+      ? donor.quantity / donor.consumerDays
+      : 0;
+    const surplusRatio = Math.max(0, averageDailyQuantity / donorDemand - 1);
+    const targetPoints = Math.max(
+      ...targetProductIds.map((productId) => {
+        const points = WELLBEING_POINTS_BY_PRODUCT.get(productId);
+        if (points === undefined) {
+          throw new Error(`O bem-estar do produto ${productId} não está configurado.`);
+        }
+        return points;
+      }),
+    );
+    const targets = targetProductIds.flatMap((productId) => {
+      const points = WELLBEING_POINTS_BY_PRODUCT.get(productId);
+      const contribution = contributions.get(productId);
+      if (points === undefined || !contribution) {
+        throw new Error(`O bem-estar do produto ${productId} não está configurado.`);
+      }
+      const deficit = Math.max(0, points - contribution.totalContribution);
+      return deficit > 0 ? [{ productId, deficit }] : [];
+    });
+    const totalDeficit = targets.reduce((total, target) => total + target.deficit, 0);
+    const allocatedPoints = Math.min(surplusRatio * targetPoints, totalDeficit);
+    if (allocatedPoints <= 0 || totalDeficit <= 0) continue;
+
+    const donorContribution = contributions.get(donorProductId);
+    if (!donorContribution) {
+      throw new Error(`O bem-estar do produto ${donorProductId} não está configurado.`);
+    }
+    for (const target of targets) {
+      const substitutedPoints = allocatedPoints * target.deficit / totalDeficit;
+      if (substitutedPoints <= 0) continue;
+      donorContribution.totalContribution += substitutedPoints;
+      donorContribution.substitutions.push({
+        productId: target.productId,
+        contribution: substitutedPoints,
+      });
     }
   }
 

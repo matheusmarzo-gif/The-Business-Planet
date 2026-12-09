@@ -607,8 +607,9 @@ reimplemente as fórmulas separadamente no React e no servidor.
 - A lista contém os produtos especificados pelo usuário. Ícones adicionais sem
   atributos não são tratados como produtos.
 - O catálogo também fornece os parâmetros usados pela deterioração diária dos
-  estoques persistidos; variações de validade por método de fabricação ainda
-  não são modeladas.
+  estoques persistidos: queijo dura 1.095 dias (3 anos) e farinha 730 dias
+  (2 anos); variações de validade por método de fabricação ainda não são
+  modeladas.
 
 As regras, o caminho ortogonal e o mapeamento de imagens estão em
 `src/types/road.ts`. Não altere a ordenação dos assets sem atualizar esse
@@ -1017,7 +1018,13 @@ mapeamento e verificar todas as curvas.
   cada duas vezes o consumo-base adicional do doador cobre pontos na proporção
   do valor máximo de bem-estar desse produto. O excedente é distribuído entre
   os déficits proporcionalmente aos pontos faltantes, e a contribuição total
-  de cada cesta nunca ultrapassa a soma de seus pontos. O valor é persistido em `all_buildings.wellbeing`,
+  de cada cesta nunca ultrapassa a soma de seus pontos. Além dessa regra,
+  excedentes de pão podem cobrir déficits de arroz, trigo, cevada, milho e
+  batata; excedentes de queijo podem cobrir o déficit de leite. Para essas
+  substituições especiais, cada 100% adicional da demanda-base do pão ou queijo
+  gera até os pontos máximos de bem-estar de um item substituído, distribuídos
+  proporcionalmente entre déficits restantes e limitados pelo máximo de cada
+  produto. O valor é persistido em `all_buildings.wellbeing`,
   cuja constraint permite 0–200 também em bancos já existentes. A técnica
   residencial vai de 10 a 80; Bn 100, 125, 150, 162, 177, 189, 197 e 200
   correspondem, respectivamente, às técnicas 15, 20, 30, 40, 50, 60, 70 e 80,

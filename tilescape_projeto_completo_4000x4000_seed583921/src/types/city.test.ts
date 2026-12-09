@@ -3426,7 +3426,7 @@ describe('recursos e ferramentaria', () => {
     const flour = PRODUCTS.find((product) => product.id === 'flour');
     assert.deepEqual(
       flour && [flour.name, flour.category, flour.unit, flour.weightKg, flour.volumeM3, flour.shelfLifeDays],
-      ['Farinha', 'processed', 'unit', 5, 0.01, 365],
+      ['Farinha', 'processed', 'unit', 5, 0.01, 730],
     );
     assert.deepEqual(
       [
@@ -4037,6 +4037,11 @@ describe('hist�rico de transporte do armaz�m', () => {
 describe('validade dos produtos', () => {
   it('define a validade do peixe em três dias', () => {
     assert.equal(PRODUCTS.find((product) => product.id === 'fish')?.shelfLifeDays, 3);
+  });
+
+  it('uses the requested shelf lives for cheese and flour', () => {
+    assert.equal(PRODUCTS.find((product) => product.id === 'cheese')?.shelfLifeDays, 1095);
+    assert.equal(PRODUCTS.find((product) => product.id === 'flour')?.shelfLifeDays, 730);
   });
 
   it('perde a fração diária do estoque e sorteia unidades indivisíveis', () => {

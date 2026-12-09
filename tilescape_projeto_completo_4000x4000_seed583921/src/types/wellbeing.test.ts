@@ -125,6 +125,53 @@ test('distributes surplus proportionally across missing products and caps each b
   assert.equal(oneItemCoversBasket, 100);
 });
 
+test('bread surplus replaces basic grain needs at one target basket share per extra base demand', () => {
+  const contributions = calculateResidenceProductWellbeingContributions(
+    [
+      { productId: 'bread', quantity: 2, consumerDays: 1 },
+      ...['wheat', 'barley', 'corn', 'potato'].map((productId) => ({
+        productId,
+        quantity: dailyNeeds.get(productId) ?? 0,
+        consumerDays: 1,
+      })),
+      ...['cheese', 'fruit', 'chocolate'].map((productId) => ({
+        productId,
+        quantity: dailyNeeds.get(productId) ?? 0,
+        consumerDays: 1,
+      })),
+    ],
+    dailyNeeds,
+  );
+
+  assert.deepEqual(contributions.get('bread'), {
+    ownContribution: 3,
+    totalContribution: 15.5,
+    substitutions: [{ productId: 'rice', contribution: 12.5 }],
+  });
+  assert.equal(contributions.get('rice')?.ownContribution, 0);
+});
+
+test('cheese surplus replaces milk needs and never exceeds the milk wellbeing cap', () => {
+  const contributions = calculateResidenceProductWellbeingContributions(
+    [
+      { productId: 'cheese', quantity: 0.3, consumerDays: 1 },
+      ...['bread', 'fruit', 'chocolate'].map((productId) => ({
+        productId,
+        quantity: dailyNeeds.get(productId) ?? 0,
+        consumerDays: 1,
+      })),
+    ],
+    dailyNeeds,
+  );
+
+  assert.deepEqual(contributions.get('cheese'), {
+    ownContribution: 3,
+    totalContribution: 15.5,
+    substitutions: [{ productId: 'milk', contribution: 12.5 }],
+  });
+  assert.equal(contributions.get('milk')?.ownContribution, 0);
+});
+
 test('scores the maximum of 200 and does not award points without consumers', () => {
   const completeConsumption = [...dailyNeeds].map(([productId, quantity]) => ({
     productId,

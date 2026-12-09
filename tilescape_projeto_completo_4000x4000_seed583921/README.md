@@ -1298,8 +1298,12 @@ painel. O consumo é mostrado no
 pago no dia e no mês. Em **Ver consumo da casa**, passe o mouse sobre o ícone de
 um produto para consultar quantos pontos ele contribui atualmente para o
 bem-estar da residência, calculados pelos últimos 30 dias, e os itens da mesma
-cesta que ajuda a suprir com seu excedente. A pontuação do ícone doador inclui
-sua contribuição própria e a parcela destinada aos outros itens; os produtos
+cesta que ajuda a suprir com seu excedente. Como regra especial, o excedente de
+pão também pode suprir arroz, trigo, cevada, milho e batata, e o excedente de
+queijo pode suprir leite: cada 100% adicional da demanda-base substitui até
+100% do bem-estar de um desses itens, respeitando o limite do item. A pontuação
+do ícone doador inclui sua contribuição própria e a parcela destinada aos outros
+itens; os produtos
 beneficiados continuam exibindo a contribuição própria. Para casas de outros
 jogadores, o botão aparece no resumo público e os dados só são pedidos ao
 servidor depois do clique, limitados à casa selecionada; o proprietário continua
@@ -1321,11 +1325,12 @@ não existem, o valor aparece como indisponível.
 Use **Produtos** na barra inferior para consultar os 35 produtos especificados,
 com seus ícones, unidade de medida, peso, espaço ocupado e validade padrão.
 Validades informadas em anos são convertidas para dias considerando 365 dias
-por ano; produtos sem deterioração aparecem com validade infinita. Peixe tem validade
-de 3 dias, carne vermelha de 30 dias; farinha pesa 5 kg, ocupa 0,01 m³ e dura
-1 ano. A validade também é usada para calcular a perda diária dos estoques às 18:00, conforme
-descrito em **Validade e espaço de armazenamento**. Produtos cujos atributos
-ainda não foram definidos não aparecem.
+por ano; produtos sem deterioração aparecem com validade infinita. Peixe tem
+validade de 3 dias, carne vermelha de 30 dias; farinha pesa 5 kg, ocupa
+0,01 m³ e dura 2 anos, e queijo dura 3 anos. A validade também é usada para
+calcular a perda diária dos estoques às 18:00, conforme descrito em **Validade e
+espaço de armazenamento**. Produtos cujos atributos ainda não foram definidos
+não aparecem.
 
 ## Sobre o jogo
 

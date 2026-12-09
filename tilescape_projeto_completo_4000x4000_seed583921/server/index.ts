@@ -8850,10 +8850,10 @@ async function createResidentialBuilding(
          WHERE warehouse.building_type = 'warehouse'
            AND warehouse.status = 'completed'
            AND warehouse.created_by = $1
-           AND POWER(warehouse.tile_x + $4 - $2, 2)
-             + POWER(warehouse.tile_y + $4 - $3, 2) <= $5
-         ORDER BY POWER(warehouse.tile_x + $4 - $2, 2)
-             + POWER(warehouse.tile_y + $4 - $3, 2), warehouse.id
+           AND POWER(warehouse.tile_x + $4 - $2::double precision, 2)
+             + POWER(warehouse.tile_y + $4 - $3::double precision, 2) <= $5
+         ORDER BY POWER(warehouse.tile_x + $4 - $2::double precision, 2)
+             + POWER(warehouse.tile_y + $4 - $3::double precision, 2), warehouse.id
          LIMIT 1
          FOR SHARE`,
         [
@@ -8888,14 +8888,14 @@ async function createResidentialBuilding(
       }>(
         `WITH nearby_warehouses AS (
            SELECT warehouse.id, warehouse.tile_x, warehouse.tile_y,
-                  POWER(warehouse.tile_x + $4 - $2, 2)
-                    + POWER(warehouse.tile_y + $4 - $3, 2) AS distance_squared
+                  POWER(warehouse.tile_x + $4 - $2::double precision, 2)
+                    + POWER(warehouse.tile_y + $4 - $3::double precision, 2) AS distance_squared
            FROM all_buildings AS warehouse
            WHERE warehouse.building_type = 'warehouse'
              AND warehouse.status = 'completed'
              AND warehouse.created_by = $1
-             AND POWER(warehouse.tile_x + $4 - $2, 2)
-               + POWER(warehouse.tile_y + $4 - $3, 2) <= $5
+             AND POWER(warehouse.tile_x + $4 - $2::double precision, 2)
+               + POWER(warehouse.tile_y + $4 - $3::double precision, 2) <= $5
          ),
          available_materials AS (
            SELECT warehouse.id AS parent_warehouse_id, warehouse.id AS building_id,

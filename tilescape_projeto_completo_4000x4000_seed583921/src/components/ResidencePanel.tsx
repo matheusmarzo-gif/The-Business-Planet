@@ -55,6 +55,7 @@ import {
 } from '../types/stockCapacity';
 import type { ShopSalesSimulation } from '../types/commerce';
 import type { ResidenceResidentDetails } from '../types/resident-qualification';
+import { openExtraordinaryResidentWindow } from '../utils/extraordinaryResidentWindow';
 
 interface ResidencePanelProps {
   building: ResidentialBuilding;
@@ -324,6 +325,7 @@ export default function ResidencePanel({
   const [isSchoolClassesOpen, setIsSchoolClassesOpen] = useState(false);
   const [isLoadingSchoolClasses, setIsLoadingSchoolClasses] = useState(false);
   const [schoolClassesError, setSchoolClassesError] = useState('');
+  const [schoolTeacherProfileError, setSchoolTeacherProfileError] = useState('');
   const [schoolEnrollmentSimulation, setSchoolEnrollmentSimulation] =
     useState<SchoolEnrollmentSimulation | null>(null);
   const [isSimulatingSchoolEnrollment, setIsSimulatingSchoolEnrollment] = useState(false);
@@ -388,6 +390,7 @@ export default function ResidencePanel({
     setIsSchoolClassesOpen(false);
     setSchoolClasses([]);
     setSchoolClassesError('');
+    setSchoolTeacherProfileError('');
   }, [building.id]);
 
   useEffect(() => {
@@ -479,6 +482,7 @@ export default function ResidencePanel({
     setIsSchoolClassesOpen(true);
     setIsLoadingSchoolClasses(true);
     setSchoolClassesError('');
+    setSchoolTeacherProfileError('');
     try {
       setSchoolClasses(await onLoadSchoolClasses(building.id));
     } catch (loadError) {
@@ -1709,6 +1713,7 @@ export default function ResidencePanel({
             <p className="warehouse-summary">
               Professor, lotação, eficiência acumulada e expectativa de qualificação ao concluir o ciclo.
             </p>
+            {schoolTeacherProfileError && <p role="alert">{schoolTeacherProfileError}</p>}
             {isLoadingSchoolClasses ? (
               <p>Carregando turmas…</p>
             ) : schoolClassesError ? (
@@ -1733,9 +1738,34 @@ export default function ResidencePanel({
                       <tr key={schoolClass.classNumber}>
                         <th scope="row">{schoolClass.classNumber}</th>
                         <td>
-                          {schoolClass.teacherQualification === null
-                            ? 'Sem professor'
-                            : wellbeingNumber.format(schoolClass.teacherQualification)}
+                          {schoolClass.teacherQualification === null ? (
+                            'Sem professor'
+                          ) : schoolClass.extraordinaryTeacher ? (
+                            <>
+                              <button
+                                type="button"
+                                className="accounting-view-button"
+                                aria-label={`Ver dados de ${schoolClass.extraordinaryTeacher.name}`}
+                                onClick={() => {
+                                  const teacher = schoolClass.extraordinaryTeacher;
+                                  if (
+                                    teacher &&
+                                    !openExtraordinaryResidentWindow(teacher, teacher.cityName)
+                                  ) {
+                                    setSchoolTeacherProfileError(
+                                      'Permita pop-ups para abrir os dados do professor.',
+                                    );
+                                  }
+                                }}
+                              >
+                                {schoolClass.extraordinaryTeacher.name}
+                              </button>
+                              {' · '}
+                              {wellbeingNumber.format(schoolClass.teacherQualification)}
+                            </>
+                          ) : (
+                            wellbeingNumber.format(schoolClass.teacherQualification)
+                          )}
                         </td>
                         <td>{number.format(schoolClass.students)}</td>
                         <td>{wellbeingNumber.format(schoolClass.averageStudentQualification)}</td>

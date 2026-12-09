@@ -158,15 +158,17 @@ O dono inicia o ciclo pelo botão **Iniciar ciclo de ensino**. Enquanto ele
 estiver ativo, o número desejado de professores e o tamanho das turmas ficam
 bloqueados. O salário ofertado, o custo da diária e a qualificação mínima dos
 alunos podem continuar sendo ajustados durante o ciclo. O progresso avança no
-primeiro dia de cada mês do jogo; ao concluir o ciclo, a QA é calculada com
-base no professor e nos alunos de cada turma, que avançam de grupo escolar.
+primeiro dia de cada mês do jogo. A turma se forma ao completar os meses previstos
+ou ao atingir 100% de eficiência; a QA é calculada com base no professor e nos
+alunos, que avançam de grupo escolar e deixam a turma concluída.
 Interromper o ciclo apaga o progresso em andamento e libera novamente essas
 configurações.
 Escolas que já tinham alunos em progresso antes desta atualização mantêm esses
 ciclos ativos.
 
 **Ver turmas** abre a lista de turmas com QA do professor, quantidade e QA média
-dos alunos, expectativa de QA final e eficiência. A eficiência de cada turma
+dos alunos, expectativa de QA final e eficiência. Quando o professor é um morador
+extraordinário, seu nome abre o painel com os dados da pessoa. A eficiência de cada turma
 acumula diariamente a fração de ocupação em relação ao tamanho máximo da turma,
 dividida pela duração do ciclo em dias; 100% significa lotação máxima durante
 todo o ciclo. O painel da escola mostra a eficiência média das turmas, alunos

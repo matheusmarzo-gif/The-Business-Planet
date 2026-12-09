@@ -21,6 +21,10 @@ export interface ExtraordinaryResidentSummary extends ResidentIndividual {
   workplace: string | null;
 }
 
+export interface ExtraordinaryResidentProfile extends ExtraordinaryResidentSummary {
+  residence: string;
+}
+
 export interface ResidenceResidentDetails {
   groups: ResidentGroup[];
   extraordinaryResidents: ExtraordinaryResidentSummary[];

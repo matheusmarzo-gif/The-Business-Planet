@@ -132,11 +132,15 @@ somente o tamanho das turmas e a quantidade desejada de professores ficam
 bloqueados; salário ofertado, custo da diária e QA mínima dos alunos podem ser
 alterados, também pelas rotas do servidor. As turmas avançam um mês de estudo no
 primeiro dia de cada mês do jogo. Cada coorte persiste o
-índice da turma e a QA do professor que a conduz, usada na fórmula de graduação. Ao concluir o
-ciclo, os alunos aumentam a QA e avançam de nível. Interromper o ciclo apaga as
+índice da turma e a QA do professor que a conduz, usada na fórmula de graduação.
+A turma se forma ao completar os meses previstos ou ao atingir 100% de eficiência;
+os alunos aumentam a QA e avançam de nível. Interromper o ciclo apaga as
 coortes em andamento, liberando os alunos para nova matrícula sem reverter
 graduações já concluídas. `school_cycle_teachers` registra a QA do professor por
-turma para a consulta e a expectativa de QA final. `school_cycle_class_efficiency`
+turma para a consulta e a expectativa de QA final, além do ID do professor
+extraordinário quando aplicável. A coluna de identidade é migrada para bancos
+existentes e permite abrir os dados do professor em **Ver turmas**.
+`school_cycle_class_efficiency`
 acumula por turma a ocupação diária dividida pela capacidade e pela duração
 nominal do ciclo (`365 * anos` dias), limitado a 100%; a média das turmas é
 exibida no painel escolar. A cobrança da escola usa a diária dos alunos, sem

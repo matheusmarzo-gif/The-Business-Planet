@@ -5,6 +5,9 @@ import { CONSUMPTION_PRODUCT_IDS } from '../src/types/commerceDemand.js';
 import { runSchoolSystem, simulateSchoolEnrollment } from './school-system.js';
 
 test('school processing binds the school id when writing daily history', async () => {
+  const schoolId = '00000000-0000-0000-0000-000000000001';
+  const teacherHomeId = '00000000-0000-0000-0000-000000000006';
+  const extraordinaryTeacherId = '00000000-0000-0000-0000-000000000007';
   const queries: { sql: string; values: unknown[] | undefined }[] = [];
   const demandByProduct = new Map(
     CONSUMPTION_PRODUCT_IDS.map((productId) => [productId, 1] as const),
@@ -15,6 +18,21 @@ test('school processing binds the school id when writing daily history', async (
   const client = {
     query: async (sql: string, values?: unknown[]) => {
       queries.push({ sql, values });
+      if (sql.includes('FROM job_assignments')) {
+        return {
+          rows: [{ workplace_id: schoolId, residence_id: teacherHomeId, count: 1 }],
+        };
+      }
+      if (sql.includes('person.workplace_id = ANY')) {
+        return {
+          rows: [{
+            id: extraordinaryTeacherId,
+            workplace_id: schoolId,
+            residence_id: teacherHomeId,
+            qualification: 84,
+          }],
+        };
+      }
       return { rows: [] };
     },
   } as unknown as PoolClient;
@@ -22,7 +40,7 @@ test('school processing binds the school id when writing daily history', async (
   await runSchoolSystem(client, {
     day: '2026-12-01',
     schools: [{
-      id: '00000000-0000-0000-0000-000000000001',
+      id: schoolId,
       cityId: '00000000-0000-0000-0000-000000000002',
       ownerId: 'owner',
       type: 'school_i',
@@ -44,7 +62,136 @@ test('school processing binds the school id when writing daily history', async (
   const historyQuery = queries.find(({ sql }) => sql.includes('INSERT INTO school_daily_history'));
   assert.ok(historyQuery);
   assert.equal(historyQuery.values?.length, 5);
-  assert.deepEqual(historyQuery.values?.[1], ['00000000-0000-0000-0000-000000000001']);
+  assert.deepEqual(historyQuery.values?.[1], [schoolId]);
+  const teacherQuery = queries.find(({ sql }) => sql.includes('INSERT INTO school_cycle_teachers'));
+  assert.ok(teacherQuery);
+  assert.deepEqual(teacherQuery.values?.[3], [extraordinaryTeacherId]);
+});
+
+test('a class rounded to 100% efficiency graduates before the full month count', async () => {
+  const schoolId = '00000000-0000-0000-0000-000000000001';
+  const cityId = '00000000-0000-0000-0000-000000000002';
+  const studentResidenceId = '00000000-0000-0000-0000-000000000003';
+  const teacherResidenceId = '00000000-0000-0000-0000-000000000004';
+  const completedRatio = 0.9995;
+  const population = new Map([
+    [0, {
+      residence_id: studentResidenceId,
+      city_id: cityId,
+      building_type: 'house_poor1',
+      tile_x: 0,
+      tile_y: 0,
+      education_level: 0,
+      people: 20,
+      average_qualification: 4.55,
+    }],
+  ]);
+  const queries: { sql: string; values: unknown[] | undefined }[] = [];
+  const client = {
+    query: async (sql: string, values?: unknown[]) => {
+      queries.push({ sql, values });
+      const normalizedSql = sql.replace(/\s+/g, ' ').toLowerCase();
+      if (normalizedSql.includes('from job_assignments')) {
+        return {
+          rows: [{
+            workplace_id: schoolId,
+            residence_id: teacherResidenceId,
+            count: 1,
+          }],
+        };
+      }
+      if (normalizedSql.includes('group by residence_id')) {
+        return {
+          rows: [{ residence_id: teacherResidenceId, average_qualification: 25.69 }],
+        };
+      }
+      if (normalizedSql.includes('person.workplace_id = any')) return { rows: [] };
+      if (normalizedSql.includes('from resident_population_groups population')) {
+        return { rows: [...population.values()] };
+      }
+      if (normalizedSql.includes('join all_buildings home')) return { rows: [] };
+      if (normalizedSql.startsWith('select id, source_key, residence_id, school_id')) {
+        return {
+          rows: [{
+            id: '00000000-0000-0000-0000-000000000005',
+            source_key: `group:${studentResidenceId}:0`,
+            residence_id: studentResidenceId,
+            school_id: schoolId,
+            education_level: 0,
+            students: 20,
+            average_qualification: 4.55,
+            class_index: 0,
+            teacher_qualification: 25.69,
+            progress_months: 47,
+            last_studied_month: '2026-11-01',
+          }],
+        };
+      }
+      if (normalizedSql.includes('from school_cycle_class_efficiency')) {
+        return Number(values?.[1]) <= completedRatio
+          ? { rows: [{ school_id: schoolId, class_index: 0 }] }
+          : { rows: [] };
+      }
+      if (normalizedSql.startsWith('delete from resident_population_groups')) {
+        population.delete(Number(values?.[1]));
+        return { rows: [], rowCount: 1 };
+      }
+      if (normalizedSql.startsWith('insert into resident_population_groups')) {
+        population.set(Number(values?.[1]), {
+          residence_id: String(values?.[0]),
+          city_id: cityId,
+          building_type: 'house_poor1',
+          tile_x: 0,
+          tile_y: 0,
+          education_level: Number(values?.[1]),
+          people: Number(values?.[2]),
+          average_qualification: Number(values?.[3]),
+        });
+        return { rows: [], rowCount: 1 };
+      }
+      return { rows: [] };
+    },
+  } as unknown as PoolClient;
+
+  const result = await runSchoolSystem(client, {
+    day: '2026-12-02',
+    schools: [{
+      id: schoolId,
+      cityId,
+      ownerId: 'owner',
+      type: 'school_i',
+      x: 0,
+      y: 0,
+      price: 25,
+      classSize: 20,
+      minimumStudentQualification: 0,
+      cycleActive: true,
+      classCount: 1,
+    }],
+    residences: [{
+      id: studentResidenceId,
+      cityId,
+      type: 'house_poor1',
+      x: 0,
+      y: 0,
+      averageIncome: 1_000,
+    }],
+    demandByProduct: new Map(CONSUMPTION_PRODUCT_IDS.map((id) => [id, 1])),
+    averagePrices: new Map(CONSUMPTION_PRODUCT_IDS.map((id) => [id, 10])),
+    shops: [],
+    history: [],
+  });
+
+  assert.equal(population.has(0), false);
+  assert.equal(population.get(1)?.people, 20);
+  assert.ok((population.get(1)?.average_qualification ?? 0) > 4.55);
+  assert.equal(result.studentCountBySchool.get(schoolId) ?? 0, 0);
+  const persistedCohorts = queries.find(({ sql }) =>
+    sql.includes('INSERT INTO school_student_progress'),
+  );
+  assert.ok(persistedCohorts);
+  assert.deepEqual(persistedCohorts.values?.[4], [1]);
+  assert.deepEqual(persistedCohorts.values?.[3], [null]);
 });
 
 test('school enrollment simulation weights participation by remaining class seats', async () => {

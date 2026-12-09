@@ -674,6 +674,10 @@ CREATE INDEX IF NOT EXISTS extraordinary_residents_city_status_idx
 CREATE INDEX IF NOT EXISTS extraordinary_residents_residence_id_idx
   ON extraordinary_residents (residence_id);
 
+ALTER TABLE school_cycle_teachers
+  ADD COLUMN IF NOT EXISTS extraordinary_resident_id UUID
+    REFERENCES extraordinary_residents (id) ON DELETE SET NULL;
+
 CREATE TABLE IF NOT EXISTS warehouse_stock (
   building_id UUID NOT NULL REFERENCES all_buildings (id) ON DELETE CASCADE,
   product_id TEXT NOT NULL,

@@ -14958,11 +14958,33 @@ async function start() {
       const { rows } = await pool.query<{
         class_index: number;
         teacher_qualification: number | null;
+        extraordinary_teacher_id: string | null;
+        extraordinary_teacher_name: string | null;
+        extraordinary_teacher_age: number | null;
+        extraordinary_teacher_status: ResidentStatus | null;
+        extraordinary_teacher_education_level: number | null;
+        extraordinary_teacher_qualification: number | null;
+        teacher_residence_type: ResidenceType | null;
+        teacher_residence_number: number | null;
+        teacher_workplace_type: ResidenceType | null;
+        teacher_workplace_number: number | null;
+        teacher_city_name: string | null;
         students: number;
         average_student_qualification: number;
         efficiency_percent: number;
       }>(
         `SELECT metric.class_index, teacher.qualification::float8 AS teacher_qualification,
+                person.id AS extraordinary_teacher_id,
+                person.name AS extraordinary_teacher_name,
+                person.age AS extraordinary_teacher_age,
+                person.status AS extraordinary_teacher_status,
+                person.education_level AS extraordinary_teacher_education_level,
+                person.qualification::float8 AS extraordinary_teacher_qualification,
+                home.building_type AS teacher_residence_type,
+                home.building_number AS teacher_residence_number,
+                workplace.building_type AS teacher_workplace_type,
+                workplace.building_number AS teacher_workplace_number,
+                city.name AS teacher_city_name,
                 COALESCE(SUM(progress.students), 0)::int AS students,
                 COALESCE(
                   SUM(progress.students * progress.average_qualification) /
@@ -14974,11 +14996,19 @@ async function start() {
          LEFT JOIN school_cycle_teachers teacher
            ON teacher.school_id = metric.school_id
           AND teacher.class_index = metric.class_index
+         LEFT JOIN extraordinary_residents person
+          ON person.id = teacher.extraordinary_resident_id
+         LEFT JOIN all_buildings home ON home.id = person.residence_id
+         LEFT JOIN city_assemblies city ON city.id = home.city_id
+         LEFT JOIN all_buildings workplace ON workplace.id = person.workplace_id
          LEFT JOIN school_student_progress progress
            ON progress.school_id = metric.school_id
           AND progress.class_index = metric.class_index
          WHERE metric.school_id = $1
-         GROUP BY metric.class_index, teacher.qualification, metric.efficiency_ratio
+         GROUP BY metric.class_index, teacher.qualification, person.id, person.name,
+                 person.age, person.status, person.education_level, person.qualification,
+                 home.building_type, home.building_number, workplace.building_type,
+                 workplace.building_number, city.name, metric.efficiency_ratio
          ORDER BY metric.class_index`,
         [request.params.id],
       );
@@ -14986,6 +15016,34 @@ async function start() {
         classes: rows.map((row) => ({
           classNumber: row.class_index + 1,
           teacherQualification: row.teacher_qualification,
+          extraordinaryTeacher: row.extraordinary_teacher_id &&
+            row.extraordinary_teacher_name !== null &&
+            row.extraordinary_teacher_age !== null &&
+            row.extraordinary_teacher_status !== null &&
+            row.extraordinary_teacher_education_level !== null &&
+            row.extraordinary_teacher_qualification !== null &&
+            row.teacher_residence_type !== null &&
+            row.teacher_residence_number !== null
+            ? {
+                id: row.extraordinary_teacher_id,
+                name: row.extraordinary_teacher_name,
+                age: row.extraordinary_teacher_age,
+                status: row.extraordinary_teacher_status,
+                educationLevel: row.extraordinary_teacher_education_level as EducationLevel,
+                qualification: row.extraordinary_teacher_qualification,
+                residence: getResidentialBuildingName(
+                  row.teacher_residence_type,
+                  row.teacher_residence_number,
+                ),
+                workplace: row.teacher_workplace_type && row.teacher_workplace_number !== null
+                  ? getResidentialBuildingName(
+                      row.teacher_workplace_type,
+                      row.teacher_workplace_number,
+                    )
+                  : null,
+                cityName: row.teacher_city_name ?? '',
+              }
+            : null,
           students: row.students,
           averageStudentQualification: row.average_student_qualification,
           expectedFinalQualification: row.teacher_qualification === null

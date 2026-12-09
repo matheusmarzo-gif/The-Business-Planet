@@ -1,4 +1,5 @@
 import { MIN_SHOP_PRICE, MAX_SHOP_PRICE } from './commerce.js';
+import type { ExtraordinaryResidentProfile } from './resident-qualification.js';
 
 export type SchoolType = 'school_i' | 'school_ii' | 'school_iii' | 'school_iv';
 // Stored education level 0 represents residents with no schooling.
@@ -10,6 +11,9 @@ export const SCHOOL_TYPES: readonly SchoolType[] = [
   'school_iii',
   'school_iv',
 ];
+
+// Efficiency is displayed to one decimal percent, so 99.95% rounds to 100.0%.
+export const SCHOOL_CLASS_COMPLETION_RATIO = 0.9995;
 
 export interface SchoolRule {
   type: SchoolType;
@@ -111,6 +115,7 @@ export interface SchoolSummary {
 export interface SchoolClassSummary {
   classNumber: number;
   teacherQualification: number | null;
+  extraordinaryTeacher: (ExtraordinaryResidentProfile & { cityName: string }) | null;
   students: number;
   averageStudentQualification: number;
   expectedFinalQualification: number | null;

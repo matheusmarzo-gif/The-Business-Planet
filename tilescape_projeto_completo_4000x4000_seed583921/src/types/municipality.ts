@@ -1,5 +1,5 @@
 import type {
-  ExtraordinaryResidentSummary,
+  ExtraordinaryResidentProfile,
   ResidentGroup,
 } from './resident-qualification.js';
 
@@ -46,10 +46,7 @@ export interface MunicipalGovernance {
   taxHistory: MunicipalTaxYearSummary[];
 }
 
-export interface MunicipalExtraordinaryResidentSummary
-  extends ExtraordinaryResidentSummary {
-  residence: string;
-}
+export type MunicipalExtraordinaryResidentSummary = ExtraordinaryResidentProfile;
 
 export interface MunicipalResidentDetails {
   groups: ResidentGroup[];

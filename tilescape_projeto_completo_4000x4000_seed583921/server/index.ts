@@ -211,6 +211,7 @@ import {
   type ResidenceProductConsumption,
 } from '../src/types/wellbeing.js';
 import {
+  applyWarehouseStockDelta,
   applyTransferToLinkedBuilding,
   canLinkToWarehouse,
   getTransportDemand,
@@ -7295,11 +7296,18 @@ async function runDailyEmployment(): Promise<boolean> {
             throw new Error(`A origem ${transfer.buildingId} não foi carregada.`);
           }
           if (warehouseSource) {
+            const sourceWorkingStock = workingStockByWarehouse.get(warehouseSource.id);
+            if (!sourceWorkingStock) {
+              throw new Error(`Não foi possível carregar o estoque do armazém ${warehouseSource.id}.`);
+            }
             const sourceDeltas =
               warehouseStockDeltas.get(warehouseSource.id) ?? new Map<string, number>();
-            sourceDeltas.set(
+            applyWarehouseStockDelta(
+              warehouseSource.id,
               transfer.productId,
-              (sourceDeltas.get(transfer.productId) ?? 0) - transfer.quantity,
+              -transfer.quantity,
+              sourceWorkingStock,
+              sourceDeltas,
             );
             warehouseStockDeltas.set(warehouseSource.id, sourceDeltas);
           } else if (source) {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  applyWarehouseStockDelta,
   applyTransferToLinkedBuilding,
   getMaxManualTransferQuantity,
   getTransportDemand,
@@ -312,6 +313,22 @@ test('active Galpão collection can use nearby warehouse stock and inactive Galp
     direction: 'out',
   });
   assert.deepEqual(inactiveGalpao.inputStocks, { steel: 7 });
+});
+
+test('Galpão collection reserves source warehouse stock for later automations', () => {
+  const workingStock = new Map([['wood', 100]]);
+  const deltas = new Map<string, number>();
+
+  applyWarehouseStockDelta('warehouse-a', 'wood', -80, workingStock, deltas);
+
+  assert.equal(workingStock.get('wood'), 20);
+  assert.equal(deltas.get('wood'), -80);
+  assert.throws(
+    () => applyWarehouseStockDelta('warehouse-a', 'wood', -21, workingStock, deltas),
+    /Estoque insuficiente no armazém warehouse-a para wood\./,
+  );
+  assert.equal(workingStock.get('wood'), 20);
+  assert.equal(deltas.get('wood'), -80);
 });
 
 test('multiple linked warehouses do not overfill a shop in the same transport run', () => {

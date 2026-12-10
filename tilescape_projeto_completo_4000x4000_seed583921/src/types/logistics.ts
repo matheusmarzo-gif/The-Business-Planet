@@ -102,6 +102,21 @@ export interface WarehouseStockDelta {
   quantity: number;
 }
 
+export function applyWarehouseStockDelta(
+  warehouseId: string,
+  productId: string,
+  quantity: number,
+  workingStock: Map<string, number>,
+  deltas: Map<string, number>,
+): void {
+  const nextStock = (workingStock.get(productId) ?? 0) + quantity;
+  if (nextStock < 0) {
+    throw new Error(`Estoque insuficiente no armazém ${warehouseId} para ${productId}.`);
+  }
+  workingStock.set(productId, nextStock);
+  deltas.set(productId, (deltas.get(productId) ?? 0) + quantity);
+}
+
 export function planWarehouseStockWrites(
   deltas: readonly WarehouseStockDelta[],
   existingProductsByWarehouse: ReadonlyMap<string, ReadonlySet<string>>,

@@ -31,9 +31,11 @@ também pelo espaço livre no estoque de saída; sem insumos suficientes para um
 lote ou com o estoque cheio, a meta é zero. Recursos de produção probabilística
 usam o espaço de saída para estimar a meta. Armazéns e silos usam a demanda de
 transporte registrada no dia anterior acrescida de 10% (arredondada para cima),
-com mínimo de 100 Work Points. A meta automática e sua ativação são persistidas
-por construção, sem substituir as configurações manuais guardadas para quando a
-automação for desligada.
+com mínimo de 100 Work Points. Se a geração do dia superar a meta anterior e o
+consumo chegar a 95–100% dos Work Points gerados, a meta sobe para 110% da
+geração diária. Geração e demanda são comparadas para o mesmo dia. A meta
+automática e sua ativação são persistidas por construção, sem substituir as
+configurações manuais guardadas para quando a automação for desligada.
 
 O mapa base é determinístico: não é persistido tile a tile. Cidades, estradas
 e residências são sobrepostas ao terreno gerado. Atualmente, a Prefeitura

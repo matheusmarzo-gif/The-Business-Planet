@@ -132,11 +132,37 @@ export function getWorkersForWorkPoints(
   return Math.min(maximumWorkers, Math.ceil(workPointsPerDay / pointsPerWorker));
 }
 
-export function getWarehouseMaximumWorkPointsTarget(lastDayDemand: number): number {
-  if (!Number.isFinite(lastDayDemand) || lastDayDemand < 0) {
-    throw new RangeError('A demanda observada do armazém precisa ser um valor não negativo.');
+export function getWarehouseMaximumWorkPointsTarget(
+  lastDayDemand: number,
+  lastDayWorkPoints: number,
+  previousTarget: number,
+): number {
+  if (
+    !Number.isFinite(lastDayDemand) ||
+    lastDayDemand < 0 ||
+    !Number.isFinite(lastDayWorkPoints) ||
+    lastDayWorkPoints < 0 ||
+    !Number.isSafeInteger(previousTarget) ||
+    previousTarget < 0 ||
+    previousTarget > MAX_WORK_POINTS_TARGET
+  ) {
+    throw new RangeError('A demanda ou a geração observada do armazém é inválida.');
   }
-  return Math.min(MAX_WORK_POINTS_TARGET, Math.max(100, Math.ceil(lastDayDemand * 1.1)));
+  const demandTarget = Math.max(100, Math.ceil(lastDayDemand * 1.1));
+  const isNearExhaustion =
+    lastDayWorkPoints > 0 &&
+    lastDayDemand >= lastDayWorkPoints * 0.95 &&
+    lastDayDemand <=
+      lastDayWorkPoints + Math.max(1e-9, lastDayWorkPoints * 1e-9);
+  const saturationTarget = isNearExhaustion
+    ? lastDayWorkPoints > previousTarget
+      ? Math.ceil(lastDayWorkPoints * 1.1)
+      : previousTarget
+    : 0;
+  return Math.min(
+    MAX_WORK_POINTS_TARGET,
+    Math.max(demandTarget, saturationTarget),
+  );
 }
 
 export function getTechniqueAdjustedWage(

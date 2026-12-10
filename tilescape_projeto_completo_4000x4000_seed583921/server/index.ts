@@ -1093,9 +1093,16 @@ const ALL_BUILDING_COLUMNS = `id, building_type, building_number, tile_x, tile_y
 function getMaxWorkPointsTarget(
   building: ResidentialBuildingRow,
   warehouseDemand = 0,
+  warehouseWorkPoints = 0,
 ): number {
   const mode = getMaxWorkPointsMode(building.building_type);
-  if (mode === 'warehouse') return getWarehouseMaximumWorkPointsTarget(warehouseDemand);
+  if (mode === 'warehouse') {
+    return getWarehouseMaximumWorkPointsTarget(
+      warehouseDemand,
+      warehouseWorkPoints,
+      building.max_work_points_target,
+    );
+  }
   if (mode !== 'production') return 0;
   const definition = getResidenceDefinition(building.building_type);
   const production = definition?.production;
@@ -7737,23 +7744,37 @@ async function runDailyEmployment(): Promise<boolean> {
         )
         .map((row) => row.id);
       const { rows: warehouseDemandRows } = autoWarehouseIds.length > 0
-        ? await client.query<{ building_id: string; demand: number }>(
-            `SELECT building_id::text, demand::float8 AS demand
-             FROM warehouse_demand
-             WHERE building_id = ANY($1::uuid[]) AND day = $2::date - 1`,
+        ? await client.query<{
+            building_id: string;
+            demand: number;
+            work_points: number;
+          }>(
+            `SELECT demand.building_id::text, demand.demand::float8 AS demand,
+                    COALESCE(production.work_points, 0)::float8 AS work_points
+             FROM warehouse_demand demand
+             LEFT JOIN production_history production
+               ON production.building_id = demand.building_id
+              AND production.day = demand.day
+             WHERE demand.building_id = ANY($1::uuid[])
+               AND demand.day = $2::date - 1`,
             [autoWarehouseIds, state.day],
           )
         : { rows: [] };
-      const warehouseDemandById = new Map(
-        warehouseDemandRows.map((row) => [row.building_id, row.demand]),
+      const warehouseActivityById = new Map(
+        warehouseDemandRows.map((row) => [
+          row.building_id,
+          { demand: row.demand, workPoints: row.work_points },
+        ]),
       );
       const buildings = rows.map((row) => {
         if (!row.max_work_points_enabled || row.status !== 'completed') {
           return mapResidentialBuilding(row, wellbeingByCity.get(row.city_id) ?? 0);
         }
+        const warehouseActivity = warehouseActivityById.get(row.id);
         const maxWorkPointsTarget = getMaxWorkPointsTarget(
           row,
-          warehouseDemandById.get(row.id) ?? 0,
+          warehouseActivity?.demand ?? 0,
+          warehouseActivity?.workPoints ?? 0,
         );
         const technique = row.average_worker_technique ??
           getWorkerTechnique(wellbeingByCity.get(row.city_id) ?? 0);
@@ -14585,20 +14606,31 @@ async function start() {
           return;
         }
         const maximumWorkers = getMaxDesiredWorkers(building.building_type, building.status);
-        const warehouseDemand = settings.maxWorkPointsEnabled && maxWorkPointsMode === 'warehouse'
-          ? (await client.query<{ demand: number }>(
+        const warehouseActivity = settings.maxWorkPointsEnabled && maxWorkPointsMode === 'warehouse'
+          ? (await client.query<{ demand: number; work_points: number }>(
               `SELECT COALESCE((
-                 SELECT demand
-                 FROM warehouse_demand
-                 WHERE building_id = $1
-                   AND day = (SELECT (world_time AT TIME ZONE 'UTC')::date - 1
-                              FROM world_state WHERE id = 1)
-               ), 0)::float8 AS demand`,
+                       SELECT demand.demand
+                       FROM warehouse_demand demand
+                       WHERE demand.building_id = $1
+                         AND demand.day = (SELECT (world_time AT TIME ZONE 'UTC')::date - 1
+                                           FROM world_state WHERE id = 1)
+                     ), 0)::float8 AS demand,
+                     COALESCE((
+                       SELECT production.work_points
+                       FROM production_history production
+                       WHERE production.building_id = $1
+                         AND production.day = (SELECT (world_time AT TIME ZONE 'UTC')::date - 1
+                                               FROM world_state WHERE id = 1)
+                     ), 0)::float8 AS work_points`,
               [request.params.id],
-            )).rows[0]?.demand ?? 0
-          : 0;
+            )).rows[0] ?? { demand: 0, work_points: 0 }
+          : { demand: 0, work_points: 0 };
         const maxWorkPointsTarget = settings.maxWorkPointsEnabled
-          ? getMaxWorkPointsTarget(building, warehouseDemand)
+          ? getMaxWorkPointsTarget(
+              building,
+              warehouseActivity.demand,
+              warehouseActivity.work_points,
+            )
           : building.max_work_points_target;
         const configuredWorkers = desiredWorkersByWorkPoints
           ? getWorkersForWorkPoints(

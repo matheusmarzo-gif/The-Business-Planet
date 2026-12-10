@@ -69,9 +69,7 @@ export default function WarehousePanel({
   onSearchSuppliers,
   onClose,
 }: WarehousePanelProps) {
-  const capacity =
-    (RESIDENCES[building.type].storageCapacityM3 ?? 0) +
-    linkedGalpaoCount * (RESIDENCES.galpao.storageCapacityM3 ?? 0);
+  const capacity = RESIDENCES[building.type].storageCapacityM3 ?? 0;
   const allowedProductIds = RESIDENCES[building.type].allowedStorageProductIds;
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [search, setSearch] = useState('');
@@ -83,8 +81,13 @@ export default function WarehousePanel({
         (!query || product.name.toLocaleLowerCase('pt-BR').includes(query)),
     );
   }, [allowedProductIds, search]);
+  const getWarehouseQuantity = (productId: string) =>
+    Math.max(
+      0,
+      (stock.get(productId) ?? 0) - (galpaoStock.get(productId) ?? 0),
+    );
   const usedM3 = PRODUCTS.reduce(
-    (total, product) => total + (stock.get(product.id) ?? 0) * product.volumeM3,
+    (total, product) => total + getWarehouseQuantity(product.id) * product.volumeM3,
     0,
   );
   const forecast =
@@ -132,7 +135,8 @@ export default function WarehousePanel({
         </button>
       </div>
       <p className="warehouse-summary">
-        Espaço ocupado: {number.format(Math.round(usedM3 * 1000) / 1000)} / {number.format(capacity)} m³
+        Espaço ocupado neste {building.type === 'silo' ? 'silo' : 'armazém'}:{' '}
+        {number.format(Math.round(usedM3 * 1000) / 1000)} / {number.format(capacity)} m³
         {!isOwner && ' · Somente o dono pode editar.'}
       </p>
       {error && <p role="alert" className="warehouse-error">{error}</p>}
@@ -213,9 +217,9 @@ export default function WarehousePanel({
           const estimatedUnitCost = estimatedUnitCosts.get(product.id) ?? null;
           const quantity = stock.get(product.id) ?? 0;
           const galpaoQuantity = galpaoStock.get(product.id) ?? 0;
-          const warehouseQuantity = quantity - galpaoQuantity;
+          const warehouseQuantity = getWarehouseQuantity(product.id);
           const totalWeight = quantity * product.weightKg;
-          const totalVolume = quantity * product.volumeM3;
+          const warehouseVolume = warehouseQuantity * product.volumeM3;
           const unit = product.unit === 'liter' ? 'L' : 'un.';
           return (
             <div className="warehouse-row" key={product.id}>
@@ -223,7 +227,7 @@ export default function WarehousePanel({
                 <img
                   src={product.icon}
                   alt=""
-                  title={`${product.name} — peso: ${number.format(product.weightKg)} kg/un. (${number.format(totalWeight)} kg no estoque); volume: ${volume.format(product.volumeM3)} m³/un. (${volume.format(totalVolume)} m³ ocupados).`}
+                  title={`${product.name} — peso: ${number.format(product.weightKg)} kg/un. (${number.format(totalWeight)} kg no estoque); volume: ${volume.format(product.volumeM3)} m³/un. (${volume.format(warehouseVolume)} m³ ocupados neste ${building.type === 'silo' ? 'silo' : 'armazém'}).`}
                 />
                 {product.name}
               </span>

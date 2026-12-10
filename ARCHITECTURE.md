@@ -710,10 +710,11 @@ mapeamento e verificar todas as curvas.
   A coleta usa os Work Points restantes do armazém vinculado, respeita o limite
   agregado de 400 m³ e grava os materiais diretamente no estoque do Galpão. Esse
   estoque é somado ao armazém no painel de Produtos e estoque, que discrimina
-  por local no tooltip. Transferências manuais e vendas do armazém podem usar
-  as unidades das extensões ligadas: primeiro saem unidades do armazém, depois
-  dos Galpões, e o mínimo configurado é preservado sobre o saldo agregado. Para
-  essas unidades, a rota precisa caber no raio de 60 tiles pela soma
+  por local no tooltip. O indicador de espaço ocupado considera somente o
+  estoque e a capacidade próprios do armazém. Transferências manuais e vendas
+  podem usar os estoques dos Galpões: primeiro saem unidades do armazém, depois
+  dos Galpões, preservando o mínimo sobre o saldo agregado. A rota dessas
+  unidades precisa caber no raio de 60 tiles pela soma
   Galpão→armazém→destino; Work Points continuam baseados em peso e volume, sem
   sobretaxa por distância. O estoque fica disponível para construções dentro do
   raio do armazém vinculado: antes da coleta ativa, esse armazém também pode

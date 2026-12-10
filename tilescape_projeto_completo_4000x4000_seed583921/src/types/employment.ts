@@ -133,34 +133,34 @@ export function getWorkersForWorkPoints(
 }
 
 export function getWarehouseMaximumWorkPointsTarget(
-  lastDayDemand: number,
+  latestDayDemand: number,
   monthAverageDemand: number,
-  lastDayWorkPoints: number,
+  latestDayWorkPoints: number,
   previousTarget: number,
 ): number {
   if (
-    !Number.isFinite(lastDayDemand) ||
-    lastDayDemand < 0 ||
+    !Number.isFinite(latestDayDemand) ||
+    latestDayDemand < 0 ||
     !Number.isFinite(monthAverageDemand) ||
     monthAverageDemand < 0 ||
-    !Number.isFinite(lastDayWorkPoints) ||
-    lastDayWorkPoints < 0 ||
+    !Number.isFinite(latestDayWorkPoints) ||
+    latestDayWorkPoints < 0 ||
     !Number.isSafeInteger(previousTarget) ||
     previousTarget < 0 ||
     previousTarget > MAX_WORK_POINTS_TARGET
   ) {
     throw new RangeError('A demanda ou a geração observada do armazém é inválida.');
   }
-  const referenceDemand = Math.max(lastDayDemand, monthAverageDemand);
+  const referenceDemand = Math.max(latestDayDemand, monthAverageDemand);
   const demandTarget = Math.max(100, Math.ceil(referenceDemand * 1.1));
   const isNearExhaustion =
-    lastDayWorkPoints > 0 &&
-    lastDayDemand >= lastDayWorkPoints * 0.95 &&
-    lastDayDemand <=
-      lastDayWorkPoints + Math.max(1e-9, lastDayWorkPoints * 1e-9);
+    latestDayWorkPoints > 0 &&
+    latestDayDemand >= latestDayWorkPoints * 0.95 &&
+    latestDayDemand <=
+      latestDayWorkPoints + Math.max(1e-9, latestDayWorkPoints * 1e-9);
   const saturationTarget = isNearExhaustion
-    ? lastDayWorkPoints > previousTarget
-      ? Math.ceil(lastDayWorkPoints * 1.1)
+    ? latestDayWorkPoints > previousTarget
+      ? Math.ceil(latestDayWorkPoints * 1.1)
       : previousTarget
     : 0;
   return Math.min(

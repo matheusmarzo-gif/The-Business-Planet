@@ -1297,7 +1297,7 @@ export default function ResidencePanel({
                 <small>
                   Meta automática atual: {number.format(building.maxWorkPointsTarget)} Work Points/dia.
                   {maxWorkPointsMode === 'warehouse'
-                    ? ' Calculada pelo maior valor entre a demanda de ontem e a média dos últimos 30 dias, com 10% de margem e mínimo de 100.'
+                    ? ' Calculada pelo maior valor entre a demanda do dia mais recente registrado e a média dos últimos 30 dias, com 10% de margem e mínimo de 100.'
                     : ' Calculada conforme os insumos disponíveis e o espaço livre no estoque de saída; sem insumos para um lote ou com estoque cheio, a meta será zero.'}
                 </small>
               ) : (

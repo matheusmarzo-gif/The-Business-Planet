@@ -275,7 +275,7 @@ function AccountingBuildingDetails({
           <small>
             Meta automática atual: {integer.format(building.maxWorkPointsTarget)} Work Points/dia.
             {maxWorkPointsMode === 'warehouse'
-              ? ' Baseada no maior valor entre a demanda de ontem e a média dos últimos 30 dias, com 10% de margem e mínimo de 100.'
+              ? ' Baseada no maior valor entre a demanda do dia mais recente registrado e a média dos últimos 30 dias, com 10% de margem e mínimo de 100.'
               : ' Baseada nos insumos disponíveis e no espaço livre do estoque de saída; sem insumos para um lote ou com estoque cheio, a meta será zero.'}
           </small>
         ) : (

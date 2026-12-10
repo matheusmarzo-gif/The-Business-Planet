@@ -29,9 +29,9 @@ Construções artesanais e industriais concluídas podem automatizar a meta diá
 de Work Points pela quantidade de lotes possível com os insumos locais, limitada
 também pelo espaço livre no estoque de saída; sem insumos suficientes para um
 lote ou com o estoque cheio, a meta é zero. Recursos de produção probabilística
-usam o espaço de saída para estimar a meta. Armazéns e silos usam a demanda de
-demanda de transporte do dia anterior ou a média diária dos últimos 30 dias
-(usa-se o maior dos valores), acrescida de 10% e arredondada para cima, com
+usam o espaço de saída para estimar a meta. Armazéns e silos usam o maior valor
+entre a demanda de transporte do dia mais recente registrado nos últimos 30 dias
+e a média diária desse período, acrescido de 10% e arredondado para cima, com
 mínimo de 100 Work Points. Se a geração do dia superar a meta anterior e o
 consumo chegar a 95–100% dos Work Points gerados, a meta sobe para 110% da
 geração diária. Geração e demanda são comparadas para o mesmo dia. A meta

@@ -1093,16 +1093,16 @@ const ALL_BUILDING_COLUMNS = `id, building_type, building_number, tile_x, tile_y
 
 function getMaxWorkPointsTarget(
   building: ResidentialBuildingRow,
-  warehouseDemand = 0,
+  latestWarehouseDemand = 0,
   warehouseMonthAverageDemand = 0,
-  warehouseWorkPoints = 0,
+  latestWarehouseWorkPoints = 0,
 ): number {
   const mode = getMaxWorkPointsMode(building.building_type);
   if (mode === 'warehouse') {
     return getWarehouseMaximumWorkPointsTarget(
-      warehouseDemand,
+      latestWarehouseDemand,
       warehouseMonthAverageDemand,
-      warehouseWorkPoints,
+      latestWarehouseWorkPoints,
       building.max_work_points_target,
     );
   }
@@ -7754,26 +7754,27 @@ async function runDailyEmployment(): Promise<boolean> {
             work_points: number;
           }>(
             `SELECT warehouse.building_id::text,
-                    COALESCE((
-                      SELECT demand.demand
-                      FROM warehouse_demand demand
-                      WHERE demand.building_id = warehouse.building_id
-                        AND demand.day = $2::date - 1
-                    ), 0)::float8 AS demand,
-                    COALESCE((
-                      SELECT SUM(demand.demand) / 30.0
-                      FROM warehouse_demand demand
-                      WHERE demand.building_id = warehouse.building_id
-                        AND demand.day > $2::date - 30
-                        AND demand.day < $2::date
-                    ), 0)::float8 AS month_average,
-                    COALESCE((
-                      SELECT production.work_points
-                      FROM production_history production
-                      WHERE production.building_id = warehouse.building_id
-                        AND production.day = $2::date - 1
-                    ), 0)::float8 AS work_points
-             FROM UNNEST($1::uuid[]) AS warehouse(building_id)`,
+                    COALESCE(latest.demand, 0)::float8 AS demand,
+                    COALESCE(monthly.month_average, 0)::float8 AS month_average,
+                    COALESCE(production.work_points, 0)::float8 AS work_points
+             FROM UNNEST($1::uuid[]) AS warehouse(building_id)
+             LEFT JOIN LATERAL (
+               SELECT demand.day, demand.demand
+               FROM warehouse_demand demand
+               WHERE demand.building_id = warehouse.building_id
+                 AND demand.day > $2::date - 30
+               ORDER BY demand.day DESC
+               LIMIT 1
+             ) latest ON true
+             LEFT JOIN production_history production
+               ON production.building_id = warehouse.building_id
+              AND production.day = latest.day
+             LEFT JOIN LATERAL (
+               SELECT SUM(demand.demand) / 30.0 AS month_average
+               FROM warehouse_demand demand
+               WHERE demand.building_id = warehouse.building_id
+                 AND demand.day > $2::date - 30
+             ) monthly ON true`,
             [autoWarehouseIds, state.day],
           )
         : { rows: [] };
@@ -14638,25 +14639,27 @@ async function start() {
                  SELECT (world_time AT TIME ZONE 'UTC')::date AS day
                  FROM world_state WHERE id = 1
                )
-               SELECT COALESCE((
-                        SELECT demand.demand
-                        FROM warehouse_demand demand, current_day
-                        WHERE demand.building_id = $1
-                          AND demand.day = current_day.day - 1
-                      ), 0)::float8 AS demand,
-                      COALESCE((
-                        SELECT SUM(demand.demand) / 30.0
-                        FROM warehouse_demand demand, current_day
-                        WHERE demand.building_id = $1
-                          AND demand.day > current_day.day - 30
-                          AND demand.day < current_day.day
-                      ), 0)::float8 AS month_average,
-                      COALESCE((
-                        SELECT production.work_points
-                        FROM production_history production, current_day
-                        WHERE production.building_id = $1
-                          AND production.day = current_day.day - 1
-                      ), 0)::float8 AS work_points`,
+               SELECT COALESCE(latest.demand, 0)::float8 AS demand,
+                      COALESCE(monthly.month_average, 0)::float8 AS month_average,
+                      COALESCE(production.work_points, 0)::float8 AS work_points
+               FROM current_day
+               LEFT JOIN LATERAL (
+                 SELECT demand.day, demand.demand
+                 FROM warehouse_demand demand
+                 WHERE demand.building_id = $1
+                   AND demand.day > current_day.day - 30
+                 ORDER BY demand.day DESC
+                 LIMIT 1
+               ) latest ON true
+               LEFT JOIN production_history production
+                 ON production.building_id = $1
+                AND production.day = latest.day
+               LEFT JOIN LATERAL (
+                 SELECT SUM(demand.demand) / 30.0 AS month_average
+                 FROM warehouse_demand demand
+                 WHERE demand.building_id = $1
+                   AND demand.day > current_day.day - 30
+               ) monthly ON true`,
               [request.params.id],
             )).rows[0] ?? { demand: 0, month_average: 0, work_points: 0 }
           : { demand: 0, month_average: 0, work_points: 0 };

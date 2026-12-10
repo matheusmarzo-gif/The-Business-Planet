@@ -3235,7 +3235,7 @@ describe('recursos e ferramentaria', () => {
     assert.equal(getMaxWorkPointsMode('shop_rice'), null);
   });
 
-  it('uses the greater of daily and 30-day average warehouse demand with a ten percent buffer', () => {
+  it('uses the greater of latest-day and 30-day average warehouse demand with a ten percent buffer', () => {
     assert.equal(getWarehouseMaximumWorkPointsTarget(1100, 0, 0, 0), 1210);
     assert.equal(getWarehouseMaximumWorkPointsTarget(0, 0, 0, 0), 100);
     assert.equal(
@@ -3243,6 +3243,7 @@ describe('recursos e ferramentaria', () => {
       1_000_000_000,
     );
     assert.equal(getWarehouseMaximumWorkPointsTarget(199.9, 929.4, 200.1, 110), 1023);
+    assert.equal(getWarehouseMaximumWorkPointsTarget(423.7, 158, 200.1, 159), 467);
     assert.equal(getWarehouseMaximumWorkPointsTarget(1200, 900, 0, 0), 1320);
   });
 

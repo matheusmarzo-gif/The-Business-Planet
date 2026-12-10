@@ -164,7 +164,7 @@ export default function WarehousePanel({
         )}
       </fieldset>
       <p className="warehouse-summary">
-        Demanda de Work Points no último dia{demand?.lastDay ? ` (${demand.lastDay})` : ''}: {wp(demand?.last ?? 0)}
+        Demanda de Work Points no dia mais recente registrado{demand?.lastDay ? ` (${demand.lastDay})` : ''}: {wp(demand?.last ?? 0)}
         {' · '}Média do último mês: {wp(demand?.monthAverage ?? 0)}
         {' · '}Previsão de geração no próximo dia: {wp(forecast)}
         {demand && forecast < demand.monthAverage && ' · Contrate mais funcionários.'}

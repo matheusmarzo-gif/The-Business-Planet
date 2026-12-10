@@ -17,14 +17,16 @@ O **Galpão** é uma indústria sem funcionários que amplia o armazenamento de 
 único armazém em 400 m³ para Madeira, Pedra, Ferro e Aço. Ele é ligado
 automaticamente ao armazém próprio concluído mais próximo, desde que esteja a
 até 60 tiles; a construção é bloqueada se não houver um armazém elegível.
-Diariamente, o armazém transfere esses materiais ao Galpão usando seus Work
-Points. No painel de informações do Galpão, **Procurar cargas ativamente**
-permite recolher Madeira, Pedra, Ferro e Aço de construções e armazéns próprios
-próximos; também pode retirar materiais de outros Galpões com essa opção
-desativada. Galpões com a coleta ativa são ignorados para impedir transferências
-circulares. A coleta usa os Work Points restantes do armazém vinculado e respeita
-a capacidade de 400 m³. O estoque do Galpão pode pagar construções dentro do
-raio do armazém vinculado, mas não participa de compras nem vendas.
+Diariamente, o armazém atende primeiro às demandas de materiais das construções
+produtivas e às automações de abastecimento; só depois transfere ao Galpão o
+estoque e os Work Points restantes. No painel de informações do Galpão,
+**Procurar cargas ativamente** permite recolher Madeira, Pedra, Ferro e Aço de
+construções e armazéns próprios próximos; também pode retirar materiais de
+outros Galpões com essa opção desativada. Galpões com a coleta ativa são
+ignorados para impedir transferências circulares. A coleta ativa também ocorre
+depois das rotinas de abastecimento e respeita a capacidade de 400 m³. O estoque
+do Galpão pode pagar construções dentro do raio do armazém vinculado, mas não
+participa de compras nem vendas.
 
 Ao selecionar uma residência concluída, use **Ver Moradores** para consultar
 seus grupos de população e moradores extraordinários. A Prefeitura oferece a

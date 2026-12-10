@@ -220,6 +220,39 @@ test('Galpão receives only construction materials and respects its shared 400 m
   assert.deepEqual(planWarehouseTrades([siloSeller, buyer]).map((trade) => trade.productId), ['rice']);
 });
 
+test('productive material demand is supplied before the Galpão receives the remainder', () => {
+  const plan = planTransfersDetailed(
+    {
+      stock: new Map([['wood', 10]]),
+      minimumStock: new Map(),
+      maximumStock: new Map(),
+      capacityM3: 1_000,
+      workPoints: 10_000,
+    },
+    [
+      { buildingId: 'galpao', type: 'galpao', stock: 0, inputStocks: {} },
+      {
+        buildingId: 'furniture-factory',
+        type: 'furniture_factory',
+        stock: 0,
+        toolStock: 0,
+        inputStocks: { wood: 0 },
+        stockLevels: { 'input:wood': 4 },
+      },
+    ],
+    { collectProduction: false, supplyDemand: true },
+  );
+  const factoryWood = plan.transfers.find(
+    (transfer) => transfer.buildingId === 'furniture-factory' && transfer.productId === 'wood',
+  );
+  const galpaoWood = plan.transfers.find(
+    (transfer) => transfer.buildingId === 'galpao' && transfer.productId === 'wood',
+  );
+
+  assert.equal(factoryWood?.quantity, 8);
+  assert.equal(galpaoWood?.quantity, 2);
+});
+
 test('active Galpão collection is limited by its capacity, accepted materials, and warehouse Work Points', () => {
   const plan = planWarehouseExtensionCollection(
     {

@@ -1371,10 +1371,12 @@ mapeamento e verificar todas as curvas.
   carregados em consultas por lote, e alterações de estoque, construções,
   histórico e demanda são gravadas em lotes, em vez de repetir essas consultas
   para cada armazém. A persistência do transporte é atômica no savepoint da
-  etapa: a coleta ativa do Galpão atualiza também o saldo em memória dos
-  armazéns de origem para que as automações seguintes não reutilizem a mesma
-  carga; falha em uma gravação reverte o lote de transporte, sem desfazer as
-  demais etapas econômicas. A transferência manual começa
+  etapa: construções produtivas e automações de abastecimento são atendidas
+  antes da coleta ativa e do abastecimento final do Galpão, que usam apenas os
+  estoques e Work Points restantes. A coleta ativa do Galpão atualiza também o
+  saldo em memória dos armazéns de origem para que as automações seguintes não
+  reutilizem a mesma carga; falha em uma gravação reverte o lote de transporte,
+  sem desfazer as demais etapas econômicas. A transferência manual começa
   no painel do armazém por produto, seleciona um destino concluído do mesmo
   dono em até 60 tiles e consulta um limite no servidor. A rota executora volta
   a validar a origem e o destino sob o lock transacional global, respeita o

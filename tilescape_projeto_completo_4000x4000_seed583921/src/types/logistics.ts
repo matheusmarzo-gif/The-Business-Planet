@@ -429,11 +429,18 @@ export function planTransfersDetailed(
     }
   }
   if (options.supplyDemand !== false) {
-    const linkedDemands = new Map<string, { buildingId: string; quantity: number }[]>();
+    const linkedDemands = new Map<
+      string,
+      { buildingId: string; buildingType: ResidenceType; quantity: number }[]
+    >();
     const addDemand = (link: LogisticsLink, productId: string, quantity: number) => {
       if (quantity <= 0) return;
       const demands = linkedDemands.get(productId) ?? [];
-      demands.push({ buildingId: link.buildingId, quantity });
+      demands.push({
+        buildingId: link.buildingId,
+        buildingType: link.type,
+        quantity,
+      });
       linkedDemands.set(productId, demands);
     };
     for (const link of sorted) {
@@ -535,12 +542,31 @@ export function planTransfersDetailed(
         0,
         (stock.get(productId) ?? 0) - (warehouse.minimumStock.get(productId) ?? 0),
       );
-      const keyedDemands = demands.map((item) => ({
-        ...item,
-        buildingId: `${item.buildingId}:${productId}`,
-      }));
-      const allocation = allocateProportionalStock(available, keyedDemands);
-      for (const [buildingId, quantity] of allocation) linkedAllocations.set(buildingId, quantity);
+      const allocate = (
+        candidates: typeof demands,
+        quantity: number,
+      ) =>
+        allocateProportionalStock(
+          quantity,
+          candidates.map((item) => ({
+            buildingId: `${item.buildingId}:${productId}`,
+            quantity: item.quantity,
+          })),
+        );
+      const regularDemands = demands.filter((item) => !isWarehouseExtension(item.buildingType));
+      const extensionDemands = demands.filter((item) => isWarehouseExtension(item.buildingType));
+      const regularAllocation = allocate(regularDemands, available);
+      const regularAllocated = [...regularAllocation.values()].reduce(
+        (total, quantity) => total + quantity,
+        0,
+      );
+      const extensionAllocation = allocate(
+        extensionDemands,
+        Math.max(0, available - regularAllocated),
+      );
+      for (const [buildingId, quantity] of [...regularAllocation, ...extensionAllocation]) {
+        linkedAllocations.set(buildingId, quantity);
+      }
     }
     for (const link of sorted) {
       const definition = getResidenceDefinition(link.type);

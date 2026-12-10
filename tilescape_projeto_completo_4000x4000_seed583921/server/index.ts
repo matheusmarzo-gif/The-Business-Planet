@@ -7162,7 +7162,10 @@ async function runDailyEmployment(): Promise<boolean> {
       for (const warehouse of warehouseRows) {
         const linkedBuildings = (linkedByWarehouse.get(warehouse.id) ?? [])
           .map((building) => linkedStateById.get(building.id))
-          .filter((building): building is LinkedBuildingState => building !== undefined);
+          .filter(
+            (building): building is LinkedBuildingState =>
+              building !== undefined && !isWarehouseExtension(building.building_type),
+          );
         if (linkedBuildings.length === 0) continue;
         const workPoints = workPointsByWarehouse.get(warehouse.id) ?? 0;
         const inventory = inventoryByWarehouse.get(warehouse.id);
@@ -7208,6 +7211,7 @@ async function runDailyEmployment(): Promise<boolean> {
         const candidates = activeBuildingRows
           .filter(
             (building) =>
+              !isWarehouseExtension(building.building_type) &&
               building.created_by === warehouse.created_by &&
               isWithinLinkRadius(
                 {
@@ -7257,6 +7261,18 @@ async function runDailyEmployment(): Promise<boolean> {
           recordTransportFailure(warehouse.id, transportError);
         }
       }
+      for (const warehouse of warehouseRows) {
+        if (!supportsWarehouseSupplier(warehouse.building_type) || !warehouse.supplier_active) continue;
+        try {
+          runWarehouseAutomation(warehouse, {
+            collectProduction: false,
+            supplyDemand: true,
+          });
+        } catch (transportError) {
+          recordTransportFailure(warehouse.id, transportError);
+        }
+      }
+
       const recordGalpaoCollection = (
         warehouseId: string,
         galpaoId: string,
@@ -7438,13 +7454,39 @@ async function runDailyEmployment(): Promise<boolean> {
           recordTransportFailure(galpaoRow.warehouse_id, transportError);
         }
       }
+
       for (const warehouse of warehouseRows) {
-        if (!supportsWarehouseSupplier(warehouse.building_type) || !warehouse.supplier_active) continue;
+        const extensions = (linkedByWarehouse.get(warehouse.id) ?? [])
+          .map((building) => linkedStateById.get(building.id))
+          .filter(
+            (building): building is LinkedBuildingState =>
+              building !== undefined && isWarehouseExtension(building.building_type),
+          );
+        if (extensions.length === 0) continue;
         try {
-          runWarehouseAutomation(warehouse, {
-            collectProduction: false,
-            supplyDemand: true,
-          });
+          const inventory = inventoryByWarehouse.get(warehouse.id);
+          const workingStock = workingStockByWarehouse.get(warehouse.id);
+          if (!inventory || !workingStock) {
+            throw new Error(`Não foi possível carregar o estoque do armazém ${warehouse.id}.`);
+          }
+          const workPoints = Math.max(
+            0,
+            (workPointsByWarehouse.get(warehouse.id) ?? 0) -
+              (transportDemandByWarehouse.get(warehouse.id) ?? 0),
+          );
+          const { transfers, attempts } = planTransfersDetailed(
+            {
+              stock: workingStock,
+              minimumStock: inventory.minimumStock,
+              maximumStock: inventory.maximumStock,
+              capacityM3: RESIDENCES[warehouse.building_type].storageCapacityM3 ?? 0,
+              workPoints,
+              allowedProductIds: RESIDENCES[warehouse.building_type].allowedStorageProductIds,
+            },
+            extensions.map(toLogisticsLink),
+            { collectProduction: false, supplyDemand: true },
+          );
+          recordTransportPlan(warehouse.id, { transfers, attempts }, workingStock);
         } catch (transportError) {
           recordTransportFailure(warehouse.id, transportError);
         }

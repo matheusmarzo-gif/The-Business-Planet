@@ -31,8 +31,9 @@ restantes do armazém. O estoque do Galpão também pode pagar construções e s
 transferido ou vendido pelo armazém vinculado.
 No painel **Produtos e estoque** do armazém vinculado, as quantidades incluem o
 estoque dos Galpões ligados; ao passar o cursor sobre uma quantidade, o tooltip
-mostra a parcela guardada em cada lugar. O indicador de espaço ocupado considera
-somente o estoque e a capacidade próprios do armazém. Transferências manuais e
+mostra a parcela guardada em cada lugar. O indicador de espaço ocupado, tanto
+nos detalhes do prédio quanto em Produtos e estoque, considera somente o estoque
+e a capacidade próprios do armazém. Transferências manuais e
 vendas do armazém podem usar esse saldo: retiram primeiro do armazém e depois
 do Galpão, preservando o estoque mínimo agregado. Para unidades do Galpão, a
 rota precisa caber no raio de 60 tiles somando

@@ -112,6 +112,7 @@ interface ResidencePanelProps {
   onSaveInputProduct: (productId: string) => void;
   onOpenWarehouse: () => void;
   warehouseStock: ReadonlyMap<string, number>;
+  warehouseGalpaoStock: ReadonlyMap<string, number>;
   warehouseStockLoaded: boolean;
   onOpenConsumption: () => void;
   onLoadResidents: () => Promise<ResidenceResidentDetails>;
@@ -262,6 +263,7 @@ export default function ResidencePanel({
   onSaveInputProduct,
   onOpenWarehouse,
   warehouseStock,
+  warehouseGalpaoStock,
   warehouseStockLoaded,
   onOpenConsumption,
   onLoadResidents,
@@ -574,7 +576,14 @@ export default function ResidencePanel({
         ] as [string, string]]),
   ];
   const warehouseUsedM3 = PRODUCTS.reduce(
-    (total, product) => total + (warehouseStock.get(product.id) ?? 0) * product.volumeM3,
+    (total, product) =>
+      total +
+      Math.max(
+        0,
+        (warehouseStock.get(product.id) ?? 0) -
+          (warehouseGalpaoStock.get(product.id) ?? 0),
+      ) *
+        product.volumeM3,
     0,
   );
   const extensionUsedM3 = (definition.allowedStorageProductIds ?? []).reduce(

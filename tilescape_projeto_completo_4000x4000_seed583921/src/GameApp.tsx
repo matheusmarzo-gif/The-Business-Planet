@@ -3280,6 +3280,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
             }
             onOpenWarehouse={() => void openWarehouse(selectedResidence.id)}
             warehouseStock={warehouseStock}
+            warehouseGalpaoStock={warehouseGalpaoStock}
             warehouseStockLoaded={warehouseStockLoaded}
             onOpenConsumption={() => void openConsumption(selectedResidence.id)}
             onLoadResidents={() =>

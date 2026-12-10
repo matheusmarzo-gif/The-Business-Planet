@@ -710,7 +710,10 @@ mapeamento e verificar todas as curvas.
   A coleta usa os Work Points restantes do armazém vinculado, respeita o limite
   agregado de 400 m³ e grava os materiais diretamente no estoque do Galpão. Esse
   estoque fica disponível para construções dentro do
-  raio do armazém vinculado, mas o Galpão não é um armazém comercial e não
+  raio do armazém vinculado: antes da coleta ativa, esse armazém também pode
+  usar os materiais guardados no Galpão para abastecer as demandas das
+  construções produtivas próximas, debitando seus próprios Work Points. Isso
+  independe da opção de coleta ativa. O Galpão não é um armazém comercial e não
   participa de compras/vendas. A demolição do armazém ligado é bloqueada até
   trocar o vínculo ou demolir o Galpão. Sprite
   `public/buildings/industrial/galpao.jxl`.
@@ -1372,10 +1375,14 @@ mapeamento e verificar todas as curvas.
   histórico e demanda são gravadas em lotes, em vez de repetir essas consultas
   para cada armazém. A persistência do transporte é atômica no savepoint da
   etapa: construções produtivas e automações de abastecimento são atendidas
-  antes da coleta ativa e do abastecimento final do Galpão, que usam apenas os
-  estoques e Work Points restantes. A coleta ativa do Galpão atualiza também o
-  saldo em memória dos armazéns de origem para que as automações seguintes não
-  reutilizem a mesma carga; falha em uma gravação reverte o lote de transporte,
+  primeiro pelo estoque do armazém; em seguida, a extensão Galpão pode suprir
+  déficits produtivos no raio do armazém vinculado, debitando seus Work Points.
+  Essa etapa ocorre antes da coleta ativa do Galpão, que usa apenas os estoques
+  e Work Points restantes e não bloqueia o uso do estoque já armazenado. O
+  abastecimento final do Galpão também usa somente os saldos restantes. A coleta
+  ativa também atualiza o saldo em memória dos armazéns de origem para que as
+  automações seguintes não reutilizem a mesma carga; falha em uma gravação
+  reverte o lote de transporte,
   sem desfazer as demais etapas econômicas. A transferência manual começa
   no painel do armazém por produto, seleciona um destino concluído do mesmo
   dono em até 60 tiles e consulta um limite no servidor. A rota executora volta

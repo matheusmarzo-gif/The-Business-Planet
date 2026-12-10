@@ -25,7 +25,9 @@ construções e armazéns próprios próximos; também pode retirar materiais de
 outros Galpões com essa opção desativada. Galpões com a coleta ativa são
 ignorados para impedir transferências circulares. A coleta ativa também ocorre
 depois das rotinas de abastecimento e respeita a capacidade de 400 m³. O estoque
-do Galpão pode pagar construções dentro do raio do armazém vinculado, mas não
+do Galpão também pode abastecer as necessidades de produção dentro do raio do
+armazém vinculado, mesmo com a coleta ativa habilitada, usando os Work Points
+restantes do armazém. Esse estoque pode pagar construções na mesma área, mas não
 participa de compras nem vendas.
 
 Ao selecionar uma residência concluída, use **Ver Moradores** para consultar

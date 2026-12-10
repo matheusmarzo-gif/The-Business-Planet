@@ -9,6 +9,7 @@ import {
   planWarehouseStockWrites,
   planTransfersDetailed,
   planWarehouseExtensionCollection,
+  planWarehouseExtensionSupply,
   planWarehouseTrades,
   type TradeWarehouse,
   type WarehouseLogistics,
@@ -251,6 +252,38 @@ test('productive material demand is supplied before the Galpão receives the rem
 
   assert.equal(factoryWood?.quantity, 8);
   assert.equal(galpaoWood?.quantity, 2);
+});
+
+test('a linked Galpão supplies nearby production demand while active collection is enabled', () => {
+  const galpao = {
+    buildingId: 'galpao',
+    type: 'galpao' as const,
+    stock: 0,
+    inputStocks: { wood: 5, steel: 20 },
+    galpaoCollectActive: true,
+  };
+  const productionBuilding = {
+    buildingId: 'furniture-factory',
+    type: 'furniture_factory' as const,
+    stock: 0,
+    inputStocks: { wood: 0 },
+    stockLevels: { 'input:wood': 4 },
+  };
+
+  const plan = planWarehouseExtensionSupply(
+    galpao,
+    [productionBuilding],
+    10_000,
+  );
+
+  assert.deepEqual(plan.transfers, [{
+    buildingId: 'furniture-factory',
+    productId: 'wood',
+    quantity: 5,
+    direction: 'in',
+  }]);
+  assert.equal(plan.attempts[0]?.moved, 5);
+  assert.equal(galpao.galpaoCollectActive, true);
 });
 
 test('active Galpão collection is limited by its capacity, accepted materials, and warehouse Work Points', () => {

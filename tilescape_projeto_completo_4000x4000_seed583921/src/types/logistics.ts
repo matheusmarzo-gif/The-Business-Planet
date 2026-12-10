@@ -592,6 +592,29 @@ export function planTransfersDetailed(
   return { transfers, attempts };
 }
 
+export function planWarehouseExtensionSupply(
+  extension: LogisticsLink,
+  destinations: LogisticsLink[],
+  workPoints: number,
+): { transfers: Transfer[]; attempts: TransferAttempt[] } {
+  const definition = getResidenceDefinition(extension.type);
+  if (!definition || !isWarehouseExtension(extension.type)) {
+    throw new RangeError('O abastecimento exige uma extensão de armazém.');
+  }
+  return planTransfersDetailed(
+    {
+      stock: new Map(Object.entries(extension.inputStocks ?? {})),
+      minimumStock: new Map(),
+      maximumStock: new Map(),
+      capacityM3: 0,
+      workPoints: Math.max(0, workPoints),
+      allowedProductIds: definition.allowedStorageProductIds,
+    },
+    destinations,
+    { collectProduction: false, supplyDemand: true },
+  );
+}
+
 export interface ExtensionCollectionSourceInventory {
   stock: ReadonlyMap<string, number>;
   minimumStock?: ReadonlyMap<string, number>;

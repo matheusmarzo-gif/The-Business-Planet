@@ -29,6 +29,8 @@ import {
   getCityPopulation,
 } from './immigration';
 import {
+  capRentForCityPopulation,
+  getMaxRentForCityPopulation,
   isRentIncreaseWithinCityAverageStepLimit,
   isTileInResidenceFootprint,
   parseRent,
@@ -2435,6 +2437,25 @@ describe('work settings', () => {
     assert.equal(parseRent({ rent: 2.5 }), 2.5);
     assert.equal(parseRent({ rent: 0 }), null);
     assert.equal(parseRent({ rent: 2.501 }), null);
+  });
+
+  it('sets the maximum residential rent by current city population', () => {
+    assert.equal(getMaxRentForCityPopulation(null), 100_000);
+    assert.equal(getMaxRentForCityPopulation(0), 20);
+    assert.equal(getMaxRentForCityPopulation(999), 20);
+    assert.equal(getMaxRentForCityPopulation(1_000), 40);
+    assert.equal(getMaxRentForCityPopulation(2_000), 40);
+    assert.equal(getMaxRentForCityPopulation(2_001), 80);
+    assert.equal(getMaxRentForCityPopulation(6_000), 80);
+    assert.equal(getMaxRentForCityPopulation(6_001), 100_000);
+    assert.throws(() => getMaxRentForCityPopulation(-1), RangeError);
+    assert.throws(() => getMaxRentForCityPopulation(1.5), RangeError);
+    assert.equal(capRentForCityPopulation(75, 999), 20);
+    assert.equal(capRentForCityPopulation(15, 999), 15);
+    assert.equal(capRentForCityPopulation(100, 6_001), 100);
+    assert.equal(capRentForCityPopulation(100_000.01, 6_001), 100_000);
+    assert.equal(parseRent({ rent: 20.01 }, 20), null);
+    assert.equal(parseRent({ rent: 100_000.01 }, null), 100_000.01);
   });
 
   it('limits rent increases when the current rent is at or above the city average', () => {

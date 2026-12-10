@@ -289,10 +289,33 @@ export function parseWorkSettings(
   };
 }
 
-export function parseRent(value: unknown): number | null {
+export function getMaxRentForCityPopulation(population: number | null): number {
+  if (population === null) return MAX_RENT;
+  if (!Number.isSafeInteger(population) || population < 0) {
+    throw new RangeError('A população da cidade precisa ser um inteiro não negativo.');
+  }
+  if (population < 1_000) return 20;
+  if (population <= 2_000) return 40;
+  if (population <= 6_000) return 80;
+  return MAX_RENT;
+}
+
+export function capRentForCityPopulation(rent: number, population: number | null): number {
+  if (!Number.isFinite(rent) || rent < 0) {
+    throw new RangeError('O aluguel precisa ser um valor não negativo e finito.');
+  }
+  return Math.min(rent, getMaxRentForCityPopulation(population));
+}
+
+export function parseRent(value: unknown, maximumRent: number | null = MAX_RENT): number | null {
   if (typeof value !== 'object' || value === null) return null;
   const { rent } = value as Record<string, unknown>;
-  if (!isCurrencyAmount(rent) || rent < MIN_RENT || rent > MAX_RENT) {
+  if (
+    !isCurrencyAmount(rent) ||
+    !Number.isSafeInteger(Math.round(rent * 100)) ||
+    rent < MIN_RENT ||
+    (maximumRent !== null && rent > maximumRent)
+  ) {
     return null;
   }
   return roundCurrency(rent);

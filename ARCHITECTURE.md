@@ -280,9 +280,10 @@ construção e interno, `benefício erro`, `benefício ideal` e o benefício
 associado usando consumo dos últimos 30 dias, aluguel e salário médio dos
 empregados da residência.
 O dono também pode informar `?rent=<valor>` nessa consulta para simular o
-benefício com outro aluguel; a rota valida o valor e a propriedade e não grava
-alterações. O relatório `GET /api/accounting` calcula em lote o benefício
-associado das residências concluídas do jogador usando os mesmos dados de cidade
+benefício com outro aluguel; a rota valida o valor, o limite de aluguel vigente
+para a população atual da cidade e a propriedade, sem gravar alterações. O
+relatório `GET /api/accounting` calcula em lote o benefício associado das
+residências concluídas do jogador usando os mesmos dados de cidade
 e de ofertas de trabalho; construções ainda não concluídas retornam esse campo
 como indisponível. A aba Contábil → Residências exibe o benefício e o aluguel
 gerado, com o aluguel atual por pessoa no tooltip.
@@ -1483,8 +1484,12 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `PATCH /api/residential-buildings/:id/school-cycle` | Dono da escola concluída | Inicia ou interrompe o ciclo. Interromper desativa-o e apaga coortes/progresso em andamento e alocações de QA das turmas. |
 | `PATCH /api/residential-buildings/:id/price` | Dono de loja ou escola | Atualiza preço de venda ou custo da diária escolar, inclusive durante um ciclo ativo. |
 | `POST /api/residential-buildings/:id/simulate-hiring` | Dono da construção | Calcula uma prévia de contratação com funcionários fixos ou meta diária de Work Points e salário fixo ou por técnica, usando os dados da cidade no servidor sem expor ao navegador informações privadas de outras construções; para escolas, aplica o QA mínimo configurado e separa candidatos agregados dos extraordinários como na alocação diária. |
-| `PATCH /api/residential-buildings/:id/rent` | Criador | Valida e grava o aluguel por pessoa (≥ C$ 0,01, até duas casas decimais). |
+| `PATCH /api/residential-buildings/:id/rent` | Criador | Valida e grava o aluguel por pessoa (mínimo C$ 0,01 e até duas casas decimais) conforme a população atual: menos de 1.000 habitantes, até C$ 20; de 1.000 a 2.000, até C$ 40; de 2.001 a 6.000, até C$ 80; acima de 6.000, sem teto populacional, mantendo o teto geral de C$ 100.000. |
 | `GET /api/world` | Autenticado | Retorna relógio, dimensões/semente e jogadores online. |
+
+Na inicialização e após mudanças mensais de população, o servidor reduz os
+aluguéis já salvos ao limite da faixa atual. O aumento da população não eleva
+aluguéis automaticamente.
 
 Falhas de validação são respostas HTTP explícitas; indisponibilidade de banco,
 autenticação ou sincronização é registrada e não deve virar uma resposta falsa

@@ -41,7 +41,9 @@ import type {
   RoadViewPosition,
 } from '../src/types/worldSync.js';
 import {
+  capRentForCityPopulation,
   getResidenceDefinition,
+  getMaxRentForCityPopulation,
   getResidencePlacementError,
   isRentIncreaseWithinCityAverageStepLimit,
   isStorageBuilding,
@@ -56,6 +58,7 @@ import {
   getResidentialBuildingName,
   RESIDENCES,
   RESIDENCE_STATS,
+  MAX_RENT,
   SHOP_TYPES,
   WORKER_SEARCH_RADIUS,
   DEFAULT_MIN_WORKER_TECHNIQUE,
@@ -1951,6 +1954,51 @@ async function getCurrentWorldDay(client: PoolClient): Promise<string> {
   );
   if (!rows[0]) throw new Error('O relógio do mundo não está disponível para registrar o investimento.');
   return rows[0].day;
+}
+
+async function enforceCityRentCeilings(client: PoolClient): Promise<number> {
+  const { rows: cityRows } = await client.query<{ id: string; population: number }>(
+    `SELECT city.id, COALESCE(SUM(building.occupants), 0)::int AS population
+     FROM city_assemblies AS city
+     LEFT JOIN all_buildings AS building ON building.city_id = city.id
+     GROUP BY city.id`,
+  );
+  const populationByCity = new Map(cityRows.map((city) => [city.id, city.population]));
+  const rentLimitedCityIds = cityRows
+    .filter((city) => getMaxRentForCityPopulation(city.population) < MAX_RENT)
+    .map((city) => city.id);
+  if (rentLimitedCityIds.length === 0) return 0;
+
+  const { rows: residenceRows } = await client.query<{
+    id: string;
+    city_id: string;
+    rent: number;
+  }>(
+    `SELECT id, city_id, rent::float8 AS rent
+     FROM all_buildings
+     WHERE building_type = ANY($1::text[]) AND city_id = ANY($2::uuid[])`,
+    [RESIDENCE_BUILDING_TYPES, rentLimitedCityIds],
+  );
+  const updates = residenceRows.flatMap((residence) => {
+    const population = populationByCity.get(residence.city_id);
+    if (population === undefined) {
+      throw new Error(`Não foi possível calcular a população da cidade ${residence.city_id}.`);
+    }
+    const rent = capRentForCityPopulation(residence.rent, population);
+    return rent < residence.rent
+      ? [{ id: residence.id, rent }]
+      : [];
+  });
+  if (updates.length === 0) return 0;
+
+  const { rowCount } = await client.query(
+    `UPDATE all_buildings AS building
+     SET rent = changes.rent
+     FROM UNNEST($1::uuid[], $2::numeric[]) AS changes(id, rent)
+     WHERE building.id = changes.id AND building.rent > changes.rent`,
+    [updates.map((update) => update.id), updates.map((update) => update.rent)],
+  );
+  return rowCount ?? 0;
 }
 
 async function recordPlayerInvestment(
@@ -4422,6 +4470,7 @@ async function runMonthlyPopulationChange(): Promise<boolean> {
           ],
         );
         if ((updatedCityCount ?? 0) > 0) changed = true;
+        if (await enforceCityRentCeilings(client)) changed = true;
         await client.query(
           'UPDATE world_state SET last_population_change_day = $1 WHERE id = 1',
           [state.day],
@@ -9947,6 +9996,7 @@ async function start() {
     await residentClient.query('BEGIN');
     await residentClient.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
     await initializeResidentPopulation(residentClient);
+    await enforceCityRentCeilings(residentClient);
     await residentClient.query('COMMIT');
   } catch (error) {
     await residentClient.query('ROLLBACK').catch((rollbackError: unknown) => {
@@ -12070,7 +12120,7 @@ async function start() {
     const rentQuery = request.query.rent;
     const isRentSimulation = rentQuery !== undefined;
     const simulatedRent = isRentSimulation && typeof rentQuery === 'string'
-      ? parseRent({ rent: Number(rentQuery) })
+      ? parseRent({ rent: Number(rentQuery) }, null)
       : null;
     if (isRentSimulation && simulatedRent === null) {
       response.status(400).json({ error: 'invalid_rent' });
@@ -12139,6 +12189,22 @@ async function start() {
       if (isRentSimulation && row.created_by !== authenticatedUserIds.get(request)) {
         response.status(403).json({ error: 'residence_not_owned' });
         return;
+      }
+      if (isRentSimulation && simulatedRent !== null) {
+        let cityPopulation: number | null = null;
+        if (row.city_id) {
+          const { rows: cityPopulationRows } = await pool.query<{ population: number }>(
+            `SELECT COALESCE(SUM(occupants), 0)::int AS population
+             FROM all_buildings WHERE city_id = $1`,
+            [row.city_id],
+          );
+          cityPopulation = cityPopulationRows[0]?.population ?? 0;
+        }
+        const maximumRent = getMaxRentForCityPopulation(cityPopulation);
+        if (simulatedRent > maximumRent) {
+          response.status(400).json({ error: 'rent_exceeds_city_limit', maximumRent });
+          return;
+        }
       }
       const residenceTypes = Object.values(RESIDENCES)
         .filter((definition) => definition.kind === 'residence')
@@ -15148,7 +15214,7 @@ async function start() {
   });
   app.patch('/api/residential-buildings/:id/rent', requireAuth, (request, response) => {
     const userId = authenticatedUserIds.get(request);
-    const rent = parseRent(request.body);
+    const rent = parseRent(request.body, null);
     if (!residenceIdPattern.test(request.params.id) || rent === null) {
       response.status(400).json({ error: 'invalid_rent' });
       return;
@@ -15169,7 +15235,9 @@ async function start() {
         );
         const state = stateRows[0];
         if (!state) throw new Error('O relógio do mundo não está disponível para a realocação.');
-        const { rows } = await client.query<ResidentialBuildingRow & { created_by: string }>(
+        const { rows } = await client.query<
+          ResidentialBuildingRow & { created_by: string }
+        >(
           `SELECT ${ALL_BUILDING_COLUMNS}, created_by
            FROM all_buildings WHERE id = $1 FOR UPDATE`,
           [request.params.id],
@@ -15186,6 +15254,22 @@ async function start() {
         ) {
           await client.query('ROLLBACK');
           response.status(403).json({ error: 'residence_not_owned' });
+          return;
+        }
+
+        let cityPopulation: number | null = null;
+        if (residence.city_id) {
+          const { rows: cityPopulationRows } = await client.query<{ population: number }>(
+            `SELECT COALESCE(SUM(occupants), 0)::int AS population
+             FROM all_buildings WHERE city_id = $1`,
+            [residence.city_id],
+          );
+          cityPopulation = cityPopulationRows[0]?.population ?? 0;
+        }
+        const maximumRent = getMaxRentForCityPopulation(cityPopulation);
+        if (rent > maximumRent) {
+          await client.query('ROLLBACK');
+          response.status(400).json({ error: 'rent_exceeds_city_limit', maximumRent });
           return;
         }
 

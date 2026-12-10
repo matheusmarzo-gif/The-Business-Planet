@@ -357,7 +357,9 @@ async function cityRequest<T>(
         } else if (body.error === 'sale_simulation_unavailable') {
           error = 'Não foi possível carregar os dados atuais para a simulação de vendas.';
         } else if (body.error === 'invalid_rent') {
-          error = 'O aluguel deve ser de C$ 0,01 a C$ 100.000, com até 2 casas decimais.';
+          error = 'Informe um aluguel válido, com até 2 casas decimais.';
+        } else if (body.error === 'rent_exceeds_city_limit') {
+          error = 'O aluguel ultrapassa o limite permitido para essa cidade.';
         } else if (body.error === 'rent_increase_step_limit') {
           error = 'Quando o aluguel atual está na média ou acima dela, aumentos podem no máximo dobrar o valor por alteração.';
         } else if (body.error === 'invalid_warehouse_setting') {
@@ -1124,9 +1126,11 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     selectedWorldBuilding && isResidentialBuildingSummary(selectedWorldBuilding)
       ? selectedWorldBuilding
       : null;
-  const selectedResidenceMinimumWage = selectedResidence
-    ? cities.find((city) => city.id === selectedResidence.cityId)?.minimumWage ?? 1
-    : 1;
+  const selectedResidenceCity = selectedResidence
+    ? cities.find((city) => city.id === selectedResidence.cityId) ?? null
+    : null;
+  const selectedResidenceMinimumWage = selectedResidenceCity?.minimumWage ?? 1;
+  const selectedResidenceCityPopulation = selectedResidenceCity?.population ?? null;
   const selectedResidenceKey = selectedResidence && !selectedResidence.id.startsWith('pending-')
     ? selectedResidence.id
     : null;
@@ -3237,6 +3241,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
         {selectedResidence && (
           <ResidencePanel
             building={selectedResidence}
+            cityPopulation={selectedResidenceCityPopulation}
             cityMinimumWage={selectedResidenceMinimumWage}
             isOwner={isResidenceOwner}
             isSaving={isSavingWorkSettings}

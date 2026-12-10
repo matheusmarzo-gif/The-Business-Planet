@@ -5,7 +5,6 @@ import {
   MIN_CITY_MINIMUM_WAGE,
 } from '../types/city';
 import {
-  MAX_RENT,
   MAX_WAGE,
   MAX_WAGE_PER_TECHNIQUE_RATE,
   MAX_WORK_HOURS,
@@ -16,6 +15,7 @@ import {
   RESIDENCE_STATS,
   WORKER_SEARCH_RADIUS,
   RESIDENCES,
+  getMaxRentForCityPopulation,
   supportsLocalDemand,
   getMaxWorkPointsMode,
   getResidentialBuildingName,
@@ -59,6 +59,7 @@ import { openExtraordinaryResidentWindow } from '../utils/extraordinaryResidentW
 
 interface ResidencePanelProps {
   building: ResidentialBuilding;
+  cityPopulation: number | null;
   cityMinimumWage: number;
   isOwner: boolean;
   isSaving: boolean;
@@ -244,6 +245,7 @@ function getProductionDescription(
 
 export default function ResidencePanel({
   building,
+  cityPopulation,
   cityMinimumWage,
   isOwner,
   isSaving,
@@ -287,6 +289,7 @@ export default function ResidencePanel({
   onClose,
 }: ResidencePanelProps) {
   const definition = RESIDENCES[building.type];
+  const maximumRent = getMaxRentForCityPopulation(cityPopulation);
   const maxWorkPointsMode = getMaxWorkPointsMode(building.type);
   const schoolRule = isSchoolType(building.type) ? SCHOOL_RULES[building.type] : undefined;
   const isSchool = definition.kind === 'school' && schoolRule !== undefined;
@@ -1885,7 +1888,7 @@ export default function ResidencePanel({
           <input
             type="number"
             min={MIN_RENT}
-            max={MAX_RENT}
+            max={maximumRent}
             step={0.01}
             value={rent}
             disabled={!isOwner || isSaving}
@@ -1898,6 +1901,19 @@ export default function ResidencePanel({
             }}
           />
         </label>
+        {cityPopulation !== null && (
+          <small>
+            Limite da cidade ({number.format(cityPopulation)} habitantes):{' '}
+            {cityPopulation > 6_000
+              ? `sem teto populacional (limite geral: ${formatMoney(maximumRent)})`
+              : formatMoney(maximumRent)}.
+          </small>
+        )}
+        {cityPopulation !== null && cityPopulation <= 6_000 && (
+          <small>
+            Aluguéis acima do limite são reduzidos automaticamente quando a população cai de faixa.
+          </small>
+        )}
         {isOwner && isResidence && building.status === 'completed' && (
           <>
             <button

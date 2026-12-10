@@ -213,7 +213,13 @@ Ao selecionar uma residência concluída, o painel mostra, logo abaixo de
 gastos dos últimos 30 dias e a renda diária média por morador da residência.
 Se ela estiver vazia, o cálculo usa a renda média por morador da cidade.
 O dono pode editar o aluguel e usar **Simular valor do aluguel** para consultar
-o benefício associado estimado sem salvar a alteração. Em **Contábil → Residências**,
+o benefício associado estimado sem salvar a alteração. O limite de aluguel
+depende da população atual da cidade: menos de 1.000 habitantes, C$ 20; de
+1.000 a 2.000, C$ 40; de 2.001 a 6.000, C$ 80; acima de 6.000, sem teto
+populacional, mantendo o limite geral de C$ 100.000. Se a população cair para
+uma faixa inferior, os aluguéis já salvos acima do novo limite são reduzidos
+automaticamente; o crescimento da população não aumenta os aluguéis
+automaticamente. Em **Contábil → Residências**,
 o relatório apresenta o benefício associado das residências concluídas; passe o
 mouse sobre **Aluguel gerado** para ver o aluguel atual por pessoa.
 O painel também mostra o apreço da empregabilidade. Com mais de dois moradores,

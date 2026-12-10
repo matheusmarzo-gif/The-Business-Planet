@@ -134,12 +134,15 @@ export function getWorkersForWorkPoints(
 
 export function getWarehouseMaximumWorkPointsTarget(
   lastDayDemand: number,
+  monthAverageDemand: number,
   lastDayWorkPoints: number,
   previousTarget: number,
 ): number {
   if (
     !Number.isFinite(lastDayDemand) ||
     lastDayDemand < 0 ||
+    !Number.isFinite(monthAverageDemand) ||
+    monthAverageDemand < 0 ||
     !Number.isFinite(lastDayWorkPoints) ||
     lastDayWorkPoints < 0 ||
     !Number.isSafeInteger(previousTarget) ||
@@ -148,7 +151,8 @@ export function getWarehouseMaximumWorkPointsTarget(
   ) {
     throw new RangeError('A demanda ou a geração observada do armazém é inválida.');
   }
-  const demandTarget = Math.max(100, Math.ceil(lastDayDemand * 1.1));
+  const referenceDemand = Math.max(lastDayDemand, monthAverageDemand);
+  const demandTarget = Math.max(100, Math.ceil(referenceDemand * 1.1));
   const isNearExhaustion =
     lastDayWorkPoints > 0 &&
     lastDayDemand >= lastDayWorkPoints * 0.95 &&

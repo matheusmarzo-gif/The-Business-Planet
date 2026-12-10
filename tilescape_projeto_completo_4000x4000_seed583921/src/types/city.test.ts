@@ -3235,19 +3235,24 @@ describe('recursos e ferramentaria', () => {
     assert.equal(getMaxWorkPointsMode('shop_rice'), null);
   });
 
-  it('adds an exact ten percent buffer and a 100-point minimum to warehouse demand', () => {
-    assert.equal(getWarehouseMaximumWorkPointsTarget(1100, 0, 0), 1210);
-    assert.equal(getWarehouseMaximumWorkPointsTarget(0, 0, 0), 100);
-    assert.equal(getWarehouseMaximumWorkPointsTarget(1_000_000_000, 0, 0), 1_000_000_000);
+  it('uses the greater of daily and 30-day average warehouse demand with a ten percent buffer', () => {
+    assert.equal(getWarehouseMaximumWorkPointsTarget(1100, 0, 0, 0), 1210);
+    assert.equal(getWarehouseMaximumWorkPointsTarget(0, 0, 0, 0), 100);
+    assert.equal(
+      getWarehouseMaximumWorkPointsTarget(1_000_000_000, 0, 0, 0),
+      1_000_000_000,
+    );
+    assert.equal(getWarehouseMaximumWorkPointsTarget(199.9, 929.4, 200.1, 110), 1023);
+    assert.equal(getWarehouseMaximumWorkPointsTarget(1200, 900, 0, 0), 1320);
   });
 
   it('raises the warehouse target when at least 95% of higher current output was used', () => {
-    assert.equal(getWarehouseMaximumWorkPointsTarget(1045, 1100, 1000), 1210);
-    assert.equal(getWarehouseMaximumWorkPointsTarget(1100, 1100, 1000), 1210);
-    assert.equal(getWarehouseMaximumWorkPointsTarget(1045, 1100, 1210), 1210);
-    assert.equal(getWarehouseMaximumWorkPointsTarget(1044, 1100, 1000), 1149);
-    assert.equal(getWarehouseMaximumWorkPointsTarget(1045, 1100, 1200), 1200);
-    assert.equal(getWarehouseMaximumWorkPointsTarget(1101, 1100, 1000), 1212);
+    assert.equal(getWarehouseMaximumWorkPointsTarget(1045, 0, 1100, 1000), 1210);
+    assert.equal(getWarehouseMaximumWorkPointsTarget(1100, 0, 1100, 1000), 1210);
+    assert.equal(getWarehouseMaximumWorkPointsTarget(1045, 0, 1100, 1210), 1210);
+    assert.equal(getWarehouseMaximumWorkPointsTarget(1044, 0, 1100, 1000), 1149);
+    assert.equal(getWarehouseMaximumWorkPointsTarget(1045, 0, 1100, 1200), 1200);
+    assert.equal(getWarehouseMaximumWorkPointsTarget(1101, 0, 1100, 1000), 1212);
   });
 
   it('uses chance mode for quarries and caps by free space', () => {

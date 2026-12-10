@@ -1094,12 +1094,14 @@ const ALL_BUILDING_COLUMNS = `id, building_type, building_number, tile_x, tile_y
 function getMaxWorkPointsTarget(
   building: ResidentialBuildingRow,
   warehouseDemand = 0,
+  warehouseMonthAverageDemand = 0,
   warehouseWorkPoints = 0,
 ): number {
   const mode = getMaxWorkPointsMode(building.building_type);
   if (mode === 'warehouse') {
     return getWarehouseMaximumWorkPointsTarget(
       warehouseDemand,
+      warehouseMonthAverageDemand,
       warehouseWorkPoints,
       building.max_work_points_target,
     );
@@ -7748,23 +7750,41 @@ async function runDailyEmployment(): Promise<boolean> {
         ? await client.query<{
             building_id: string;
             demand: number;
+            month_average: number;
             work_points: number;
           }>(
-            `SELECT demand.building_id::text, demand.demand::float8 AS demand,
-                    COALESCE(production.work_points, 0)::float8 AS work_points
-             FROM warehouse_demand demand
-             LEFT JOIN production_history production
-               ON production.building_id = demand.building_id
-              AND production.day = demand.day
-             WHERE demand.building_id = ANY($1::uuid[])
-               AND demand.day = $2::date - 1`,
+            `SELECT warehouse.building_id::text,
+                    COALESCE((
+                      SELECT demand.demand
+                      FROM warehouse_demand demand
+                      WHERE demand.building_id = warehouse.building_id
+                        AND demand.day = $2::date - 1
+                    ), 0)::float8 AS demand,
+                    COALESCE((
+                      SELECT SUM(demand.demand) / 30.0
+                      FROM warehouse_demand demand
+                      WHERE demand.building_id = warehouse.building_id
+                        AND demand.day > $2::date - 30
+                        AND demand.day < $2::date
+                    ), 0)::float8 AS month_average,
+                    COALESCE((
+                      SELECT production.work_points
+                      FROM production_history production
+                      WHERE production.building_id = warehouse.building_id
+                        AND production.day = $2::date - 1
+                    ), 0)::float8 AS work_points
+             FROM UNNEST($1::uuid[]) AS warehouse(building_id)`,
             [autoWarehouseIds, state.day],
           )
         : { rows: [] };
       const warehouseActivityById = new Map(
         warehouseDemandRows.map((row) => [
           row.building_id,
-          { demand: row.demand, workPoints: row.work_points },
+          {
+            demand: row.demand,
+            monthAverage: row.month_average,
+            workPoints: row.work_points,
+          },
         ]),
       );
       const buildings = rows.map((row) => {
@@ -7775,6 +7795,7 @@ async function runDailyEmployment(): Promise<boolean> {
         const maxWorkPointsTarget = getMaxWorkPointsTarget(
           row,
           warehouseActivity?.demand ?? 0,
+          warehouseActivity?.monthAverage ?? 0,
           warehouseActivity?.workPoints ?? 0,
         );
         const technique = row.average_worker_technique ??
@@ -14608,28 +14629,42 @@ async function start() {
         }
         const maximumWorkers = getMaxDesiredWorkers(building.building_type, building.status);
         const warehouseActivity = settings.maxWorkPointsEnabled && maxWorkPointsMode === 'warehouse'
-          ? (await client.query<{ demand: number; work_points: number }>(
-              `SELECT COALESCE((
-                       SELECT demand.demand
-                       FROM warehouse_demand demand
-                       WHERE demand.building_id = $1
-                         AND demand.day = (SELECT (world_time AT TIME ZONE 'UTC')::date - 1
-                                           FROM world_state WHERE id = 1)
-                     ), 0)::float8 AS demand,
-                     COALESCE((
-                       SELECT production.work_points
-                       FROM production_history production
-                       WHERE production.building_id = $1
-                         AND production.day = (SELECT (world_time AT TIME ZONE 'UTC')::date - 1
-                                               FROM world_state WHERE id = 1)
-                     ), 0)::float8 AS work_points`,
+          ? (await client.query<{
+              demand: number;
+              month_average: number;
+              work_points: number;
+            }>(
+              `WITH current_day AS (
+                 SELECT (world_time AT TIME ZONE 'UTC')::date AS day
+                 FROM world_state WHERE id = 1
+               )
+               SELECT COALESCE((
+                        SELECT demand.demand
+                        FROM warehouse_demand demand, current_day
+                        WHERE demand.building_id = $1
+                          AND demand.day = current_day.day - 1
+                      ), 0)::float8 AS demand,
+                      COALESCE((
+                        SELECT SUM(demand.demand) / 30.0
+                        FROM warehouse_demand demand, current_day
+                        WHERE demand.building_id = $1
+                          AND demand.day > current_day.day - 30
+                          AND demand.day < current_day.day
+                      ), 0)::float8 AS month_average,
+                      COALESCE((
+                        SELECT production.work_points
+                        FROM production_history production, current_day
+                        WHERE production.building_id = $1
+                          AND production.day = current_day.day - 1
+                      ), 0)::float8 AS work_points`,
               [request.params.id],
-            )).rows[0] ?? { demand: 0, work_points: 0 }
-          : { demand: 0, work_points: 0 };
+            )).rows[0] ?? { demand: 0, month_average: 0, work_points: 0 }
+          : { demand: 0, month_average: 0, work_points: 0 };
         const maxWorkPointsTarget = settings.maxWorkPointsEnabled
           ? getMaxWorkPointsTarget(
               building,
               warehouseActivity.demand,
+              warehouseActivity.month_average,
               warehouseActivity.work_points,
             )
           : building.max_work_points_target;

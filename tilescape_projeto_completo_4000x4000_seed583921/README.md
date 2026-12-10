@@ -1110,13 +1110,13 @@ ajusta diariamente a meta para consumir os insumos locais disponíveis, limitada
 pelas matérias-primas que permitem produzir os lotes e pelo espaço livre no
 estoque de saída; sem insumos suficientes para um lote ou com o estoque cheio,
 a meta passa a zero. Recursos com produção probabilística usam o espaço de saída
-para estimar a meta. Nos armazéns e silos, a meta diária usa a demanda de
-transporte do dia anterior mais 10%, arredondada para cima, com mínimo de 100
-Work Points. Se o armazém ou silo tiver gerado mais Work Points que a meta
-anterior e tiver consumido de 95% a 100% do total gerado, a meta sobe para 110%
-da geração do dia. As configurações manuais ficam preservadas para quando a
-opção for desativada. Para produtoras, a opção também pode ser alterada em
-**Contábil**.
+para estimar a meta. Nos armazéns e silos, a meta diária usa o maior valor entre
+a demanda de transporte do dia anterior e a média diária dos últimos 30 dias,
+com margem de 10%, arredondamento para cima e mínimo de 100 Work Points. Se o
+armazém ou silo tiver gerado mais Work Points que a meta anterior e tiver
+consumido de 95% a 100% do total gerado, a meta sobe para 110% da geração do
+dia. As configurações manuais ficam preservadas para quando a opção for
+desativada. Para produtoras, a opção também pode ser alterada em **Contábil**.
 
 O **salário ofertado** pode ser fixo (C$ por dia de trabalho) ou definido como
 uma taxa em C$ por ponto de técnica. No segundo modo, o salário diário acompanha

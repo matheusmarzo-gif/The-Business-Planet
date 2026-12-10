@@ -1808,7 +1808,7 @@ export default function ResidencePanel({
                         <td>{wellbeingNumber.format(schoolClass.averageStudentQualification)}</td>
                         <td>{wellbeingNumber.format(schoolClass.qaAcquired)}</td>
                         <td>{classSizeNumber.format(schoolClass.averageClassSize)}</td>
-                        <td title="Estimativa da QA média ao concluir: QA média atual mais QA já adquirida.">
+                        <td title="QA média atual + QA já adquirida + ganho previsto até o fim do ciclo, mantendo professor, QA média dos alunos e tamanho da turma constantes.">
                           {schoolClass.expectedFinalQualification === null
                             ? '—'
                             : wellbeingNumber.format(schoolClass.expectedFinalQualification)}

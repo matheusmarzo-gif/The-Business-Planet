@@ -184,6 +184,7 @@ import {
 } from '../src/types/commerce.js';
 import {
   isSchoolType,
+  getProjectedFinalSchoolQualification,
   parseSchoolCycleAction,
   parseSchoolEnrollmentSimulationSettings,
   parseSchoolSettings,
@@ -15230,11 +15231,13 @@ async function start() {
         students: number;
         progress_months: number;
         elapsed_days: number;
+        cycle_started_at: string;
         student_days: number;
         accumulated_person_qa: number;
         average_student_qualification: number;
       }>(
         `SELECT metric.class_index, metric.progress_months, metric.elapsed_days,
+                to_char(metric.cycle_started_at, 'YYYY-MM-DD') AS cycle_started_at,
                 metric.student_days::float8 AS student_days,
                 metric.accumulated_person_qa::float8 AS accumulated_person_qa,
                 teacher.qualification::float8 AS teacher_qualification,
@@ -15269,7 +15272,7 @@ async function start() {
           AND progress.class_index = metric.class_index
          WHERE metric.school_id = $1
          GROUP BY metric.class_index, metric.progress_months, metric.elapsed_days,
-                 metric.student_days, metric.accumulated_person_qa,
+                 metric.cycle_started_at, metric.student_days, metric.accumulated_person_qa,
                  teacher.qualification, person.id, person.name,
                  person.age, person.status, person.education_level, person.qualification,
                  home.building_type, home.building_number, workplace.building_type,
@@ -15324,7 +15327,15 @@ async function start() {
             averageClassSize: progress.averageClassSize,
             expectedFinalQualification: row.teacher_qualification === null
               ? null
-              : row.average_student_qualification + progress.qaAcquired,
+              : getProjectedFinalSchoolQualification(
+                  schoolType,
+                  row.teacher_qualification,
+                  row.average_student_qualification,
+                  building.school_class_size,
+                  row.elapsed_days,
+                  progress.qaAcquired,
+                  row.cycle_started_at,
+                ),
           };
         }),
       });

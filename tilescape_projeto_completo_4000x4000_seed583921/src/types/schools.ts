@@ -280,6 +280,33 @@ export function getExpectedFinalSchoolQualification(
     getPredictedSchoolGain(type, teacherQualification, studentQualification, classSize);
 }
 
+export function getProjectedFinalSchoolQualification(
+  type: SchoolType,
+  teacherQualification: number,
+  studentQualification: number,
+  classSize: number,
+  elapsedDays: number,
+  qaAcquired: number,
+  cycleStartedAt: string,
+): number {
+  if (!Number.isInteger(elapsedDays) || elapsedDays < 0) {
+    throw new RangeError('Os dias decorridos precisam ser um inteiro não negativo.');
+  }
+  assertNonNegativeFinite(qaAcquired, 'A QA já adquirida');
+  const gainCycleDays = SCHOOL_RULES[type].cycleYears * 365;
+  const remainingDays = Math.max(
+    0,
+    getSchoolCycleDurationDays(type, cycleStartedAt) - elapsedDays,
+  );
+  const remainingGain = getPredictedSchoolGain(
+    type,
+    teacherQualification,
+    studentQualification,
+    classSize,
+  ) * (remainingDays / gainCycleDays);
+  return studentQualification + qaAcquired + remainingGain;
+}
+
 function parseSchoolDate(value: string): { year: number; month: number; day: number } {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (!match) throw new RangeError('A data escolar precisa estar no formato AAAA-MM-DD.');
@@ -296,6 +323,23 @@ function parseSchoolDate(value: string): { year: number; month: number; day: num
     throw new RangeError('A data escolar informada não é válida.');
   }
   return { year, month, day };
+}
+
+function getSchoolCycleDurationDays(type: SchoolType, cycleStartedAt: string): number {
+  const start = parseSchoolDate(cycleStartedAt);
+  const anniversaryMonth = start.month - 1 + SCHOOL_RULES[type].cycleYears * 12;
+  const anniversaryYear = start.year + Math.floor(anniversaryMonth / 12);
+  const anniversaryMonthOfYear = anniversaryMonth % 12;
+  const lastDayOfAnniversaryMonth =
+    new Date(Date.UTC(anniversaryYear, anniversaryMonthOfYear + 1, 0)).getUTCDate();
+  const anniversaryDay = Math.min(start.day, lastDayOfAnniversaryMonth);
+  const startTime = Date.UTC(start.year, start.month - 1, start.day);
+  const anniversaryTime = Date.UTC(
+    anniversaryYear,
+    anniversaryMonthOfYear,
+    anniversaryDay,
+  );
+  return (anniversaryTime - startTime) / 86_400_000;
 }
 
 export function getCompletedSchoolMonths(startDay: string, currentDay: string): number {

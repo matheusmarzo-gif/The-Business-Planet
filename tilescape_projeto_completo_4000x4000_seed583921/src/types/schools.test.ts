@@ -4,6 +4,7 @@ import {
   allocateSchoolEnrollmentShares,
   getCompletedSchoolMonths,
   getExpectedFinalSchoolQualification,
+  getProjectedFinalSchoolQualification,
   getPredictedSchoolGain,
   getSchoolRoomInfluence,
   parseSchoolCycleAction,
@@ -51,6 +52,47 @@ test('expected class qualification uses that class teacher and its average stude
       classSize,
     ) - (studentQualification + expectedGain * roomInfluence),
   ) < 1e-12);
+});
+
+test('projects final QA using acquired progress and the remaining cycle at current conditions', () => {
+  const type = 'school_i';
+  const teacherQualification = 500;
+  const studentQualification = 10;
+  const classSize = 80;
+  const cycleStartedAt = '2024-01-31';
+  const elapsedDays = 2 * 365;
+  const qaAcquired = 1.5;
+  const fullCycleGain = getPredictedSchoolGain(
+    type,
+    teacherQualification,
+    studentQualification,
+    classSize,
+  );
+  const projected = getProjectedFinalSchoolQualification(
+    type,
+    teacherQualification,
+    studentQualification,
+    classSize,
+    elapsedDays,
+    qaAcquired,
+    cycleStartedAt,
+  );
+
+  assert.ok(Math.abs(
+    projected - (studentQualification + qaAcquired + fullCycleGain * (731 / (4 * 365))),
+  ) < 1e-12);
+  assert.equal(
+    getProjectedFinalSchoolQualification(
+      type,
+      teacherQualification,
+      studentQualification,
+      classSize,
+      1461,
+      qaAcquired,
+      cycleStartedAt,
+    ),
+    studentQualification + qaAcquired,
+  );
 });
 
 test('school class months count from the class start date, not student enrollment averages', () => {

@@ -179,13 +179,16 @@ progresso de ciclo com este modelo.
 dos alunos, meses decorridos, QA já adquirida e tamanho médio da turma. A QA já
 adquirida é a QA acumulada em pessoa-dia dividida pelo tamanho médio da turma;
 este último corresponde aos alunos-dia divididos pelos dias desde o início do
-ciclo. As turmas sem professor ou alunos não iniciam um ciclo. Quando o
-professor é um morador extraordinário, seu nome abre o painel com os dados da
-pessoa. O painel da escola mostra alunos matriculados, progresso médio, receita
-da última diária e a data do último processamento; **Atualizar frequência**
-consulta novamente esses dados. Escolas cobram a diária dos alunos e não têm
-aluguel residencial. Como os moradores não possuem carteiras individuais, a
-receita diária é creditada ao dono da escola, sem débito separado dos alunos.
+ciclo. **QA final esperada** soma a QA média atual dos alunos, a QA já adquirida
+e a projeção do ganho nos dias restantes, mantendo constantes o professor, a QA
+média atual e o tamanho configurado da turma. As turmas sem professor ou alunos
+não iniciam um ciclo. Quando o professor é um morador extraordinário, seu nome
+abre o painel com os dados da pessoa. O painel da escola mostra alunos
+matriculados, progresso médio, receita da última diária e a data do último
+processamento; **Atualizar frequência** consulta novamente esses dados. Escolas
+cobram a diária dos alunos e não têm aluguel residencial. Como os moradores
+não possuem carteiras individuais, a receita diária é creditada ao dono da
+escola, sem débito separado dos alunos.
 As escolas têm capacidades, custos de construção, ciclos e fórmulas de ensino
 próprios.
 

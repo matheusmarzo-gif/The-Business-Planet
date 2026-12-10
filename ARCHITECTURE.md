@@ -159,7 +159,11 @@ progresso médio, receita da última diária e data do último processamento;
 turma. **Simular número de alunos** calcula uma previsão somente de leitura
 com as configurações do painel, os professores contratados e as escolas com
 ciclo ativo na cidade, usando a mesma alocação e os mesmos critérios do
-processamento diário. Como NPCs não têm carteiras individuais, a receita da
+processamento diário. A coluna **QA final esperada** soma a QA média atual, a QA
+já adquirida e o ganho projetado para os dias restantes pela mesma fórmula
+diária do ciclo, mantendo professor, QA média atual e tamanho configurado da
+turma constantes. Os dias restantes respeitam a duração calendária da turma,
+inclusive anos bissextos. Como NPCs não têm carteiras individuais, a receita da
 escola é creditada ao dono sem débito separado dos alunos.
 Na alocação diária de empregos, as residências concluídas com moradores são
 processadas por apreço interno decrescente; em empate, por bem-estar decrescente

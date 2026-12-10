@@ -102,6 +102,50 @@ export interface WarehouseStockDelta {
   quantity: number;
 }
 
+export interface WarehouseExtensionStock {
+  buildingId: string;
+  type: ResidenceType;
+  x: number;
+  y: number;
+  stock: Map<string, number>;
+}
+
+export interface WarehouseExtensionWithdrawal {
+  buildingId: string;
+  quantity: number;
+}
+
+export function planWarehouseStockWithdrawal(
+  warehouseStock: number,
+  extensionStocks: readonly { buildingId: string; quantity: number }[],
+  quantity: number,
+): { warehouseQuantity: number; extensionWithdrawals: WarehouseExtensionWithdrawal[] } {
+  if (
+    !Number.isInteger(warehouseStock) ||
+    warehouseStock < 0 ||
+    !Number.isInteger(quantity) ||
+    quantity <= 0 ||
+    extensionStocks.some((source) => !Number.isInteger(source.quantity) || source.quantity < 0)
+  ) {
+    throw new RangeError('O estoque e a quantidade de retirada precisam ser inteiros não negativos.');
+  }
+  const totalStock =
+    warehouseStock + extensionStocks.reduce((total, source) => total + source.quantity, 0);
+  if (quantity > totalStock) {
+    throw new RangeError('A quantidade solicitada excede o estoque disponível.');
+  }
+  const warehouseQuantity = Math.min(warehouseStock, quantity);
+  let remaining = quantity - warehouseQuantity;
+  const extensionWithdrawals: WarehouseExtensionWithdrawal[] = [];
+  for (const source of [...extensionStocks].sort((a, b) => a.buildingId.localeCompare(b.buildingId))) {
+    const withdrawn = Math.min(source.quantity, remaining);
+    if (withdrawn > 0) extensionWithdrawals.push({ buildingId: source.buildingId, quantity: withdrawn });
+    remaining -= withdrawn;
+    if (remaining === 0) break;
+  }
+  return { warehouseQuantity, extensionWithdrawals };
+}
+
 export function applyWarehouseStockDelta(
   warehouseId: string,
   productId: string,
@@ -221,11 +265,19 @@ export function isWithinLinkRadius(
   building: { type: ResidenceType; x: number; y: number },
   warehouse: { type: ResidenceType; x: number; y: number },
 ): boolean {
-  const a = RESIDENCES[building.type];
-  const b = RESIDENCES[warehouse.type];
-  const dx = building.x + a.width / 2 - (warehouse.x + b.width / 2);
-  const dy = building.y + a.height / 2 - (warehouse.y + b.height / 2);
-  return dx * dx + dy * dy <= LINK_RADIUS * LINK_RADIUS;
+  return getBuildingDistance(building, warehouse) <= LINK_RADIUS;
+}
+
+export function getBuildingDistance(
+  first: { type: ResidenceType; x: number; y: number },
+  second: { type: ResidenceType; x: number; y: number },
+): number {
+  const a = getResidenceDefinition(first.type);
+  const b = getResidenceDefinition(second.type);
+  if (!a || !b) throw new RangeError('Tipo de construção inválido ao calcular a distância logística.');
+  const dx = first.x + a.width / 2 - (second.x + b.width / 2);
+  const dy = first.y + a.height / 2 - (second.y + b.height / 2);
+  return Math.hypot(dx, dy);
 }
 
 /**
@@ -716,6 +768,7 @@ export interface TradeWarehouse {
   capacityM3: number;
   workPoints: number;
   stock: Map<string, number>;
+  extensionStocks?: WarehouseExtensionStock[];
   settings: Map<
     string,
     { minimumStock: number; maximumStock: number | null; price: number; mode: WarehouseTradeMode }
@@ -727,6 +780,7 @@ export interface WarehouseTrade {
   sellerId: string;
   productId: string;
   quantity: number;
+  extensionWithdrawals?: WarehouseExtensionWithdrawal[];
   // Valor unitário definido pelo vendedor.
   price: number;
 }
@@ -762,6 +816,15 @@ export function planWarehouseTrades(
   onlyBuyerId?: string,
 ): WarehouseTrade[] {
   const stock = new Map(warehouses.map((item) => [item.id, new Map(item.stock)]));
+  const extensionStocks = new Map(
+    warehouses.map((item) => [
+      item.id,
+      (item.extensionStocks ?? []).map((extension) => ({
+        ...extension,
+        stock: new Map(extension.stock),
+      })),
+    ]),
+  );
   const points = new Map(warehouses.map((item) => [item.id, item.workPoints]));
   const offers: { seller: TradeWarehouse; buyer: TradeWarehouse; productId: string; price: number }[] = [];
 
@@ -798,8 +861,29 @@ export function planWarehouseTrades(
     if (!product) continue;
     const sellerStock = stock.get(seller.id)!;
     const buyerStock = stock.get(buyer.id)!;
-    const surplus =
-      (sellerStock.get(productId) ?? 0) - (seller.settings.get(productId)?.minimumStock ?? 0);
+    const eligibleExtensions = (extensionStocks.get(seller.id) ?? []).filter(
+      (extension) =>
+        (extension.stock.get(productId) ?? 0) > 0 &&
+        getBuildingDistance(extension, seller) + getBuildingDistance(seller, buyer) <= LINK_RADIUS,
+    );
+    const totalExtensionQuantity = (extensionStocks.get(seller.id) ?? []).reduce(
+      (total, extension) => total + (extension.stock.get(productId) ?? 0),
+      0,
+    );
+    const eligibleExtensionQuantity = eligibleExtensions.reduce(
+      (total, extension) => total + (extension.stock.get(productId) ?? 0),
+      0,
+    );
+    const totalSurplus = Math.max(
+      0,
+      (sellerStock.get(productId) ?? 0) +
+        totalExtensionQuantity -
+        (seller.settings.get(productId)?.minimumStock ?? 0),
+    );
+    const surplus = Math.min(
+      totalSurplus,
+      (sellerStock.get(productId) ?? 0) + eligibleExtensionQuantity,
+    );
     const maximumStock = buyer.settings.get(productId)?.maximumStock ?? Infinity;
     const need = maximumStock - (buyerStock.get(productId) ?? 0);
     const usedM3 = PRODUCTS.reduce((sum, item) => sum + (buyerStock.get(item.id) ?? 0) * item.volumeM3, 0);
@@ -811,10 +895,29 @@ export function planWarehouseTrades(
       Math.floor((points.get(buyer.id) ?? 0) / unitDemand + 1e-9),
     );
     if (quantity <= 0) continue;
-    sellerStock.set(productId, (sellerStock.get(productId) ?? 0) - quantity);
+    const warehouseQuantity = Math.min(sellerStock.get(productId) ?? 0, quantity);
+    sellerStock.set(productId, (sellerStock.get(productId) ?? 0) - warehouseQuantity);
+    let remainingExtensionQuantity = quantity - warehouseQuantity;
+    const extensionWithdrawals: WarehouseExtensionWithdrawal[] = [];
+    for (const extension of eligibleExtensions) {
+      const currentExtensionStock = extension.stock.get(productId) ?? 0;
+      const withdrawn = Math.min(currentExtensionStock, remainingExtensionQuantity);
+      if (withdrawn <= 0) continue;
+      extension.stock.set(productId, currentExtensionStock - withdrawn);
+      extensionWithdrawals.push({ buildingId: extension.buildingId, quantity: withdrawn });
+      remainingExtensionQuantity -= withdrawn;
+      if (remainingExtensionQuantity === 0) break;
+    }
     buyerStock.set(productId, (buyerStock.get(productId) ?? 0) + quantity);
     points.set(buyer.id, (points.get(buyer.id) ?? 0) - quantity * unitDemand);
-    trades.push({ buyerId: buyer.id, sellerId: seller.id, productId, quantity, price });
+    trades.push({
+      buyerId: buyer.id,
+      sellerId: seller.id,
+      productId,
+      quantity,
+      price,
+      ...(extensionWithdrawals.length > 0 ? { extensionWithdrawals } : {}),
+    });
   }
   return trades;
 }

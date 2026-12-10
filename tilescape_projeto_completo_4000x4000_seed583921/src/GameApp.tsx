@@ -548,6 +548,8 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   const [warehouseAutomationLoaded, setWarehouseAutomationLoaded] = useState(false);
   const [warehouseError, setWarehouseError] = useState('');
   const [warehouseStock, setWarehouseStock] = useState<Map<string, number>>(new Map());
+  const [warehouseGalpaoStock, setWarehouseGalpaoStock] = useState<Map<string, number>>(new Map());
+  const [warehouseLinkedGalpaoCount, setWarehouseLinkedGalpaoCount] = useState(0);
   const [warehouseAveragePrices, setWarehouseAveragePrices] = useState<Map<string, number>>(new Map());
   const [warehouseEstimatedUnitCosts, setWarehouseEstimatedUnitCosts] =
     useState<Map<string, number | null>>(new Map());
@@ -1199,6 +1201,8 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     setWarehouseAutomation(DEFAULT_WAREHOUSE_AUTOMATION_SETTINGS);
     setWarehouseAutomationLoaded(false);
     setWarehouseStock(new Map());
+    setWarehouseGalpaoStock(new Map());
+    setWarehouseLinkedGalpaoCount(0);
     setWarehouseAveragePrices(new Map());
     setWarehouseEstimatedUnitCosts(new Map());
     setWarehouseStockLoaded(false);
@@ -1676,6 +1680,8 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
         settings: WarehouseProductSetting[];
         automation: WarehouseAutomationSettings;
         stock: { productId: string; quantity: number }[];
+        galpaoStock: { productId: string; quantity: number }[];
+        linkedGalpaoCount: number;
         averagePrices: { productId: string; averagePrice: number }[];
         estimatedUnitCosts: { productId: string; unitCost: number | null }[];
         demand: WarehouseDemand;
@@ -1688,6 +1694,10 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
         setWarehouseSettings(new Map(result.settings.map((setting) => [setting.productId, setting])));
       }
       setWarehouseStock(new Map(result.stock.map((item) => [item.productId, item.quantity])));
+      setWarehouseGalpaoStock(
+        new Map(result.galpaoStock.map((item) => [item.productId, item.quantity])),
+      );
+      setWarehouseLinkedGalpaoCount(result.linkedGalpaoCount);
       setWarehouseAveragePrices(
         new Map(result.averagePrices.map((item) => [item.productId, item.averagePrice])),
       );
@@ -3451,6 +3461,8 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
             automationLoaded={warehouseAutomationLoaded}
             settings={warehouseSettings}
             stock={warehouseStock}
+            galpaoStock={warehouseGalpaoStock}
+            linkedGalpaoCount={warehouseLinkedGalpaoCount}
             averagePrices={warehouseAveragePrices}
             estimatedUnitCosts={warehouseEstimatedUnitCosts}
             demand={warehouseDemand}

@@ -27,8 +27,15 @@ ignorados para impedir transferências circulares. A coleta ativa também ocorre
 depois das rotinas de abastecimento e respeita a capacidade de 400 m³. O estoque
 do Galpão também pode abastecer as necessidades de produção dentro do raio do
 armazém vinculado, mesmo com a coleta ativa habilitada, usando os Work Points
-restantes do armazém. Esse estoque pode pagar construções na mesma área, mas não
-participa de compras nem vendas.
+restantes do armazém. O estoque do Galpão também pode pagar construções e ser
+transferido ou vendido pelo armazém vinculado.
+No painel **Produtos e estoque** do armazém vinculado, as quantidades incluem o
+estoque dos Galpões ligados; ao passar o cursor sobre uma quantidade, o tooltip
+mostra a parcela guardada em cada lugar. Transferências manuais e vendas do
+armazém podem usar esse saldo: retiram primeiro do armazém e depois do Galpão,
+preservando o estoque mínimo agregado. Para unidades do Galpão, a rota precisa
+caber no raio de 60 tiles somando Galpão→armazém→destino. O custo em Work Points
+continua baseado em peso e volume, sem acréscimo por distância.
 
 Ao selecionar uma residência concluída, use **Ver Moradores** para consultar
 seus grupos de população e moradores extraordinários. A Prefeitura oferece a

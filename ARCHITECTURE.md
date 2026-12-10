@@ -709,12 +709,19 @@ mapeamento e verificar todas as curvas.
   transferências circulares. A opção aparece no painel de informações do Galpão.
   A coleta usa os Work Points restantes do armazém vinculado, respeita o limite
   agregado de 400 m³ e grava os materiais diretamente no estoque do Galpão. Esse
-  estoque fica disponível para construções dentro do
+  estoque é somado ao armazém no painel de Produtos e estoque, que discrimina
+  por local no tooltip. Transferências manuais e vendas do armazém podem usar
+  as unidades das extensões ligadas: primeiro saem unidades do armazém, depois
+  dos Galpões, e o mínimo configurado é preservado sobre o saldo agregado. Para
+  essas unidades, a rota precisa caber no raio de 60 tiles pela soma
+  Galpão→armazém→destino; Work Points continuam baseados em peso e volume, sem
+  sobretaxa por distância. O estoque fica disponível para construções dentro do
   raio do armazém vinculado: antes da coleta ativa, esse armazém também pode
   usar os materiais guardados no Galpão para abastecer as demandas das
   construções produtivas próximas, debitando seus próprios Work Points. Isso
-  independe da opção de coleta ativa. O Galpão não é um armazém comercial e não
-  participa de compras/vendas. A demolição do armazém ligado é bloqueada até
+  independe da opção de coleta ativa. O Galpão não é um armazém comercial; seu
+  estoque é oferecido e vendido pelas configurações do armazém vinculado. A
+  demolição do armazém ligado é bloqueada até
   trocar o vínculo ou demolir o Galpão. Sprite
   `public/buildings/industrial/galpao.jxl`.
 - `shop_rice` (categoria Comerciais, área urbana, `kind: 'shop'`) também usa o
@@ -1292,8 +1299,11 @@ mapeamento e verificar todas as curvas.
 - Comércio entre armazéns (`planWarehouseTrades` em `src/types/logistics.ts`): às
   03:00 e 15:00 (`world_state.last_warehouse_trade_slot`, ex. `2026-01-01T15`,
   garante uma execução por rodada) cada armazém em modo `buy` procura armazéns
-  de outros donos em até 60 tiles em modo `sell`. O vendedor oferece só o que
-  excede seu estoque mínimo, ao preço dele; o comprador só compra se esse
+  de outros donos em até 60 tiles em modo `sell`. Estoques dos Galpões ligados
+  também entram na oferta do armazém: unidades de Galpão só são elegíveis se a
+  soma Galpão→armazém→comprador couber em 60 tiles. As vendas debitam primeiro
+  o estoque do armazém e depois os Galpões utilizados. O vendedor oferece só o
+  que excede seu estoque mínimo, aplicado ao saldo agregado, ao preço dele; o comprador só compra se esse
   preço for igual ou menor que seu valor e recebe até seu estoque máximo numérico ou,
   em `MAX`, até o espaço livre (50 m³). As ofertas mais baratas são atendidas primeiro entre todos os
   fornecedores. O comprador gasta Work Points de transporte (mesma fórmula; cada
@@ -1438,10 +1448,10 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `PATCH /api/residential-buildings/:id/input-product` | Dono do Moinho concluído | Seleciona trigo, cevada ou milho; descarta o estoque de outro insumo na mesma transação e publica a seleção/estoques. |
 | `GET /api/player/resources?x=&y=` | Autenticado | Retorna Madeira, Pedra, Ferro e Aço dos armazéns concluídos do jogador em até 60 tiles das coordenadas validadas, incluindo estoques de Galpões ligados a esses armazéns. |
 | `GET /api/residential-buildings/:id/warehouse-log` | Dono do armazém | Retorna `{ days: [{ day, workPoints }], events: [{ day, buildingType, productId, direction, wanted, moved, reason, errorDetail }] }` do armazém (tabela `warehouse_transport_log`, gravada às 00:00 na etapa de transporte, 30 dias; `reason` = `desired_reached`/`no_space`/`no_work_points`/`warehouse_empty` quando moveu menos que o desejado; erros internos registram etapa e detalhe em `errorDetail`). |
-| `GET /api/residential-buildings/:id/warehouse` | Autenticado | Retorna configurações por produto (`minimumStock`, `maximumStock` numérico ou `null` para `MAX`, valor e modo), estoque, preço médio local ponderado por oferta acima do mínimo e custo estimado unitário (custo do jogador, com média de venda da cidade como fallback); espaço ocupado é calculado no cliente. |
+| `GET /api/residential-buildings/:id/warehouse` | Autenticado | Retorna configurações por produto (`minimumStock`, `maximumStock` numérico ou `null` para `MAX`, valor e modo), estoque agregado do armazém e Galpões ligados (`galpaoStock` separa a parcela dos Galpões), preço médio local ponderado pela oferta acima do mínimo e custo estimado unitário (custo do jogador, com média de venda da cidade como fallback); o cliente discrimina o estoque por local no tooltip. |
 | `PUT /api/residential-buildings/:id/warehouse/automation` | Dono de armazém/silo concluído | Salva `{ collectorActive, supplierActive }`; as duas opções estão disponíveis em ambos os tipos. |
-| `GET /api/residential-buildings/:id/warehouse-transfer-quote?destinationId=&productId=` | Dono do armazém | Calcula o limite atual da transferência considerando estoque mínimo de origem, capacidade/estoque desejável do destino, distância e Work Points restantes do dia. |
-| `POST /api/residential-buildings/:id/warehouse-transfer` | Dono do armazém | Transfere `{ destinationId, productId, quantity }` para construção concluída do mesmo dono em até 60 tiles; recalcula e valida todos os limites no servidor, grava o histórico e publica os estoques atualizados. Erros técnicos retornam `{ error, failureStage, reason, failureReference }`; a referência pode ser localizada nos logs do servidor. |
+| `GET /api/residential-buildings/:id/warehouse-transfer-quote?destinationId=&productId=` | Dono do armazém | Calcula o limite da transferência incluindo estoque do armazém e Galpões ligados; preserva o mínimo agregado, verifica capacidade/estoque desejável do destino e Work Points restantes, e só inclui estoque do Galpão quando Galpão→armazém→destino cabe em 60 tiles. |
+| `POST /api/residential-buildings/:id/warehouse-transfer` | Dono do armazém | Transfere `{ destinationId, productId, quantity }` para construção concluída do mesmo dono; recalcula e valida todos os limites no servidor, debita primeiro o armazém e depois os Galpões elegíveis, grava o histórico e publica os estoques atualizados. Work Points não recebem sobretaxa de distância. Erros técnicos retornam `{ error, failureStage, reason, failureReference }`; a referência pode ser localizada nos logs do servidor. |
 | `GET /api/residential-buildings/:id/stock-upgrades` | Dono da construção concluída | Retorna os níveis, capacidades, custos de upgrade e valores de downgrade por compartimento; materiais usam custos estimados do jogador com fallback para ofertas de venda em armazéns/silos, mais o salário médio municipal. |
 | `PATCH /api/residential-buildings/:id/stock-upgrades` | Dono da construção concluída | Recebe `{ stockKey, direction: "upgrade" \| "downgrade" }`; valida os limites e a propriedade no servidor, cobra o upgrade atomicamente ou impede downgrade que descarte estoque, e publica a capacidade atualizada. |
 | `POST /api/residential-buildings/:id/warehouse/suppliers` | Dono do armazém | Executa compras imediatas do armazém especificado pelo mesmo planejador das rodadas automáticas. |

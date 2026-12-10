@@ -7,6 +7,7 @@ import {
   getTransportDemand,
   getWarehouseTradeWorkPointBudget,
   planWarehouseStockWrites,
+  planWarehouseStockWithdrawal,
   planTransfersDetailed,
   planWarehouseExtensionCollection,
   planWarehouseExtensionSupply,
@@ -64,6 +65,100 @@ test('warehouse supplier planning skips purchases when daily work points are exh
   buyer.workPoints = getWarehouseTradeWorkPointBudget(1_000, 1_000);
 
   assert.deepEqual(planWarehouseTrades([seller, buyer], buyer.id), []);
+});
+
+test('warehouse sales include linked Galpão stock after warehouse inventory and preserve the minimum', () => {
+  const seller = createWarehouse('seller', 'player-a', 'sell', 5, 2);
+  seller.settings.clear();
+  seller.stock.set('wood', 2);
+  seller.settings.set('wood', {
+    minimumStock: 5,
+    maximumStock: null,
+    price: 5,
+    mode: 'sell',
+  });
+  seller.extensionStocks = [{
+    buildingId: 'galpao',
+    type: 'galpao',
+    x: 75,
+    y: 100,
+    stock: new Map([['wood', 20]]),
+  }];
+  const buyer = createWarehouse('buyer', 'player-b', 'buy', 20, 0);
+  buyer.settings.clear();
+  buyer.x = 130;
+  buyer.settings.set('wood', {
+    minimumStock: 0,
+    maximumStock: 20,
+    price: 20,
+    mode: 'buy',
+  });
+
+  const trades = planWarehouseTrades([seller, buyer]);
+
+  assert.deepEqual(trades, [{
+    buyerId: 'buyer',
+    sellerId: 'seller',
+    productId: 'wood',
+    quantity: 17,
+    price: 5,
+    extensionWithdrawals: [{ buildingId: 'galpao', quantity: 15 }],
+  }]);
+});
+
+test('Galpão sale requires the complete Galpão-to-warehouse-to-buyer route to fit the radius', () => {
+  const seller = createWarehouse('seller', 'player-a', 'sell', 5, 0);
+  seller.settings.set('wood', {
+    minimumStock: 0,
+    maximumStock: null,
+    price: 5,
+    mode: 'sell',
+  });
+  seller.extensionStocks = [{
+    buildingId: 'galpao',
+    type: 'galpao',
+    x: 70,
+    y: 100,
+    stock: new Map([['wood', 100]]),
+  }];
+  const buyer = createWarehouse('buyer', 'player-b', 'buy', 20, 0);
+  buyer.x = 135;
+  buyer.settings.set('wood', {
+    minimumStock: 0,
+    maximumStock: 20,
+    price: 20,
+    mode: 'buy',
+  });
+
+  assert.deepEqual(planWarehouseTrades([seller, buyer]), []);
+  seller.stock.set('wood', 5);
+  seller.settings.set('wood', {
+    minimumStock: 50,
+    maximumStock: null,
+    price: 5,
+    mode: 'sell',
+  });
+  assert.equal(planWarehouseTrades([seller, buyer])[0]?.quantity, 5);
+});
+
+test('manual transfer withdrawals use warehouse stock first, then linked Galpões', () => {
+  assert.deepEqual(
+    planWarehouseStockWithdrawal(4, [
+      { buildingId: 'galpao-b', quantity: 3 },
+      { buildingId: 'galpao-a', quantity: 5 },
+    ], 10),
+    {
+      warehouseQuantity: 4,
+      extensionWithdrawals: [
+        { buildingId: 'galpao-a', quantity: 5 },
+        { buildingId: 'galpao-b', quantity: 1 },
+      ],
+    },
+  );
+  assert.throws(
+    () => planWarehouseStockWithdrawal(4, [{ buildingId: 'galpao', quantity: 2 }], 7),
+    /excede o estoque disponível/,
+  );
 });
 
 test('manual transfer limit respects reserved source stock, destination capacity, and transport work points', () => {

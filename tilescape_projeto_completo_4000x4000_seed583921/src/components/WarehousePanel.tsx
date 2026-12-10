@@ -20,6 +20,8 @@ interface WarehousePanelProps {
   automationLoaded: boolean;
   settings: Map<string, WarehouseProductSetting>;
   stock: Map<string, number>;
+  galpaoStock: Map<string, number>;
+  linkedGalpaoCount: number;
   averagePrices: Map<string, number>;
   estimatedUnitCosts: Map<string, number | null>;
   demand: WarehouseDemand | null;
@@ -52,6 +54,8 @@ export default function WarehousePanel({
   automationLoaded,
   settings,
   stock,
+  galpaoStock,
+  linkedGalpaoCount,
   averagePrices,
   estimatedUnitCosts,
   demand,
@@ -65,7 +69,9 @@ export default function WarehousePanel({
   onSearchSuppliers,
   onClose,
 }: WarehousePanelProps) {
-  const capacity = RESIDENCES[building.type].storageCapacityM3 ?? 0;
+  const capacity =
+    (RESIDENCES[building.type].storageCapacityM3 ?? 0) +
+    linkedGalpaoCount * (RESIDENCES.galpao.storageCapacityM3 ?? 0);
   const allowedProductIds = RESIDENCES[building.type].allowedStorageProductIds;
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [search, setSearch] = useState('');
@@ -206,8 +212,11 @@ export default function WarehousePanel({
           const averagePrice = averagePrices.get(product.id);
           const estimatedUnitCost = estimatedUnitCosts.get(product.id) ?? null;
           const quantity = stock.get(product.id) ?? 0;
+          const galpaoQuantity = galpaoStock.get(product.id) ?? 0;
+          const warehouseQuantity = quantity - galpaoQuantity;
           const totalWeight = quantity * product.weightKg;
           const totalVolume = quantity * product.volumeM3;
+          const unit = product.unit === 'liter' ? 'L' : 'un.';
           return (
             <div className="warehouse-row" key={product.id}>
               <span className="warehouse-product">
@@ -218,7 +227,15 @@ export default function WarehousePanel({
                 />
                 {product.name}
               </span>
-              <span>{number.format(quantity)} {product.unit === 'liter' ? 'L' : 'un.'}</span>
+              <span
+                title={
+                  linkedGalpaoCount > 0
+                    ? `Armazém: ${number.format(warehouseQuantity)} ${unit} · Galpão: ${number.format(galpaoQuantity)} ${unit}`
+                    : undefined
+                }
+              >
+                {number.format(quantity)} {unit}
+              </span>
               <span>
                 {averagePrice !== undefined
                   ? `C$ ${number.format(averagePrice)}`

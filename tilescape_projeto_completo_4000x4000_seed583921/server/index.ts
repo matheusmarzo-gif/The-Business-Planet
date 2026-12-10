@@ -214,6 +214,7 @@ import {
   applyWarehouseStockDelta,
   applyTransferToLinkedBuilding,
   canLinkToWarehouse,
+  getBuildingDistance,
   getTransportDemand,
   getMaxManualTransferQuantity,
   getWarehouseTradeWorkPointBudget,
@@ -222,12 +223,14 @@ import {
   planTransfersDetailed,
   planWarehouseExtensionCollection,
   planWarehouseExtensionSupply,
+  planWarehouseStockWithdrawal,
   planWarehouseStockWrites,
   planWarehouseTrades,
   LINK_RADIUS,
   type LogisticsLink,
   type TradeWarehouse,
   type WarehouseTrade,
+  type WarehouseExtensionStock,
 } from '../src/types/logistics.js';
 import {
   advanceGrowth,
@@ -4480,7 +4483,8 @@ interface ManualWarehouseTransferQuote {
   workPoints: number;
   destinationStock: number;
   destinationCapacity: number | null;
-  sourceMinimumStock: number;
+  sourceWarehouseStock: number;
+  sourceGalpaoStocks: { buildingId: string; quantity: number }[];
   destinationColumn:
     | 'stock'
     | 'tool_stock'
@@ -4609,8 +4613,54 @@ async function getManualWarehouseTransferQuote(
      WHERE building_id = $1 AND product_id = $2 FOR UPDATE`,
     [sourceId, productId],
   );
-  const sourceStock = sourceStockRows[0]?.quantity ?? 0;
+  const sourceWarehouseStock = sourceStockRows[0]?.quantity ?? 0;
   const sourceMinimumStock = sourceSettings[0]?.minimum_stock ?? 0;
+  const sourceGalpaoStocks: { buildingId: string; quantity: number }[] = [];
+  let totalGalpaoStock = 0;
+  if (source.building_type === 'warehouse' && canStoreProduct('galpao', productId)) {
+    const { rows: galpaoRows } = await client.query<{
+      id: string;
+      tile_x: number;
+      tile_y: number;
+      quantity: number;
+    }>(
+      `SELECT galpao.id, galpao.tile_x, galpao.tile_y,
+              COALESCE(stock.quantity, 0)::int AS quantity
+       FROM building_warehouse_links link
+       JOIN all_buildings galpao
+         ON galpao.id = link.building_id
+        AND galpao.building_type = 'galpao'
+        AND galpao.status = 'completed'
+        AND galpao.created_by = $3
+       LEFT JOIN building_input_stock stock
+         ON stock.building_id = galpao.id AND stock.product_id = $2
+       WHERE link.warehouse_id = $1
+       ORDER BY galpao.id
+       FOR UPDATE OF galpao`,
+      [sourceId, productId, userId],
+    );
+    for (const galpao of galpaoRows) {
+      totalGalpaoStock += galpao.quantity;
+      const routeDistance =
+        getBuildingDistance(
+          { type: 'galpao', x: galpao.tile_x, y: galpao.tile_y },
+          { type: source.building_type, x: source.tile_x, y: source.tile_y },
+        ) +
+        getBuildingDistance(
+          { type: source.building_type, x: source.tile_x, y: source.tile_y },
+          { type: destination.building_type, x: destination.tile_x, y: destination.tile_y },
+        );
+      if (routeDistance <= LINK_RADIUS) {
+        sourceGalpaoStocks.push({ buildingId: galpao.id, quantity: galpao.quantity });
+      }
+    }
+  }
+  const routeAvailableStock =
+    sourceWarehouseStock + sourceGalpaoStocks.reduce((total, item) => total + item.quantity, 0);
+  const availableSourceStock = Math.min(
+    routeAvailableStock,
+    Math.max(0, sourceWarehouseStock + totalGalpaoStock - sourceMinimumStock),
+  );
   let destinationStock = 0;
   let destinationCapacity: number | null = 0;
   let destinationFreeCapacity = 0;
@@ -4702,15 +4752,16 @@ async function getManualWarehouseTransferQuote(
     quote: {
       maxQuantity: getMaxManualTransferQuantity({
         productId,
-        sourceStock,
-        sourceMinimumStock,
+        sourceStock: availableSourceStock,
+        sourceMinimumStock: 0,
         destinationFreeCapacity,
         availableWorkPoints,
       }),
       workPoints: availableWorkPoints,
       destinationStock,
       destinationCapacity,
-      sourceMinimumStock,
+      sourceWarehouseStock,
+      sourceGalpaoStocks,
       destinationColumn,
       destinationType: destination.building_type,
       day: world.day,
@@ -4771,6 +4822,15 @@ interface WarehouseTradeStockRow {
   quantity: number;
 }
 
+interface WarehouseTradeExtensionStockRow {
+  warehouse_id: string;
+  building_id: string;
+  tile_x: number;
+  tile_y: number;
+  product_id: string;
+  quantity: number;
+}
+
 interface WarehouseTradeSettingRow {
   building_id: string;
   product_id: string;
@@ -4786,8 +4846,10 @@ function mapWarehouseTradeWarehouses(
   settingRows: WarehouseTradeSettingRow[],
   averageTechniques: ReadonlyMap<string, number>,
   workPointsSpentByWarehouse: ReadonlyMap<string, number> = new Map(),
+  extensionStockRows: WarehouseTradeExtensionStockRow[] = [],
 ): TradeWarehouse[] {
   const stockByBuilding = new Map<string, Map<string, number>>();
+  const extensionStockByWarehouse = new Map<string, Map<string, WarehouseExtensionStock>>();
   const settingsByBuilding = new Map<
     string,
     Map<string, { minimumStock: number; maximumStock: number | null; price: number; mode: 'sell' | 'buy' }>
@@ -4795,12 +4857,31 @@ function mapWarehouseTradeWarehouses(
 
   for (const building of buildings) {
     stockByBuilding.set(building.id, new Map());
+    extensionStockByWarehouse.set(building.id, new Map());
     settingsByBuilding.set(building.id, new Map());
   }
   for (const item of stockRows) {
     const stock = stockByBuilding.get(item.building_id);
     if (!stock) throw new Error('O estoque consultado pertence a um armazém desconhecido.');
     stock.set(item.product_id, item.quantity);
+  }
+  for (const item of extensionStockRows) {
+    const extensions = extensionStockByWarehouse.get(item.warehouse_id);
+    if (!extensions) {
+      throw new Error('O estoque de extensão consultado pertence a um armazém desconhecido.');
+    }
+    let extension = extensions.get(item.building_id);
+    if (!extension) {
+      extension = {
+        buildingId: item.building_id,
+        type: 'galpao',
+        x: item.tile_x,
+        y: item.tile_y,
+        stock: new Map(),
+      };
+      extensions.set(item.building_id, extension);
+    }
+    extension.stock.set(item.product_id, item.quantity);
   }
   for (const item of settingRows) {
     const settings = settingsByBuilding.get(item.building_id);
@@ -4836,6 +4917,7 @@ function mapWarehouseTradeWarehouses(
         workPointsSpentByWarehouse.get(building.id) ?? 0,
       ),
       stock,
+      extensionStocks: [...(extensionStockByWarehouse.get(building.id)?.values() ?? [])],
       settings,
     };
   });
@@ -4874,10 +4956,42 @@ async function applyWarehouseTrades(
        VALUES ($1::date, $2, $3, $4, $5, $6)`,
       [day, trade.buyerId, trade.sellerId, trade.productId, trade.quantity, trade.price],
     );
-    await client.query(
-      'UPDATE warehouse_stock SET quantity = quantity - $3 WHERE building_id = $1 AND product_id = $2',
-      [trade.sellerId, trade.productId, trade.quantity],
+    const extensionWithdrawals = trade.extensionWithdrawals ?? [];
+    const extensionQuantity = extensionWithdrawals.reduce(
+      (total, withdrawal) => total + withdrawal.quantity,
+      0,
     );
+    const warehouseQuantity = trade.quantity - extensionQuantity;
+    if (warehouseQuantity < 0) {
+      throw new Error('Uma venda do Galpão excedeu a quantidade negociada.');
+    }
+    if (warehouseQuantity > 0) {
+      const { rowCount } = await client.query(
+        `UPDATE warehouse_stock
+         SET quantity = quantity - $3
+         WHERE building_id = $1 AND product_id = $2 AND quantity >= $3`,
+        [trade.sellerId, trade.productId, warehouseQuantity],
+      );
+      if (rowCount !== 1) throw new Error('O estoque do armazém mudou durante a venda.');
+    }
+    for (const withdrawal of extensionWithdrawals) {
+      const { rowCount } = await client.query(
+        `UPDATE building_input_stock AS stock
+         SET quantity = stock.quantity - $4
+         FROM building_warehouse_links link
+         JOIN all_buildings galpao
+           ON galpao.id = link.building_id
+          AND galpao.building_type = 'galpao'
+          AND galpao.status = 'completed'
+         WHERE link.warehouse_id = $1
+           AND link.building_id = $2
+           AND stock.building_id = link.building_id
+           AND stock.product_id = $3
+           AND stock.quantity >= $4`,
+        [trade.sellerId, withdrawal.buildingId, trade.productId, withdrawal.quantity],
+      );
+      if (rowCount !== 1) throw new Error('O estoque do Galpão mudou durante a venda.');
+    }
     await client.query(
       `INSERT INTO warehouse_stock (building_id, product_id, quantity) VALUES ($1, $2, $3)
        ON CONFLICT (building_id, product_id) DO UPDATE SET quantity = warehouse_stock.quantity + $3`,
@@ -8233,6 +8347,19 @@ async function runDailyEmployment(): Promise<boolean> {
       const { rows: stockRows } = await client.query<WarehouseTradeStockRow>(
         'SELECT building_id, product_id, quantity FROM warehouse_stock',
       );
+      const { rows: extensionStockRows } = await client.query<WarehouseTradeExtensionStockRow>(
+        `SELECT link.warehouse_id, galpao.id AS building_id,
+                galpao.tile_x, galpao.tile_y, stock.product_id, stock.quantity
+         FROM building_warehouse_links link
+         JOIN all_buildings galpao ON galpao.id = link.building_id
+         JOIN all_buildings warehouse ON warehouse.id = link.warehouse_id
+         JOIN building_input_stock stock ON stock.building_id = galpao.id
+         WHERE galpao.building_type = 'galpao'
+           AND galpao.status = 'completed'
+           AND warehouse.building_type = 'warehouse'
+           AND warehouse.status = 'completed'
+           AND warehouse.created_by = galpao.created_by`,
+      );
       const { rows: settingRows } = await client.query<WarehouseTradeSettingRow>(
         'SELECT building_id, product_id, minimum_stock, maximum_stock, price, mode FROM warehouse_product_settings',
       );
@@ -8247,6 +8374,7 @@ async function runDailyEmployment(): Promise<boolean> {
         settingRows,
         averageTechniques,
         workPointsSpentByWarehouse,
+        extensionStockRows,
       );
       const ownerOf = new Map(warehouseRows.map((row) => [row.id, row.created_by]));
       const trades = planWarehouseTrades(tradeWarehouses);
@@ -13778,16 +13906,43 @@ async function start() {
         }
 
         failureStage = 'removing_product_from_source';
-        const { rowCount: sourceUpdated } = await client.query(
-          `UPDATE warehouse_stock
-           SET quantity = quantity - $3
-           WHERE building_id = $1 AND product_id = $2 AND quantity >= $3::integer + $4::integer`,
-          [request.params.id, productId, quantity, result.quote.sourceMinimumStock],
+        const withdrawal = planWarehouseStockWithdrawal(
+          result.quote.sourceWarehouseStock,
+          result.quote.sourceGalpaoStocks,
+          quantity as number,
         );
-        if (sourceUpdated !== 1) {
-          await client.query('ROLLBACK');
-          response.status(409).json({ error: 'transfer_stock_changed' });
-          return;
+        if (withdrawal.warehouseQuantity > 0) {
+          const { rowCount: sourceUpdated } = await client.query(
+            `UPDATE warehouse_stock
+             SET quantity = quantity - $3
+             WHERE building_id = $1 AND product_id = $2 AND quantity >= $3`,
+            [request.params.id, productId, withdrawal.warehouseQuantity],
+          );
+          if (sourceUpdated !== 1) {
+            await client.query('ROLLBACK');
+            response.status(409).json({ error: 'transfer_stock_changed' });
+            return;
+          }
+        }
+        if (withdrawal.extensionWithdrawals.length > 0) {
+          const { rowCount: galpaoUpdated } = await client.query(
+            `UPDATE building_input_stock AS stock
+             SET quantity = stock.quantity - withdrawals.quantity
+             FROM UNNEST($1::uuid[], $2::integer[]) AS withdrawals(building_id, quantity)
+             WHERE stock.building_id = withdrawals.building_id
+               AND stock.product_id = $3
+               AND stock.quantity >= withdrawals.quantity`,
+            [
+              withdrawal.extensionWithdrawals.map((item) => item.buildingId),
+              withdrawal.extensionWithdrawals.map((item) => item.quantity),
+              productId,
+            ],
+          );
+          if (galpaoUpdated !== withdrawal.extensionWithdrawals.length) {
+            await client.query('ROLLBACK');
+            response.status(409).json({ error: 'transfer_stock_changed' });
+            return;
+          }
         }
         if (result.quote.destinationColumn === 'input_stock') {
           failureStage = 'adding_product_to_destination';
@@ -13943,6 +14098,47 @@ async function start() {
           'SELECT product_id, quantity FROM warehouse_stock WHERE building_id = $1',
           [request.params.id],
         );
+        const galpaoStockRows = await pool.query<{
+          building_id: string;
+          product_id: string | null;
+          quantity: number | null;
+        }>(
+          `SELECT galpao.id AS building_id, stock.product_id, stock.quantity
+           FROM building_warehouse_links link
+           JOIN all_buildings galpao
+             ON galpao.id = link.building_id
+            AND galpao.building_type = 'galpao'
+            AND galpao.status = 'completed'
+           JOIN all_buildings warehouse
+             ON warehouse.id = link.warehouse_id
+            AND warehouse.building_type = 'warehouse'
+            AND warehouse.status = 'completed'
+            AND warehouse.created_by = galpao.created_by
+           LEFT JOIN building_input_stock stock
+             ON stock.building_id = galpao.id
+            AND stock.product_id = ANY($2::text[])
+           WHERE link.warehouse_id = $1
+           ORDER BY galpao.id, stock.product_id`,
+          [request.params.id, RESIDENCES.galpao.allowedStorageProductIds],
+        );
+        const combinedStock = new Map(
+          stockRows.rows.map((row) => [row.product_id, row.quantity]),
+        );
+        const galpaoStock = new Map<string, number>();
+        for (const row of galpaoStockRows.rows) {
+          if (row.product_id === null || row.quantity === null) continue;
+          galpaoStock.set(
+            row.product_id,
+            (galpaoStock.get(row.product_id) ?? 0) + row.quantity,
+          );
+          combinedStock.set(
+            row.product_id,
+            (combinedStock.get(row.product_id) ?? 0) + row.quantity,
+          );
+        }
+        const linkedGalpaoCount = new Set(
+          galpaoStockRows.rows.map((row) => row.building_id),
+        ).size;
         const demandRows = await pool.query<{ day: string; demand: number }>(
           `SELECT to_char(day, 'YYYY-MM-DD') AS day, demand FROM warehouse_demand
            WHERE building_id = $1 AND day > (SELECT (world_time AT TIME ZONE 'UTC')::date FROM world_state WHERE id = 1) - 30
@@ -13951,19 +14147,42 @@ async function start() {
         );
         const averagePriceRows = await pool.query<{ product_id: string; average_price: number }>(
           `SELECT setting.product_id,
-                  SUM(setting.price::numeric * GREATEST(COALESCE(stock.quantity, 0) - setting.minimum_stock, 0))
-                    / NULLIF(SUM(GREATEST(COALESCE(stock.quantity, 0) - setting.minimum_stock, 0)), 0)
-                    AS average_price
+                  SUM(setting.price::numeric * GREATEST(
+                    COALESCE(stock.quantity, 0) + COALESCE(linked_stock.quantity, 0)
+                      - setting.minimum_stock,
+                    0
+                  )) / NULLIF(SUM(GREATEST(
+                    COALESCE(stock.quantity, 0) + COALESCE(linked_stock.quantity, 0)
+                      - setting.minimum_stock,
+                    0
+                  )), 0) AS average_price
            FROM all_buildings AS seller
            JOIN warehouse_product_settings AS setting ON setting.building_id = seller.id
            LEFT JOIN warehouse_stock AS stock
              ON stock.building_id = seller.id AND stock.product_id = setting.product_id
+           LEFT JOIN LATERAL (
+             SELECT COALESCE(SUM(galpao_stock.quantity), 0) AS quantity
+             FROM building_warehouse_links link
+             JOIN all_buildings galpao
+               ON galpao.id = link.building_id
+              AND galpao.building_type = 'galpao'
+              AND galpao.status = 'completed'
+              AND galpao.created_by = seller.created_by
+             LEFT JOIN building_input_stock galpao_stock
+               ON galpao_stock.building_id = galpao.id
+              AND galpao_stock.product_id = setting.product_id
+             WHERE link.warehouse_id = seller.id
+           ) linked_stock ON true
            WHERE seller.building_type IN ('warehouse', 'silo')
              AND seller.status = 'completed'
              AND setting.mode = 'sell'
              AND POWER(seller.tile_x - $1, 2) + POWER(seller.tile_y - $2, 2) <= 3600
            GROUP BY setting.product_id
-           HAVING SUM(GREATEST(COALESCE(stock.quantity, 0) - setting.minimum_stock, 0)) > 0`,
+           HAVING SUM(GREATEST(
+             COALESCE(stock.quantity, 0) + COALESCE(linked_stock.quantity, 0)
+               - setting.minimum_stock,
+             0
+           )) > 0`,
           [rows[0].tile_x, rows[0].tile_y],
         );
         const [productCostRows, marketPriceRows] = await Promise.all([
@@ -14009,7 +14228,9 @@ async function start() {
               supportsWarehouseSupplier(rows[0].building_type) &&
               (automation.rows[0]?.supplier_active ?? false),
           },
-          stock: stockRows.rows.map((row) => ({ productId: row.product_id, quantity: row.quantity })),
+          stock: [...combinedStock].map(([productId, quantity]) => ({ productId, quantity })),
+          galpaoStock: [...galpaoStock].map(([productId, quantity]) => ({ productId, quantity })),
+          linkedGalpaoCount,
           averagePrices: averagePriceRows.rows.map((row) => ({
             productId: row.product_id,
             averagePrice: Number(row.average_price),
@@ -14089,6 +14310,21 @@ async function start() {
           'SELECT building_id, product_id, quantity FROM warehouse_stock WHERE building_id = ANY($1::uuid[])',
           [warehouseIds],
         );
+        const { rows: extensionStockRows } = await client.query<WarehouseTradeExtensionStockRow>(
+          `SELECT link.warehouse_id, galpao.id AS building_id,
+                  galpao.tile_x, galpao.tile_y, stock.product_id, stock.quantity
+           FROM building_warehouse_links link
+           JOIN all_buildings galpao ON galpao.id = link.building_id
+           JOIN all_buildings warehouse ON warehouse.id = link.warehouse_id
+           JOIN building_input_stock stock ON stock.building_id = galpao.id
+           WHERE link.warehouse_id = ANY($1::uuid[])
+             AND galpao.building_type = 'galpao'
+             AND galpao.status = 'completed'
+             AND warehouse.building_type = 'warehouse'
+             AND warehouse.status = 'completed'
+             AND warehouse.created_by = galpao.created_by`,
+          [warehouseIds],
+        );
         const { rows: settingRows } = await client.query<WarehouseTradeSettingRow>(
           'SELECT building_id, product_id, minimum_stock, maximum_stock, price, mode FROM warehouse_product_settings WHERE building_id = ANY($1::uuid[])',
           [warehouseIds],
@@ -14099,6 +14335,7 @@ async function start() {
           settingRows,
           averageTechniques,
           workPointsSpentByWarehouse,
+          extensionStockRows,
         );
         const trades = planWarehouseTrades(tradeWarehouses, target.id);
         const ownerOf = new Map(warehouseRows.map((row) => [row.id, row.created_by]));

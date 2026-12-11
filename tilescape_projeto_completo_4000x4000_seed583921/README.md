@@ -926,10 +926,13 @@ em andamento, o dono também pode definir a **Técnica mínima necessária** par
 contratar, de 10 a 80 (padrão 10). Na distribuição diária de empregos, uma
 residência só concorre às vagas se a técnica de seus moradores, calculada a
 partir do bem-estar, alcançar esse mínimo. A simulação de contratação respeita
-o mesmo limite. O benefício associado ao emprego é multiplicado por 5 quando a
-residência e o local de trabalho pertencem ao mesmo jogador. O painel informa a
-técnica média dos trabalhadores atualmente alocados à construção; sem
-trabalhadores, exibe “—”.
+o mesmo limite. Quando residência e local de trabalho pertencem ao mesmo jogador,
+o benefício associado ao emprego recebe multiplicador conforme o patrimônio total
+dele: 5× até C$ 1 milhão; 4× acima de C$ 1 milhão até C$ 3 milhões; 3× acima de
+C$ 3 milhões até C$ 9 milhões; 2× acima de C$ 9 milhões até C$ 27 milhões; e 1,2×
+acima de C$ 27 milhões. O tooltip de **Patrimônio total** em **Contábil → Resumo**
+informa a faixa atual e o multiplicador. O painel informa a técnica média dos
+trabalhadores atualmente alocados à construção; sem trabalhadores, exibe “—”.
 
 ### Pesqueiro e Peixaria
 
@@ -1500,6 +1503,9 @@ construções, estoques, parcela da carteira, percentual do total e quantidade
 de tiles próprios (footprints de construções e estradas). A carteira global é
 rateada pelas cidades conforme o patrimônio local positivo; se nenhuma cidade
 tiver patrimônio positivo avaliado, usa-se a proporção de tiles.
+Passe o cursor sobre **Patrimônio total** para consultar a faixa patrimonial
+aplicada ao multiplicador de benefício por emprego entre residências e locais de
+trabalho do mesmo jogador.
 Os impostos são cobrados no início de cada ano do jogo. O imposto sobre capital
 é progressivo sobre o saldo positivo em dinheiro na carteira do jogador, com
 isenção até C$ 1 milhão e alíquotas marginais de 0,5%, 0,8%, 1,2%, 2%, 3% e 5%.

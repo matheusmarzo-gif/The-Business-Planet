@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   allocateWorkers,
   allocateWorkersWithIndividualCandidates,
+  getSameOwnerWorkBenefitTier,
   getTechniqueAdjustedWage,
   getWorkersForWorkPoints,
   type EmploymentResidence,
@@ -104,6 +105,70 @@ test('multiplies the work benefit by five for the same owner', () => {
     [
       { workplaceId: 'a-other-owner', count: 1 },
       { workplaceId: 'z-same-owner', count: 5 },
+    ],
+  );
+});
+
+test('selects same-owner work benefit tiers at their exact patrimony boundaries', () => {
+  const cases = [
+    [1_000_000, 5, 'Até C$ 1.000.000'],
+    [1_000_000.01, 4, 'Acima de C$ 1.000.000 até C$ 3.000.000'],
+    [3_000_000, 4, 'Acima de C$ 1.000.000 até C$ 3.000.000'],
+    [3_000_000.01, 3, 'Acima de C$ 3.000.000 até C$ 9.000.000'],
+    [9_000_000, 3, 'Acima de C$ 3.000.000 até C$ 9.000.000'],
+    [9_000_000.01, 2, 'Acima de C$ 9.000.000 até C$ 27.000.000'],
+    [27_000_000, 2, 'Acima de C$ 9.000.000 até C$ 27.000.000'],
+    [27_000_000.01, 1.2, 'Acima de C$ 27.000.000'],
+  ] as const;
+
+  for (const [patrimony, multiplier, patrimonyRange] of cases) {
+    assert.deepEqual(getSameOwnerWorkBenefitTier(patrimony), {
+      multiplier,
+      patrimonyRange,
+    });
+  }
+  assert.throws(() => getSameOwnerWorkBenefitTier(Number.NaN), RangeError);
+});
+
+test('uses the owner patrimony tier when distributing work offers', () => {
+  const residence: EmploymentResidence = {
+    id: 'home',
+    ownerId: 'player',
+    ownerPatrimony: 10_000_000,
+    cityId: 'city',
+    type: 'house_poor1',
+    x: 0,
+    y: 0,
+    occupants: 6,
+    availableWorkers: 6,
+    wellbeing: 100,
+    internalAppeal: 10,
+    technique: 10,
+  };
+  const otherWorkplace: EmploymentWorkplace = {
+    id: 'a-other-owner',
+    ownerId: 'other-player',
+    cityId: 'city',
+    type: 'furniture_factory',
+    x: 1,
+    y: 0,
+    wage: 10,
+    workHoursPerDay: 8,
+    desiredWorkers: 10,
+  };
+  const sameOwnerWorkplace: EmploymentWorkplace = {
+    ...otherWorkplace,
+    id: 'z-same-owner',
+    ownerId: 'player',
+  };
+
+  assert.deepEqual(
+    allocateWorkers([residence], [otherWorkplace, sameOwnerWorkplace]).map(
+      ({ workplaceId, count }) => ({ workplaceId, count }),
+    ),
+    [
+      { workplaceId: 'a-other-owner', count: 2 },
+      { workplaceId: 'z-same-owner', count: 4 },
     ],
   );
 });

@@ -192,8 +192,14 @@ decrescente de QA antes dos grupos agregados das residências. A ordem das
 residências agregadas permanece por apreço interno, bem-estar e ID. Para um
 extraordinário, o benefício de uma vaga de professor em qualquer Escola I–IV
 recebe um multiplicador de cinco, na alocação diária e na prévia de contratação.
-O benefício de emprego recebe também multiplicador de cinco quando residência
-e local de trabalho têm o mesmo proprietário; na matrícula, o benefício é
+O benefício de emprego recebe multiplicador conforme o patrimônio total do
+proprietário quando residência e local de trabalho pertencem ao mesmo jogador:
+5× até C$ 1 milhão; 4× acima de C$ 1 milhão até C$ 3 milhões; 3× acima de
+C$ 3 milhões até C$ 9 milhões; 2× acima de C$ 9 milhões até C$ 27 milhões; e
+1,2× acima de C$ 27 milhões. O servidor calcula o patrimônio em lote para os
+proprietários das residências, incluindo construções, estoques e carteira, e usa
+o mesmo valor na alocação diária e na prévia de contratação. O resumo contábil
+mostra a faixa atual no tooltip do patrimônio total. Na matrícula, o benefício é
 multiplicado por cinco quando a residência e a escola pertencem ao mesmo dono.
 Nas compras de produtos, o benefício associado recebe bônus de 10% entre
 residência e loja do mesmo proprietário.

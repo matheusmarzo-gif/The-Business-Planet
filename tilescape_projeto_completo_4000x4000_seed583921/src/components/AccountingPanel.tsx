@@ -12,7 +12,10 @@ import {
   getMaxWorkPointsMode,
   type ResidenceType,
 } from '../types/residence';
-import { getMaxDesiredWorkers } from '../types/employment';
+import {
+  getMaxDesiredWorkers,
+  getSameOwnerWorkBenefitTier,
+} from '../types/employment';
 import { formatMoney } from '../types/wallet';
 import {
   ADVANCED_BASKET_PRODUCT_IDS,
@@ -670,6 +673,11 @@ function getFarmHarvestForecast(farm: AccountingFarm): string {
     : `Previsão de colheita: ${integer.format(forecastUnits)} ${productName} em ${date}. Estimativa pela mão de obra acumulada.`;
 }
 
+function getSameOwnerWorkBenefitTooltip(totalPatrimony: number): string {
+  const tier = getSameOwnerWorkBenefitTier(totalPatrimony);
+  return `Faixa atual: ${tier.patrimonyRange}. O benefício associado ao emprego entre residência e local de trabalho próprios recebe multiplicador ${tier.multiplier}×.`;
+}
+
 export default function AccountingPanel({
   summary,
   cities,
@@ -945,7 +953,7 @@ export default function AccountingPanel({
                   <small>Estoque de armazéns e construções produtivas pelo custo estimado</small>
                 </article>
                 {patrimony && (
-                  <article>
+                  <article title={getSameOwnerWorkBenefitTooltip(patrimony.totalPatrimony)}>
                     <span>Patrimônio total</span>
                     <strong>{formatMoney(patrimony.totalPatrimony)}</strong>
                     <small>

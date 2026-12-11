@@ -8771,6 +8771,7 @@ async function runDailyEmployment(): Promise<boolean> {
             availableWorkers: fixedResidentWorkplaceIds.has(building.id)
               ? 0
               : activeResidentsByResidence.get(building.id) ?? 0,
+            ownerPatrimony: getPlayerTotalPatrimony(ownerPatrimonies, building.ownerId),
             wellbeing: building.wellbeing,
             internalAppeal: appeal.internalAppeal,
             technique: getWorkerTechnique(building.wellbeing),
@@ -15604,6 +15605,7 @@ async function start() {
                 y: building.y,
                 occupants: building.occupants,
                 availableWorkers: activeResidentsByResidence.get(building.id) ?? 0,
+                ownerPatrimony: getPlayerTotalPatrimony(ownerPatrimonies, building.ownerId),
                 wellbeing: building.wellbeing,
                 internalAppeal: appeal.internalAppeal,
                 technique: getWorkerTechnique(building.wellbeing),

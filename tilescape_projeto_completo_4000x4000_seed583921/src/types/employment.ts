@@ -15,9 +15,45 @@ import { GAME_RULES } from '../generated/gameConfig.js';
 
 const EXTRAORDINARY_SCHOOL_BENEFIT_MULTIPLIER = 5;
 
+export interface SameOwnerWorkBenefitTier {
+  multiplier: number;
+  patrimonyRange: string;
+}
+
+export function getSameOwnerWorkBenefitTier(
+  totalPatrimony: number,
+): SameOwnerWorkBenefitTier {
+  if (!Number.isFinite(totalPatrimony)) {
+    throw new RangeError('O patrimônio total para o benefício de emprego é inválido.');
+  }
+  if (totalPatrimony <= 1_000_000) {
+    return { multiplier: 5, patrimonyRange: 'Até C$ 1.000.000' };
+  }
+  if (totalPatrimony <= 3_000_000) {
+    return {
+      multiplier: 4,
+      patrimonyRange: 'Acima de C$ 1.000.000 até C$ 3.000.000',
+    };
+  }
+  if (totalPatrimony <= 9_000_000) {
+    return {
+      multiplier: 3,
+      patrimonyRange: 'Acima de C$ 3.000.000 até C$ 9.000.000',
+    };
+  }
+  if (totalPatrimony <= 27_000_000) {
+    return {
+      multiplier: 2,
+      patrimonyRange: 'Acima de C$ 9.000.000 até C$ 27.000.000',
+    };
+  }
+  return { multiplier: 1.2, patrimonyRange: 'Acima de C$ 27.000.000' };
+}
+
 export interface EmploymentResidence {
   id: string;
   ownerId?: string;
+  ownerPatrimony?: number;
   cityId: string;
   type: ResidenceType;
   x: number;
@@ -303,6 +339,9 @@ function allocateWorkersInternal(
         a.id.localeCompare(b.id),
   );
   for (const residence of sortedResidences) {
+    const sameOwnerBenefitMultiplier = getSameOwnerWorkBenefitTier(
+      residence.ownerPatrimony ?? 0,
+    ).multiplier;
     const offers = workplaces.flatMap((workplace) => {
       const vacancies = openJobs.get(workplace.id) ?? 0;
       if (
@@ -331,7 +370,9 @@ function allocateWorkersInternal(
         workplaceDefinition.height / 2 -
         (residence.y + residenceDefinition.height / 2);
       const benefitMultiplier =
-        (residence.ownerId !== undefined && residence.ownerId === workplace.ownerId ? 5 : 1) *
+        (residence.ownerId !== undefined && residence.ownerId === workplace.ownerId
+          ? sameOwnerBenefitMultiplier
+          : 1) *
         (individualCandidates && workplaceDefinition.kind === 'school'
           ? EXTRAORDINARY_SCHOOL_BENEFIT_MULTIPLIER
           : 1);

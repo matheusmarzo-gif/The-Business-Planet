@@ -2451,6 +2451,43 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       setIsSavingWorkSettings(false);
     }
   };
+  const saveOutputProduct = async (buildingId: string, productId: string) => {
+    const currentStock =
+      selectedResidence?.id === buildingId ? selectedResidence.stock : 0;
+    if (
+      currentStock > 0 &&
+      !window.confirm(
+        `Trocar o produto descartará as ${currentStock} unidades em estoque. Deseja continuar?`,
+      )
+    ) {
+      return;
+    }
+    setIsSavingWorkSettings(true);
+    setWorkSettingsError('');
+    try {
+      const updatedBuilding = await cityRequest<ResidentialBuilding>(
+        `/api/residential-buildings/${buildingId}/output-product`,
+        { method: 'PATCH', body: JSON.stringify({ productId }) },
+      );
+      setResidentialBuildings((current) =>
+        current.map((item) =>
+          item.id === updatedBuilding.id
+            ? {
+                ...updatedBuilding,
+                ownerName: updatedBuilding.ownerName ?? item.ownerName,
+                isOwnedByCurrentUser: item.isOwnedByCurrentUser,
+              }
+            : item,
+        ),
+      );
+    } catch (error) {
+      setWorkSettingsError(
+        error instanceof Error ? error.message : 'Não foi possível trocar o produto produzido.',
+      );
+    } finally {
+      setIsSavingWorkSettings(false);
+    }
+  };
   const changeStockLevel = async (
     buildingId: string,
     stockKey: StockCapacityKey,
@@ -2774,6 +2811,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       sugarcaneStock: 0,
       inputStocks: {},
       selectedInputProductId: RESIDENCES[type].defaultInputProductId ?? null,
+      selectedOutputProductId: RESIDENCES[type].defaultOutputProductId ?? null,
       averageIncome: 0,
       averageWorkerTechnique: null,
       efficiencyPenalty: 0,
@@ -3315,6 +3353,9 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
             }}
             onSaveInputProduct={(productId) =>
               void saveInputProduct(selectedResidence.id, productId)
+            }
+            onSaveOutputProduct={(productId) =>
+              void saveOutputProduct(selectedResidence.id, productId)
             }
             onOpenWarehouse={() => void openWarehouse(selectedResidence.id)}
             warehouseStock={warehouseStock}

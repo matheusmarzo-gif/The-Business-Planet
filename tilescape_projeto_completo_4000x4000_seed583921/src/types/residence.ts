@@ -102,6 +102,12 @@ export interface ProductionRule {
   bonusUnitsPerBatch?: number;
   bonusUnitProbability?: number;
 }
+
+export interface SelectableOutputProduct {
+  workPointsPerUnit: number;
+  stockCapacity: number;
+}
+
 export type ResidentialBuildingStatus = 'under_construction' | 'completed';
 
 export interface ResidenceCost {
@@ -140,6 +146,11 @@ export interface ResidenceDefinition {
   stockProduct?: string;
   stockProductId?: string;
   stockCapacity?: number;
+  selectableOutputProducts?: Readonly<Record<string, SelectableOutputProduct>>;
+  defaultOutputProductId?: string;
+  fixedResidentWorkers?: boolean;
+  allowResidentEducation?: boolean;
+  chargesRent?: boolean;
   cropRule?: FarmCropRule;
   // Estoques máximos de insumos guardados pela construção.
   toolCapacity?: number;
@@ -353,6 +364,62 @@ export function getMaxWorkPointsMode(type: ResidenceType): MaxWorkPointsMode | n
     : null;
 }
 
+export function getSelectedOutputProductId(
+  type: ResidenceType,
+  selectedProductId: string | null | undefined,
+): string | null {
+  const definition = RESIDENCES[type];
+  const products = definition.selectableOutputProducts;
+  if (!products) return definition.stockProductId ?? null;
+  if (selectedProductId && Object.hasOwn(products, selectedProductId)) {
+    return selectedProductId;
+  }
+  return definition.defaultOutputProductId ?? null;
+}
+
+export function getProductionRuleForBuilding(
+  type: ResidenceType,
+  selectedProductId: string | null | undefined,
+): ProductionRule | undefined {
+  const definition = RESIDENCES[type];
+  const rule = definition.production;
+  if (!rule) return undefined;
+  const productId = getSelectedOutputProductId(type, selectedProductId);
+  const product = productId ? definition.selectableOutputProducts?.[productId] : undefined;
+  return product ? { ...rule, workPointsPerUnit: product.workPointsPerUnit } : rule;
+}
+
+export function getChacaraDailyPerCapitaIncome(
+  produced: number,
+  averageMarketPrice: number | null,
+  cityAverageIncome: number | null,
+  occupants: number,
+): number {
+  if (
+    !Number.isFinite(produced) ||
+    produced < 0 ||
+    (averageMarketPrice !== null &&
+      (!Number.isFinite(averageMarketPrice) || averageMarketPrice < 0)) ||
+    (cityAverageIncome !== null &&
+      (!Number.isFinite(cityAverageIncome) || cityAverageIncome < 0)) ||
+    !Number.isInteger(occupants) ||
+    occupants < 0
+  ) {
+    throw new RangeError('A produção ou a renda da Chácara é inválida.');
+  }
+  if (occupants === 0 || produced === 0) return 0;
+  const productPrice = averageMarketPrice ??
+    (cityAverageIncome && cityAverageIncome > 0 ? cityAverageIncome / 2 : 5);
+  return roundCurrency((produced * productPrice * 0.3) / occupants);
+}
+
+export function parseOutputProductSelection(type: ResidenceType, value: unknown): string | null {
+  const products = RESIDENCES[type].selectableOutputProducts;
+  if (!products || typeof value !== 'object' || value === null) return null;
+  const { productId } = value as Record<string, unknown>;
+  return typeof productId === 'string' && Object.hasOwn(products, productId) ? productId : null;
+}
+
 const CONSTRUCTION_MENU_ORDER: Partial<Record<ConstructionCategory, readonly ResidenceType[]>> = {
   residencias: [
     'house_poor1',
@@ -364,6 +431,7 @@ const CONSTRUCTION_MENU_ORDER: Partial<Record<ConstructionCategory, readonly Res
     'house_high',
     'house_high2',
     'house_high3',
+    'chacara',
   ],
   artesanais: [
     'fishery',
@@ -513,6 +581,7 @@ export interface ResidentialBuilding {
   sugarcaneStock: number;
   inputStocks: Record<string, number>;
   selectedInputProductId: string | null;
+  selectedOutputProductId?: string | null;
   efficiencyPenalty: number;
   farmAutomation: FarmAutomationSettings;
   // Plantio/ciclo das fazendas agrícolas; null quando não há plantio.

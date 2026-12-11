@@ -12,6 +12,7 @@ const expectedBuildingIds = [
   'charcoal_works',
   'bread_factory',
   'cheese_factory',
+  'chacara',
   'chocolate_factory',
   'school_i',
   'school_ii',
@@ -200,6 +201,11 @@ function validateBuilding(value: JsonRecord, buildingId: string): void {
     'stockProduct',
     'stockProductId',
     'stockCapacity',
+    'selectableOutputProducts',
+    'defaultOutputProductId',
+    'fixedResidentWorkers',
+    'allowResidentEducation',
+    'chargesRent',
     'cropRule',
     'toolCapacity',
     'woodCapacity',
@@ -251,6 +257,11 @@ function validateBuilding(value: JsonRecord, buildingId: string): void {
   for (const field of ['capacity', 'localAppeal', 'maxWorkers']) {
     if (readNumber(value, field) < 0) fail(path, `"${field}" não pode ser negativo.`);
   }
+  for (const field of ['fixedResidentWorkers', 'allowResidentEducation', 'chargesRent']) {
+    if (field in value && typeof value[field] !== 'boolean') {
+      fail(path, `"${field}" precisa ser booleano.`);
+    }
+  }
   if (
     'defaultPrice' in value &&
     (typeof value.defaultPrice !== 'number' ||
@@ -276,6 +287,48 @@ function validateBuilding(value: JsonRecord, buildingId: string): void {
       value.stockCapacity < 0
     ) {
       fail(path, 'produto principal e capacidade de estoque precisam estar completos.');
+    }
+    if ('selectableOutputProducts' in value) {
+      const products = value.selectableOutputProducts;
+      const knownProductIds = new Set(PRODUCTS.map((product) => product.id));
+      if (!isRecord(products) || Object.keys(products).length === 0) {
+        fail(path, '"selectableOutputProducts" precisa mapear produtos existentes.');
+      }
+      for (const [productId, product] of Object.entries(products)) {
+        if (!knownProductIds.has(productId)) {
+          fail(path, `"${productId}" não é um produto conhecido.`);
+        }
+        validateKeys(
+          product,
+          `${path}:selectableOutputProducts.${productId}`,
+          ['workPointsPerUnit', 'stockCapacity'],
+        );
+        if (
+          typeof product.workPointsPerUnit !== 'number' ||
+          !Number.isFinite(product.workPointsPerUnit) ||
+          product.workPointsPerUnit <= 0 ||
+          typeof product.stockCapacity !== 'number' ||
+          !Number.isSafeInteger(product.stockCapacity) ||
+          product.stockCapacity <= 0
+        ) {
+          fail(path, `configuração de produção/estoque inválida para "${productId}".`);
+        }
+      }
+      if (
+        typeof value.defaultOutputProductId !== 'string' ||
+        !(value.defaultOutputProductId in products)
+      ) {
+        fail(path, '"defaultOutputProductId" precisa estar entre os produtos selecionáveis.');
+      }
+      if (
+        !('stockProductId' in value) ||
+        value.stockProductId !== value.defaultOutputProductId ||
+        !('production' in value)
+      ) {
+        fail(path, 'produtos de saída selecionáveis precisam de produto padrão e regra de produção.');
+      }
+    } else if ('defaultOutputProductId' in value) {
+      fail(path, '"defaultOutputProductId" exige "selectableOutputProducts".');
     }
   }
   for (const field of [

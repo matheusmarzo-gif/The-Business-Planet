@@ -683,6 +683,15 @@ mapeamento e verificar todas as curvas.
   100/80/60 e custos de 180 madeiras/30 pedras/15 ferro/15.000 Work Points,
   900 madeiras/750 pedras/50 ferro/50 aço/225.000 Work Points e
   4.500 madeiras/3.000 pedras/600 ferro/250 aço/4.000.000 Work Points.
+- `chacara` (categoria Residências, área rural) ocupa 4 × 4 tiles, abriga até
+  quatro moradores e não cobra aluguel. Ativos são funcionários fixos sem
+  alocação competitiva; dependentes não podem estudar. A escolha de produto
+  persiste em `selected_stock_product_id`; estoque, capacidade, custo em Work
+  Points e histórico seguem o produto selecionado. Trocar produto zera estoque
+  e progresso produtivo. A renda diária por morador é 30% do valor produzido,
+  com preço médio local e fallback pela metade da renda média da cidade (ou 5).
+  Seu estoque pode ser conectado a um armazém para transporte e venda. A
+  atualização é exposta por `PATCH /api/residential-buildings/:id/output-product`.
 - `warehouse` (categoria Indústrias, `kind: 'warehouse'`, área rural, estrada
   adjacente) usa o mesmo catálogo/tabela: 4 × 4, até 100 funcionários,
   capacidade de 50 m³ para qualquer produto, 300 madeiras, 60 pedras e 20.000

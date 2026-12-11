@@ -39,8 +39,21 @@ const UPGRADE_COST_BY_LEVEL: Readonly<Record<number, number>> = {
 function getBaseCapacity(
   definition: ResidenceDefinition,
   key: StockCapacityKey,
+  selectedOutputProductId?: string | null,
 ): number {
-  if (key === 'stock') return definition.stockCapacity ?? 0;
+  if (key === 'stock') {
+    const selectedProductId =
+      selectedOutputProductId && definition.selectableOutputProducts?.[selectedOutputProductId]
+        ? selectedOutputProductId
+        : definition.defaultOutputProductId;
+    return (
+      (selectedProductId
+        ? definition.selectableOutputProducts?.[selectedProductId]?.stockCapacity
+        : undefined) ??
+      definition.stockCapacity ??
+      0
+    );
+  }
   if (key === 'tools') return definition.toolCapacity ?? 0;
   if (key === 'wood') return definition.woodCapacity ?? 0;
   if (key === 'iron') return definition.ironCapacity ?? 0;
@@ -61,19 +74,21 @@ export function getStockCapacity(
   definition: ResidenceDefinition,
   key: StockCapacityKey,
   levels: StockLevels = {},
+  selectedOutputProductId?: string | null,
 ): number {
-  return getBaseCapacity(definition, key) * getStockLevel(levels, key);
+  return getBaseCapacity(definition, key, selectedOutputProductId) * getStockLevel(levels, key);
 }
 
 export function getStockCapacitySlots(
   definition: ResidenceDefinition,
   selectedInputProductId: string | null,
+  selectedOutputProductId?: string | null,
 ): StockCapacitySlot[] {
   const slots: StockCapacitySlot[] = [];
   const add = (key: StockCapacityKey, capacity: number | undefined) => {
     if (capacity !== undefined && capacity > 0) slots.push({ key, capacity });
   };
-  add('stock', definition.stockCapacity);
+  add('stock', getBaseCapacity(definition, 'stock', selectedOutputProductId));
   add('tools', definition.toolCapacity);
   add('wood', definition.woodCapacity);
   add('iron', definition.ironCapacity);

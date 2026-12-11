@@ -418,3 +418,41 @@ test('school enrollment simulation weights participation by remaining class seat
   assert.ok(resultA.students > 0);
   assert.ok(resultB.students > resultA.students);
 });
+
+test('school enrollment excludes residences that do not allow resident education', async () => {
+  const cityId = '00000000-0000-0000-0000-000000000002';
+  const residenceTypes: string[] = [];
+  const client = {
+    query: async (sql: string, values?: unknown[]) => {
+      if (sql.includes('FROM resident_population_groups population')) {
+        residenceTypes.push(...(values?.[1] as string[]));
+        return { rows: [] };
+      }
+      return { rows: [] };
+    },
+  } as unknown as PoolClient;
+
+  await simulateSchoolEnrollment(client, {
+    schools: [{
+      id: '00000000-0000-0000-0000-000000000001',
+      cityId,
+      ownerId: 'owner',
+      type: 'school_i',
+      x: 0,
+      y: 0,
+      price: 25,
+      classSize: 20,
+      minimumStudentQualification: 0,
+      cycleActive: true,
+      classCount: 1,
+    }],
+    schoolId: '00000000-0000-0000-0000-000000000001',
+    residences: [],
+    demandByProduct: new Map(CONSUMPTION_PRODUCT_IDS.map((id) => [id, 1])),
+    averagePrices: new Map(CONSUMPTION_PRODUCT_IDS.map((id) => [id, 10])),
+    shops: [],
+    history: [],
+  });
+
+  assert.ok(!residenceTypes.includes('chacara'));
+});

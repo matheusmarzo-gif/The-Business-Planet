@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   applyWarehouseStockDelta,
   applyTransferToLinkedBuilding,
+  canLinkToWarehouse,
   getMaxManualTransferQuantity,
   getTransportDemand,
   getWarehouseTradeWorkPointBudget,
@@ -17,6 +18,11 @@ import {
 } from './logistics.js';
 import { canStoreProduct, RESIDENCES } from './residence.js';
 import { PRODUCTS } from './product.js';
+
+test('buildings with selectable output products can link to warehouses', () => {
+  assert.equal(canLinkToWarehouse('chacara'), true);
+  assert.equal(canLinkToWarehouse('house_poor1'), false);
+});
 
 function createWarehouse(
   id: string,

@@ -249,7 +249,10 @@ async function loadStudentSources(
   cityIds: readonly string[],
 ): Promise<StudentSource[]> {
   const residenceTypes = Object.values(RESIDENCES)
-    .filter((definition) => definition.kind === 'residence')
+    .filter(
+      (definition) =>
+        definition.kind === 'residence' && definition.allowResidentEducation !== false,
+    )
     .map((definition) => definition.type);
   const { rows: groups } = await client.query<{
     residence_id: string;

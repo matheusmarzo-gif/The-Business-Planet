@@ -600,6 +600,20 @@ e ao lado de uma estrada. Clique para iniciar a obra:
 | Alta 2 | 3 × 3 tiles | 32 pessoas | 80 | 900 madeiras, 750 pedras, 50 ferro, 50 aço | 225.000 Work Points |
 | Alta 3 | 4 × 4 tiles | 128 pessoas | 60 | 4.500 madeiras, 3.000 pedras, 600 ferro, 250 aço | 4.000.000 Work Points |
 
+A **Chácara** também aparece nessa categoria, mas ocupa área rural e exige
+estrada: mede 4 × 4 tiles, abriga até 4 moradores, tem apreço 20 e custa
+30 madeiras, 20 pedras e 1.000 Work Points. No painel, escolha arroz, trigo,
+cevada, milho, batata, peixe, carne vermelha ou leite. Os moradores ativos
+trabalham exclusivamente na Chácara, inclusive para gerar Work Points; os
+dependentes não podem estudar. Ela não cobra aluguel: a renda por morador
+corresponde a 30% do valor da produção, usando o preço médio local; sem esse
+preço, usa metade da renda média da cidade ou, se ela não existir, C$ 5. Trocar
+o produto descarta o estoque atual. Arroz, trigo, cevada, milho e batata custam
+280 Work Points por unidade; peixe, 252; carne vermelha, 260; leite, 10. O
+estoque máximo é 30 unidades para grãos e batata, 40 para peixe e carne vermelha
+e 900 para leite. Pode ser ligada a um armazém para transportar, transferir e
+vender sua produção.
+
 Todos os jogadores podem iniciar construções das seis categorias. Para jogadores
 que não são Master, o custo de Madeira, Pedra, Ferro e Aço, quando indicados, é
 descontado dos armazéns concluídos do próprio jogador a até 60 tiles do centro

@@ -2,9 +2,13 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
+  getChacaraDailyPerCapitaIncome,
   getConstructionMenuDefinitions,
   canStoreProduct,
   getMaxWorkPointsMode,
+  getProductionRuleForBuilding,
+  getSelectedOutputProductId,
+  parseOutputProductSelection,
   isStorageBuilding,
   isWarehouseExtension,
   isPlayerBuildableConstructionType,
@@ -13,6 +17,7 @@ import {
   SHOP_TYPES,
   supportsLocalDemand,
 } from './residence.js';
+import { getStockCapacity } from './stockCapacity.js';
 
 test('allows authenticated players to build every catalog construction', () => {
   for (const type of Object.keys(RESIDENCES)) {
@@ -105,6 +110,7 @@ test('orders construction menus and applies the requested costs', () => {
       'house_high',
       'house_high2',
       'house_high3',
+      'chacara',
     ],
   );
   assert.deepEqual(
@@ -121,6 +127,7 @@ test('orders construction menus and applies the requested costs', () => {
       [2, 2, 4, 100],
       [3, 3, 32, 80],
       [4, 4, 128, 60],
+      [4, 4, 4, 20],
     ],
   );
   assert.deepEqual(
@@ -343,6 +350,32 @@ test('orders construction menus and applies the requested costs', () => {
       type,
     );
   }
+});
+
+test('configures Chácara as a rural residence with selectable output limits', () => {
+  const definition = RESIDENCES.chacara;
+  assert.equal(definition.kind, 'residence');
+  assert.equal(definition.requiredZone, 'rural');
+  assert.equal(definition.fixedResidentWorkers, true);
+  assert.equal(definition.allowResidentEducation, false);
+  assert.equal(definition.chargesRent, false);
+  assert.equal(definition.capacity, 4);
+  assert.equal(definition.workPoints, 1_000);
+  assert.deepEqual(definition.cost, { wood: 30, stone: 20 });
+  assert.equal(getSelectedOutputProductId('chacara', null), 'rice');
+  assert.equal(parseOutputProductSelection('chacara', { productId: 'milk' }), 'milk');
+  assert.equal(parseOutputProductSelection('chacara', { productId: 'not-a-product' }), null);
+  assert.equal(getProductionRuleForBuilding('chacara', 'fish')?.workPointsPerUnit, 252);
+  assert.equal(getProductionRuleForBuilding('chacara', 'milk')?.workPointsPerUnit, 10);
+  assert.equal(getStockCapacity(definition, 'stock', {}, 'fish'), 40);
+  assert.equal(getStockCapacity(definition, 'stock', {}, 'milk'), 900);
+});
+
+test('calculates Chácara income per resident with the specified price fallbacks', () => {
+  assert.equal(getChacaraDailyPerCapitaIncome(10, 4, 20, 4), 3);
+  assert.equal(getChacaraDailyPerCapitaIncome(10, null, 20, 4), 7.5);
+  assert.equal(getChacaraDailyPerCapitaIncome(10, null, null, 3), 5);
+  assert.equal(getChacaraDailyPerCapitaIncome(10, 4, 20, 0), 0);
 });
 
 test('defines the requested shops and their per-unit sales rates', () => {

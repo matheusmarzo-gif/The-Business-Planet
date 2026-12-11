@@ -50,9 +50,13 @@ import {
   isStorageBuilding,
   isWarehouseExtension,
   canStoreProduct,
+  getChacaraDailyPerCapitaIncome,
+  getProductionRuleForBuilding,
+  getSelectedOutputProductId,
   isPlayerBuildableConstructionType,
   planConstructionMaterialWithdrawals,
   parseInputProductSelection,
+  parseOutputProductSelection,
   parseRent,
   parseWorkSettings,
   getMaxWorkPointsMode,
@@ -170,6 +174,7 @@ import {
   calculateShopCompetition,
   calculateShopCompetitionRows,
   getDistanceBetweenBuildings,
+  getCityProductKey,
   getCityProductAveragePrices,
   getInitialShopPrice,
   getShopDailyFinancials,
@@ -319,6 +324,9 @@ const landTileIds = new Set(
 const RESIDENCE_BUILDING_TYPES = Object.values(RESIDENCES)
   .filter((definition) => definition.kind === 'residence')
   .map((definition) => definition.type);
+const RENT_CHARGING_RESIDENCE_TYPES = Object.values(RESIDENCES)
+  .filter((definition) => definition.kind === 'residence' && definition.chargesRent !== false)
+  .map((definition) => definition.type);
 const FARM_BUILDING_TYPES = Object.values(RESIDENCES)
   .filter((definition) => definition.kind === 'farm')
   .map((definition) => definition.type);
@@ -326,7 +334,10 @@ const PRODUCTION_BUILDING_TYPES = Object.values(RESIDENCES)
   .filter((definition) => Boolean(definition.production))
   .map((definition) => definition.type);
 const PRODUCT_PRODUCER_DEFINITIONS = Object.values(RESIDENCES).filter(
-  (definition) => Boolean(definition.stockProductId && (definition.production || definition.cropRule)),
+  (definition) => Boolean(
+    (definition.stockProductId || definition.selectableOutputProducts) &&
+      (definition.production || definition.cropRule),
+  ),
 );
 const PRODUCT_PRODUCER_TYPES = PRODUCT_PRODUCER_DEFINITIONS.map((definition) => definition.type);
 const CLOCK_LEADER_KEY = 'valdora:clock:leader';
@@ -962,6 +973,7 @@ type ResidentialBuildingRow = {
   city_minimum_wage: number;
   work_hours_per_day: number;
   rent: number;
+  chacara_daily_income: number;
   occupants: number;
   wellbeing: number;
   desired_workers: number;
@@ -988,6 +1000,7 @@ type ResidentialBuildingRow = {
   sugarcane_stock: number;
   input_stocks: Record<string, number>;
   selected_input_product_id: string | null;
+  selected_stock_product_id: string | null;
   efficiency_penalty: number;
   crop_phase: Crop['phase'] | null;
   crop_planted_day: string | null;
@@ -1080,6 +1093,7 @@ const ALL_BUILDING_COLUMNS = `id, building_type, building_number, tile_x, tile_y
   work_points_done, price, school_class_size, school_min_student_qa, school_min_teacher_qa,
   school_cycle_active, galpao_collect_active,
   stock, stock_levels, tool_stock, wood_stock, iron_stock, charcoal_stock, sugarcane_stock, selected_input_product_id,
+  selected_stock_product_id, chacara_daily_income,
   COALESCE((SELECT array_agg(link.warehouse_id::text ORDER BY link.warehouse_id)
             FROM building_warehouse_links link
             WHERE link.building_id = all_buildings.id), ARRAY[]::text[]) AS warehouse_ids,
@@ -1095,12 +1109,15 @@ const ALL_BUILDING_COLUMNS = `id, building_type, building_number, tile_x, tile_y
   (SELECT COALESCE(SUM(j.count), 0)::int FROM job_assignments j
    WHERE j.workplace_id = all_buildings.id OR j.residence_id = all_buildings.id) AS employed,
   ${AVERAGE_WORKER_TECHNIQUE_SQL('all_buildings.id')} AS average_worker_technique,
-  COALESCE((SELECT SUM(j.count * w.wage) FROM job_assignments j
+  CASE WHEN all_buildings.building_type = 'chacara'
+       THEN all_buildings.chacara_daily_income
+       ELSE COALESCE((SELECT SUM(j.count * w.wage) FROM job_assignments j
             JOIN all_buildings w ON w.id = j.workplace_id
             WHERE j.residence_id = all_buildings.id)
        / NULLIF((SELECT SUM(j.count) FROM job_assignments j
                  WHERE j.residence_id = all_buildings.id), 0),
-           0)::float8 AS average_income`;
+           0)::float8
+  END AS average_income`;
 
 function getMaxWorkPointsTarget(
   building: ResidentialBuildingRow,
@@ -1130,7 +1147,12 @@ function getMaxWorkPointsTarget(
   if (stockByProduct.sugarcane === undefined) stockByProduct.sugarcane = building.sugarcane_stock;
   const freeOutputSpace = Math.max(
     0,
-    getStockCapacity(definition, 'stock', building.stock_levels) - building.stock,
+    getStockCapacity(
+      definition,
+      'stock',
+      building.stock_levels,
+      building.selected_stock_product_id,
+    ) - building.stock,
   );
   return getMaximumProductionWorkPoints(production, stockByProduct, freeOutputSpace);
 }
@@ -1243,6 +1265,10 @@ function mapResidentialBuilding(
     sugarcaneStock: row.sugarcane_stock,
     inputStocks: row.input_stocks,
     selectedInputProductId: row.selected_input_product_id,
+    selectedOutputProductId: getSelectedOutputProductId(
+      row.building_type,
+      row.selected_stock_product_id,
+    ),
     efficiencyPenalty: row.efficiency_penalty,
     farmAutomation,
     crop:
@@ -1362,6 +1388,7 @@ async function getPlayerPropertySnapshot(
     building_type: ResidenceType;
     tile_count: number;
     stock: number;
+    selected_stock_product_id: string | null;
     tool_stock: number;
     wood_stock: number;
     iron_stock: number;
@@ -1369,7 +1396,8 @@ async function getPlayerPropertySnapshot(
     sugarcane_stock: number;
   }>(
     `SELECT building.city_id, building.building_type, footprint.tile_count,
-            building.stock, building.tool_stock, building.wood_stock,
+            building.stock, building.selected_stock_product_id,
+            building.tool_stock, building.wood_stock,
             building.iron_stock, building.charcoal_stock, building.sugarcane_stock
      FROM all_buildings AS building
      JOIN building_footprint_catalog AS footprint
@@ -1453,7 +1481,11 @@ async function getPlayerPropertySnapshot(
       marketPrices,
     );
     city.ownedTiles += building.tile_count;
-    addInventory(building.city_id, definition.stockProductId, building.stock);
+    addInventory(
+      building.city_id,
+      getSelectedOutputProductId(building.building_type, building.selected_stock_product_id) ?? undefined,
+      building.stock,
+    );
     addInventory(building.city_id, 'tools', building.tool_stock);
     addInventory(building.city_id, 'wood', building.wood_stock);
     addInventory(building.city_id, 'iron', building.iron_stock);
@@ -1980,7 +2012,7 @@ async function enforceCityRentCeilings(client: PoolClient): Promise<number> {
     `SELECT id, city_id, rent::float8 AS rent
      FROM all_buildings
      WHERE building_type = ANY($1::text[]) AND city_id = ANY($2::uuid[])`,
-    [RESIDENCE_BUILDING_TYPES, rentLimitedCityIds],
+    [RENT_CHARGING_RESIDENCE_TYPES, rentLimitedCityIds],
   );
   const updates = residenceRows.flatMap((residence) => {
     const population = populationByCity.get(residence.city_id);
@@ -2046,12 +2078,26 @@ async function getStockCapacityUpgradeQuotes(
     productUnitCosts,
     salaryRows[0].average_salary,
   );
-  return getStockCapacitySlots(definition, building.selected_input_product_id).map(({ key }) => {
+  return getStockCapacitySlots(
+    definition,
+    building.selected_input_product_id,
+    building.selected_stock_product_id,
+  ).map(({ key }) => {
     const level = getStockLevel(building.stock_levels, key);
-    const capacity = getStockCapacity(definition, key, building.stock_levels);
+    const capacity = getStockCapacity(
+      definition,
+      key,
+      building.stock_levels,
+      building.selected_stock_product_id,
+    );
     const nextLevel = level < 4 ? level + 1 : null;
     const previousCapacity = level > 1
-      ? getStockCapacity(definition, key, { ...building.stock_levels, [key]: level - 1 })
+      ? getStockCapacity(
+          definition,
+          key,
+          { ...building.stock_levels, [key]: level - 1 },
+          building.selected_stock_product_id,
+        )
       : null;
     const currentStock = getStockQuantityForKey(building, key);
     return {
@@ -2062,7 +2108,12 @@ async function getStockCapacityUpgradeQuotes(
       nextLevel,
       nextCapacity: nextLevel === null
         ? null
-        : getStockCapacity(definition, key, { ...building.stock_levels, [key]: nextLevel }),
+        : getStockCapacity(
+            definition,
+            key,
+            { ...building.stock_levels, [key]: nextLevel },
+            building.selected_stock_product_id,
+          ),
       upgradeCost: nextLevel === null || expectedConstructionCost === null
         ? null
         : getStockUpgradeCost(expectedConstructionCost, nextLevel),
@@ -2084,8 +2135,10 @@ async function applyDailySpoilage(client: PoolClient, day: string): Promise<bool
   );
   const perishableBuildingTypes = Object.entries(RESIDENCES)
     .filter(([_, definition]) => {
-      const productId = definition.stockProductId;
-      return productId !== undefined && shelfLifeByProduct.has(productId);
+      return [
+        definition.stockProductId,
+        ...Object.keys(definition.selectableOutputProducts ?? {}),
+      ].some((productId) => productId !== undefined && shelfLifeByProduct.has(productId));
     })
     .map(([type]) => type);
   let changed = false;
@@ -2135,10 +2188,11 @@ async function applyDailySpoilage(client: PoolClient, day: string): Promise<bool
   const { rows: buildingStocks } = await client.query<{
     id: string;
     building_type: ResidenceType;
+    selected_stock_product_id: string | null;
     stock: number;
     stock_levels: StockLevels;
   }>(
-    `SELECT id, building_type, stock
+    `SELECT id, building_type, stock, selected_stock_product_id
      FROM all_buildings
      WHERE building_type = ANY($1::text[]) AND stock > 0
      FOR UPDATE`,
@@ -2146,11 +2200,15 @@ async function applyDailySpoilage(client: PoolClient, day: string): Promise<bool
   );
   const buildingIds = buildingStocks.map((building) => building.id);
   const { rows: producedRows } = buildingIds.length > 0
-    ? await client.query<{ building_id: string; quantity: number }>(
-        `SELECT building_id::text AS building_id, SUM(produced)::float8 AS quantity
+    ? await client.query<{
+        building_id: string;
+        product_id: string | null;
+        quantity: number;
+      }>(
+        `SELECT building_id::text AS building_id, product_id, SUM(produced)::float8 AS quantity
          FROM production_history
          WHERE building_id = ANY($1::uuid[]) AND day = $2::date
-         GROUP BY building_id`,
+         GROUP BY building_id, product_id`,
         [buildingIds, day],
       )
     : { rows: [] };
@@ -2159,7 +2217,10 @@ async function applyDailySpoilage(client: PoolClient, day: string): Promise<bool
   for (const row of producedRows) {
     const building = buildingsById.get(row.building_id);
     const productId = building
-      ? getResidenceDefinition(building.building_type)?.stockProductId
+      ? row.product_id ?? getSelectedOutputProductId(
+          building.building_type,
+          building.selected_stock_product_id,
+        )
       : undefined;
     if (productId) {
       addDailyQuantity(sameDayProduction, stockKey(row.building_id, productId), row.quantity);
@@ -2167,7 +2228,10 @@ async function applyDailySpoilage(client: PoolClient, day: string): Promise<bool
   }
   const sameDayBuildingImports = await loadDailyInbound(buildingIds);
   for (const building of buildingStocks) {
-    const productId = getResidenceDefinition(building.building_type)?.stockProductId;
+    const productId = getSelectedOutputProductId(
+      building.building_type,
+      building.selected_stock_product_id,
+    );
     const shelfLifeDays = productId ? shelfLifeByProduct.get(productId) : undefined;
     if (!productId || shelfLifeDays === undefined) continue;
     const key = stockKey(building.id, productId);
@@ -4053,8 +4117,10 @@ async function applyResidenceRelocations(
     tile_y: number;
     rent: number;
     occupants: number;
+    chacara_daily_income: number;
   }>(
-    `SELECT id, city_id, building_type, tile_x, tile_y, rent, occupants
+    `SELECT id, city_id, building_type, tile_x, tile_y, rent, occupants,
+            chacara_daily_income
      FROM all_buildings
      WHERE status = 'completed'`,
   );
@@ -4095,6 +4161,11 @@ async function applyResidenceRelocations(
     new Map(workplaces.map((row) => [row.id, row.wage])),
     assignmentsForIncome,
   );
+  for (const residence of residences) {
+    if (residence.building_type === 'chacara') {
+      averageIncomes.set(residence.id, residence.chacara_daily_income);
+    }
+  }
   const residentialRows = residences.filter(
     (row) => getResidenceDefinition(row.building_type)?.kind === 'residence',
   );
@@ -4685,10 +4756,11 @@ async function getManualWarehouseTransferQuote(
     charcoal_stock: number;
     sugarcane_stock: number;
     selected_input_product_id: string | null;
+    selected_stock_product_id: string | null;
   }>(
     `SELECT id, building_type, created_by, status, tile_x, tile_y, work_hours_per_day,
             stock, stock_levels, tool_stock, wood_stock, iron_stock, charcoal_stock, sugarcane_stock,
-            selected_input_product_id
+            selected_input_product_id, selected_stock_product_id
      FROM all_buildings
      WHERE id = ANY($1::uuid[])
      ORDER BY id
@@ -4838,9 +4910,20 @@ async function getManualWarehouseTransferQuote(
   } else {
     const definition = getResidenceDefinition(destination.building_type);
     if (!definition) return { error: 'transfer_product_not_storable' };
-    if (definition.stockProductId === productId && (definition.stockCapacity ?? 0) > 0) {
+    if (
+      getSelectedOutputProductId(
+        destination.building_type,
+        destination.selected_stock_product_id,
+      ) === productId &&
+      ((definition.stockCapacity ?? 0) > 0 || definition.selectableOutputProducts?.[productId])
+    ) {
       destinationStock = destination.stock;
-      destinationCapacity = getStockCapacity(definition, 'stock', destination.stock_levels);
+      destinationCapacity = getStockCapacity(
+        definition,
+        'stock',
+        destination.stock_levels,
+        destination.selected_stock_product_id,
+      );
       destinationColumn = 'stock';
     } else if (productId === 'tools' && (definition.toolCapacity ?? 0) > 0) {
       destinationStock = destination.tool_stock;
@@ -5183,6 +5266,7 @@ async function limitJobAssignments(
 
 interface ProductionHistoryEntry {
   buildingId: string;
+  productId?: string;
   workPoints?: number;
   produced?: number;
   transported?: number;
@@ -5241,13 +5325,16 @@ async function logProductionBatch(
          SELECT *
          FROM UNNEST(
            $2::uuid[], $3::double precision[], $4::double precision[],
-           $5::double precision[], $6::double precision[], $7::double precision[]
+           $5::double precision[], $6::double precision[], $7::double precision[],
+           $8::text[]
          ) AS input_rows(
-           building_id, work_points, produced, transported, efficiency, work_points_per_unit
+           building_id, work_points, produced, transported, efficiency, work_points_per_unit,
+           product_id
          )
        ), updated AS (
          UPDATE production_history history
-         SET work_points = COALESCE(batch.work_points, history.work_points),
+         SET product_id = COALESCE(batch.product_id, history.product_id),
+             work_points = COALESCE(batch.work_points, history.work_points),
              produced = COALESCE(batch.produced, history.produced),
              produced_total = history.produced_total + COALESCE(batch.produced, 0),
              transported = history.transported + COALESCE(batch.transported, 0),
@@ -5261,10 +5348,10 @@ async function logProductionBatch(
        )
        INSERT INTO production_history
          (
-           building_id, day, work_points, produced, produced_total, transported,
+           building_id, day, product_id, work_points, produced, produced_total, transported,
            efficiency, work_points_per_unit
          )
-       SELECT batch.building_id, $1::date,
+       SELECT batch.building_id, $1::date, batch.product_id,
               COALESCE(batch.work_points, 0), COALESCE(batch.produced, 0),
               COALESCE(batch.produced, 0), COALESCE(batch.transported, 0),
               COALESCE(batch.efficiency, 100),
@@ -5280,6 +5367,7 @@ async function logProductionBatch(
         entries.map((entry) => entry.transported ?? null),
         entries.map((entry) => entry.efficiency ?? null),
         entries.map((entry) => entry.workPointsPerUnit ?? null),
+        entries.map((entry) => entry.productId ?? null),
       ],
     );
     await client.query('RELEASE SAVEPOINT production_log', []);
@@ -5409,13 +5497,15 @@ async function loadOpeningProductStocks(client: PoolClient): Promise<Map<string,
        JOIN all_buildings building ON building.id = stock.building_id
        GROUP BY building.created_by, stock.product_id
        UNION ALL
-       SELECT building.created_by AS user_id, products.product_id,
+       SELECT building.created_by AS user_id,
+              COALESCE(building.selected_stock_product_id, products.product_id) AS product_id,
               SUM(building.stock)::float8 AS quantity
        FROM all_buildings building
        JOIN UNNEST($1::text[], $2::text[]) AS products(building_type, product_id)
          ON products.building_type = building.building_type
        WHERE building.stock > 0
-       GROUP BY building.created_by, products.product_id
+       GROUP BY building.created_by,
+                COALESCE(building.selected_stock_product_id, products.product_id)
        UNION ALL
        SELECT building.created_by AS user_id, stock.product_id,
               SUM(stock.quantity)::float8 AS quantity
@@ -5478,12 +5568,15 @@ async function recordProductCostEstimates(
       id: string;
       user_id: string;
       building_type: ResidenceType;
+      selected_stock_product_id: string | null;
+      product_id: string | null;
       produced: number;
       work_points: number;
       work_points_per_unit: number | null;
       employee_expense: number;
     }>(
       `SELECT building.id, building.created_by AS user_id, building.building_type,
+              building.selected_stock_product_id, history.product_id,
               history.produced_total AS produced, history.work_points,
               history.work_points_per_unit,
               COALESCE(payroll.employee_expense, 0)::float8 AS employee_expense
@@ -5550,11 +5643,18 @@ async function recordProductCostEstimates(
   >();
   for (const row of producerHistoryResult.rows) {
     const definition = RESIDENCES[row.building_type];
-    const productId = definition.stockProductId;
+    const productId = row.product_id ?? getSelectedOutputProductId(
+      row.building_type,
+      row.selected_stock_product_id,
+    );
     if (!productId || row.produced <= 0) continue;
     const key = `${row.user_id}\u0000${productId}`;
+    const productionRule = getProductionRuleForBuilding(row.building_type, productId);
+    const productionDefinition = productionRule
+      ? { ...definition, production: productionRule }
+      : definition;
     const calculation = getProductionUnitCostCalculation(
-      definition,
+      productionDefinition,
       row.produced,
       row.work_points,
       row.employee_expense,
@@ -5685,12 +5785,15 @@ async function getAccountingProductCostBreakdowns(
         pool.query<{
           id: string;
           building_type: ResidenceType;
+          selected_stock_product_id: string | null;
+          product_id: string | null;
           produced: number;
           work_points: number;
           work_points_per_unit: number | null;
           employee_expense: number;
         }>(
           `SELECT building.id, building.building_type,
+                  building.selected_stock_product_id, history.product_id,
                   history.produced_total AS produced, history.work_points,
                   history.work_points_per_unit,
                   COALESCE(payroll.employee_expense, 0)::float8 AS employee_expense
@@ -5754,11 +5857,18 @@ async function getAccountingProductCostBreakdowns(
     }>();
     for (const row of productionResult.rows) {
       const definition = RESIDENCES[row.building_type];
-      const productId = definition.stockProductId;
+      const productId = row.product_id ?? getSelectedOutputProductId(
+        row.building_type,
+        row.selected_stock_product_id,
+      );
       if (!productId || row.produced <= 0) continue;
       const previousUnitCost = previousCosts.get(productId) ?? null;
+      const productionRule = getProductionRuleForBuilding(row.building_type, productId);
+      const productionDefinition = productionRule
+        ? { ...definition, production: productionRule }
+        : definition;
       const calculation = getProductionUnitCostCalculation(
-        definition,
+        productionDefinition,
         row.produced,
         row.work_points,
         row.employee_expense,
@@ -5942,6 +6052,8 @@ async function runDailyEmployment(): Promise<boolean> {
         occupants: number;
         wellbeing: number;
         rent: number;
+        chacara_daily_income: number;
+        selected_stock_product_id: string | null;
         school_class_size: number;
         school_min_student_qa: number;
         school_min_teacher_qa: number;
@@ -5949,6 +6061,7 @@ async function runDailyEmployment(): Promise<boolean> {
       }>(
         `SELECT id, created_by, city_id, desired_workers, wage, status, building_type, work_hours_per_day, work_points_done,
                 tile_x, tile_y, price, stock, occupants, wellbeing, rent,
+                chacara_daily_income, selected_stock_product_id,
                 school_class_size, school_min_student_qa, school_min_teacher_qa,
                 school_cycle_active
          FROM all_buildings`,
@@ -5968,7 +6081,14 @@ async function runDailyEmployment(): Promise<boolean> {
       );
       const averageTechniques = mapAverageWorkerTechniques(assignmentRows);
       const owed = getPayroll(
-        workplaces.map((row) => ({ id: row.id, ownerId: row.created_by, wage: row.wage })),
+        workplaces.map((row) => ({
+          id: row.id,
+          ownerId: row.created_by,
+          wage: RESIDENCES[row.building_type].fixedResidentWorkers &&
+              row.status === 'completed'
+            ? 0
+            : row.wage,
+        })),
         assignmentRows.map((row) => ({
           workplaceId: row.workplace_id,
           residenceId: row.residence_id,
@@ -5986,7 +6106,8 @@ async function runDailyEmployment(): Promise<boolean> {
       for (const residence of workplaces) {
         if (
           residence.status !== 'completed' ||
-          getResidenceDefinition(residence.building_type)?.kind !== 'residence'
+          getResidenceDefinition(residence.building_type)?.kind !== 'residence' ||
+          getResidenceDefinition(residence.building_type)?.chargesRent === false
         ) continue;
         const revenue = calculateDailyRentRevenue(residence.occupants, residence.rent);
         rentEntries.push({
@@ -6041,7 +6162,13 @@ async function runDailyEmployment(): Promise<boolean> {
             state.day,
             workplaces.map((building) => building.id),
             workplaces.map((building) =>
-              roundCurrency((workers.get(building.id) ?? 0) * building.wage),
+              roundCurrency(
+                (workers.get(building.id) ?? 0) *
+                  (RESIDENCES[building.building_type].fixedResidentWorkers &&
+                  building.status === 'completed'
+                    ? 0
+                    : building.wage),
+              ),
             ),
           ],
         );
@@ -6074,7 +6201,9 @@ async function runDailyEmployment(): Promise<boolean> {
         maximumWorkers: number;
       }[] = [];
       for (const site of workplaces) {
-        const count = workers.get(site.id) ?? 0;
+        const count = site.building_type === 'chacara'
+          ? site.occupants
+          : workers.get(site.id) ?? 0;
         if (site.status !== 'under_construction' || count === 0) continue;
         const needed = RESIDENCES[site.building_type].workPoints;
         const progress = advanceConstruction(
@@ -6199,6 +6328,8 @@ async function runDailyEmployment(): Promise<boolean> {
         }
       }, 0, true);
       try {
+      const marketAveragePrices = new Map<string, number>();
+      const averageCityIncomeByCityId = new Map<string, number>();
       await runStage('vendas', async () => {
       // Vendas da Cesta Básica: capacidade diária vem dos Work Points das lojas.
       const wageOf = new Map(workplaces.map((row) => [row.id, row.wage]));
@@ -6218,6 +6349,30 @@ async function runDailyEmployment(): Promise<boolean> {
           count: row.count,
         })),
       );
+      for (const building of workplaces) {
+        if (building.building_type === 'chacara') {
+          incomeByEmployedResident.set(building.id, building.chacara_daily_income);
+        }
+      }
+      const cityIncomeTotals = new Map<string, { income: number; employees: number }>();
+      for (const building of workplaces) {
+        if (getResidenceDefinition(building.building_type)?.kind !== 'residence') continue;
+        const employees = employedResidents.get(building.id) ?? 0;
+        if (employees === 0) continue;
+        const totals = cityIncomeTotals.get(building.city_id) ?? { income: 0, employees: 0 };
+        totals.income += (incomeByEmployedResident.get(building.id) ?? 0) * employees;
+        totals.employees += employees;
+        cityIncomeTotals.set(building.city_id, totals);
+      }
+      const cityAverageIncomeById = new Map(
+        [...cityIncomeTotals].map(([cityId, totals]) => [
+          cityId,
+          totals.employees > 0 ? totals.income / totals.employees : 0,
+        ]),
+      );
+      for (const [cityId, income] of cityAverageIncomeById) {
+        averageCityIncomeByCityId.set(cityId, income);
+      }
       const shopWorkplaces = workplaces.filter(
         (row) =>
           row.status === 'completed' &&
@@ -6283,6 +6438,7 @@ async function runDailyEmployment(): Promise<boolean> {
           : [];
       });
       const averagePrices = getCityProductAveragePrices(shops, monthlySales);
+      for (const [key, price] of averagePrices) marketAveragePrices.set(key, price);
       const homes = workplaces
         .filter(
           (row) =>
@@ -6615,11 +6771,12 @@ async function runDailyEmployment(): Promise<boolean> {
             charcoal_stock: number;
             sugarcane_stock: number;
             selected_input_product_id: string | null;
+            selected_stock_product_id: string | null;
             efficiency_penalty: number;
             production_progress: number;
           }>(
             `SELECT id, stock, stock_levels, tool_stock, wood_stock, iron_stock, charcoal_stock, sugarcane_stock,
-                    selected_input_product_id,
+                    selected_input_product_id, selected_stock_product_id,
                     efficiency_penalty, production_progress
              FROM all_buildings
              WHERE id = ANY($1::uuid[])`,
@@ -6654,14 +6811,20 @@ async function runDailyEmployment(): Promise<boolean> {
         penalty: number;
       }[] = [];
       const productionHistory: ProductionHistoryEntry[] = [];
+      const chacaraIncomeUpdates: { id: string; income: number }[] = [];
       for (const site of productiveSites) {
         const definition = getResidenceDefinition(site.building_type);
         if (!definition?.production) continue;
         const count = workers.get(site.id) ?? 0;
         const current = productionStateById.get(site.id);
         if (!current) continue;
+        const productionRule = getProductionRuleForBuilding(
+          site.building_type,
+          current.selected_stock_product_id,
+        );
+        if (!productionRule) continue;
         const usesTools =
-          Boolean(definition.toolCapacity) && definition.production.batchInputs?.tools === undefined;
+          Boolean(definition.toolCapacity) && productionRule.batchInputs?.tools === undefined;
         const demand = usesTools ? rollToolDemand(count, Math.random, definition.toolDemandPerWorker) : 0;
         const demandMet = current.tool_stock >= demand;
         const penalty = usesTools
@@ -6679,7 +6842,7 @@ async function runDailyEmployment(): Promise<boolean> {
           site.building_type === 'farm_dairy' ? getDairyFarmEfficiency(month) : 1;
         const batchProductId = definition.selectableInputProductIds
           ? current.selected_input_product_id
-          : definition.production.batchStockProductId;
+          : productionRule.batchStockProductId;
         const batchStock = batchProductId === 'sugarcane'
           ? current.sugarcane_stock
           : inputStocksByBuilding.get(site.id)?.get(batchProductId ?? '') ?? 0;
@@ -6687,11 +6850,17 @@ async function runDailyEmployment(): Promise<boolean> {
         for (const productId of Object.keys(definition.inputCapacities ?? {})) {
           inputStocks[productId] ??= 0;
         }
-        const result = planProduction(definition.production, {
+        const result = planProduction(productionRule, {
           progress: current.production_progress,
           workPoints: generatedPoints * seasonalEfficiency,
           penalty,
-          freeSpace: getStockCapacity(definition, 'stock', current.stock_levels) - current.stock,
+          freeSpace:
+            getStockCapacity(
+              definition,
+              'stock',
+              current.stock_levels,
+              current.selected_stock_product_id,
+            ) - current.stock,
           wood: current.wood_stock,
           iron: current.iron_stock,
           charcoal: current.charcoal_stock,
@@ -6723,10 +6892,35 @@ async function runDailyEmployment(): Promise<boolean> {
         });
         productionHistory.push({
           buildingId: site.id,
+          productId: getSelectedOutputProductId(
+            site.building_type,
+            current.selected_stock_product_id,
+          ) ?? undefined,
           workPoints: generatedPoints * seasonalEfficiency,
           produced: result.units,
           efficiency: (100 - penalty) * seasonalEfficiency,
+          ...(site.building_type === 'chacara'
+            ? { workPointsPerUnit: productionRule.workPointsPerUnit }
+            : {}),
         });
+        if (site.building_type === 'chacara') {
+          const outputProductId = getSelectedOutputProductId(
+            site.building_type,
+            current.selected_stock_product_id,
+          );
+          if (!outputProductId) {
+            throw new Error(`A Chácara ${site.id} não tem um produto de saída configurado.`);
+          }
+          chacaraIncomeUpdates.push({
+            id: site.id,
+            income: getChacaraDailyPerCapitaIncome(
+              result.units,
+              marketAveragePrices.get(getCityProductKey(site.city_id, outputProductId)) ?? null,
+              averageCityIncomeByCityId.get(site.city_id) ?? null,
+              site.occupants,
+            ),
+          });
+        }
       }
       if (productionUpdates.length > 0) {
         await client.query(
@@ -6820,6 +7014,19 @@ async function runDailyEmployment(): Promise<boolean> {
             throw new Error('O estoque de insumos mudou durante a produção diária.');
           }
         }
+        changed = true;
+      }
+      if (chacaraIncomeUpdates.length > 0) {
+        await client.query(
+          `UPDATE all_buildings AS building
+           SET chacara_daily_income = updates.income
+           FROM UNNEST($1::uuid[], $2::numeric[]) AS updates(id, income)
+           WHERE building.id = updates.id`,
+          [
+            chacaraIncomeUpdates.map((update) => update.id),
+            chacaraIncomeUpdates.map((update) => update.income),
+          ],
+        );
         changed = true;
       }
       await logProductionBatch(client, state.day, productionHistory);
@@ -6920,6 +7127,7 @@ async function runDailyEmployment(): Promise<boolean> {
         }
         farmHistory.push({
           buildingId: farm.id,
+          productId: RESIDENCES[farm.building_type].stockProductId,
           workPoints: farmPoints,
           produced: farmProduced,
           efficiency: getDailyWorkRatio(farmPoints, cropRule.dailyWorkPoints) * 100,
@@ -7015,6 +7223,7 @@ async function runDailyEmployment(): Promise<boolean> {
         charcoal_stock: number;
         sugarcane_stock: number;
         selected_input_product_id: string | null;
+        selected_stock_product_id: string | null;
         input_stocks: Record<string, number>;
         galpao_collect_active: boolean;
       };
@@ -7043,7 +7252,8 @@ async function runDailyEmployment(): Promise<boolean> {
           definition.kind === 'resource' ||
           definition.kind === 'workshop' ||
           definition.kind === 'industry' ||
-          definition.kind === 'shop',
+          definition.kind === 'shop' ||
+          Boolean(definition.selectableOutputProducts),
         )
         .map(([type]) => type);
       type ActiveBuildingRow = {
@@ -7060,6 +7270,7 @@ async function runDailyEmployment(): Promise<boolean> {
         charcoal_stock: number;
         sugarcane_stock: number;
         selected_input_product_id: string | null;
+        selected_stock_product_id: string | null;
         galpao_collect_active: boolean;
       };
       const { rows: activeBuildingRows } = activeWarehouseIds.length > 0
@@ -7068,7 +7279,8 @@ async function runDailyEmployment(): Promise<boolean> {
                     building.building_type, building.stock, building.stock_levels,
                     building.tool_stock, building.wood_stock, building.iron_stock,
                     building.charcoal_stock, building.sugarcane_stock,
-                    building.selected_input_product_id, building.galpao_collect_active
+                    building.selected_input_product_id, building.selected_stock_product_id,
+                    building.galpao_collect_active
              FROM all_buildings building
              WHERE building.status = 'completed'
                AND building.building_type = ANY($2::text[])
@@ -7090,7 +7302,8 @@ async function runDailyEmployment(): Promise<boolean> {
                     building.stock_levels,
                     building.tool_stock, building.wood_stock, building.iron_stock,
                     building.charcoal_stock, building.sugarcane_stock,
-                    building.selected_input_product_id, building.galpao_collect_active
+                    building.selected_input_product_id, building.selected_stock_product_id,
+                    building.galpao_collect_active
              FROM all_buildings building
              JOIN building_warehouse_links link ON link.building_id = building.id
              WHERE link.warehouse_id = ANY($1::uuid[]) AND building.status = 'completed'
@@ -7136,6 +7349,7 @@ async function runDailyEmployment(): Promise<boolean> {
         sugarcaneStock: number;
         inputStocks: Record<string, number>;
         selectedInputProductId: string | null;
+        selectedOutputProductId: string | null;
         stockLevels: StockLevels;
       };
       const linkedStateById = new Map<string, LinkedBuildingState>();
@@ -7152,6 +7366,7 @@ async function runDailyEmployment(): Promise<boolean> {
             sugarcaneStock: building.sugarcane_stock,
             inputStocks: {},
             selectedInputProductId: building.selected_input_product_id,
+            selectedOutputProductId: building.selected_stock_product_id,
             stockLevels: building.stock_levels,
             input_stocks: {},
           });
@@ -7172,6 +7387,7 @@ async function runDailyEmployment(): Promise<boolean> {
           sugarcaneStock: building.sugarcane_stock,
           inputStocks: {},
           selectedInputProductId: building.selected_input_product_id,
+          selectedOutputProductId: building.selected_stock_product_id,
           stockLevels: building.stock_levels,
           input_stocks: {},
         });
@@ -7445,6 +7661,7 @@ async function runDailyEmployment(): Promise<boolean> {
         sugarcaneStock: building.sugarcaneStock,
         inputStocks: building.inputStocks,
         selectedInputProductId: building.selectedInputProductId,
+        selectedOutputProductId: building.selectedOutputProductId,
         stockLevels: building.stockLevels,
       });
 
@@ -8243,6 +8460,11 @@ async function runDailyEmployment(): Promise<boolean> {
           building.status === 'completed' &&
           getResidenceDefinition(building.type)?.kind === 'residence',
       );
+      const fixedResidentWorkplaceIds = new Set(
+        completedResidences
+          .filter((building) => RESIDENCES[building.type].fixedResidentWorkers)
+          .map((building) => building.id),
+      );
       const activeResidentsByResidence = await getActiveResidentCounts(client);
       const { rows: extraordinaryWorkers } = await client.query<{
         id: string;
@@ -8327,7 +8549,9 @@ async function runDailyEmployment(): Promise<boolean> {
             x: building.x,
             y: building.y,
             occupants: building.occupants,
-            availableWorkers: activeResidentsByResidence.get(building.id) ?? 0,
+            availableWorkers: fixedResidentWorkplaceIds.has(building.id)
+              ? 0
+              : activeResidentsByResidence.get(building.id) ?? 0,
             wellbeing: building.wellbeing,
             internalAppeal: appeal.internalAppeal,
             technique: getWorkerTechnique(building.wellbeing),
@@ -8350,7 +8574,7 @@ async function runDailyEmployment(): Promise<boolean> {
       const residencesById = new Map(residences.map((residence) => [residence.id, residence]));
       const extraordinaryEmploymentResidences = extraordinaryWorkers.flatMap((worker) => {
         const home = residencesById.get(worker.residence_id);
-        return home
+        return home && !fixedResidentWorkplaceIds.has(home.id)
           ? [{
               ...home,
               id: `${home.id}:${worker.id}`,
@@ -8370,8 +8594,19 @@ async function runDailyEmployment(): Promise<boolean> {
         workplaces,
         extraordinaryEmploymentResidences,
       );
+      const fixedAssignments: JobAssignment[] = completedResidences.flatMap((building) => {
+        if (!fixedResidentWorkplaceIds.has(building.id)) return [];
+        const count = activeResidentsByResidence.get(building.id) ?? 0;
+        return count > 0
+          ? [{ workplaceId: building.id, residenceId: building.id, count }]
+          : [];
+      });
       const combinedAssignments = new Map<string, JobAssignment>();
-      for (const assignment of [...extraordinaryAssignments, ...ordinaryAssignments]) {
+      for (const assignment of [
+        ...extraordinaryAssignments,
+        ...ordinaryAssignments,
+        ...fixedAssignments,
+      ]) {
         const key = `${assignment.workplaceId}:${assignment.residenceId}`;
         const current = combinedAssignments.get(key);
         combinedAssignments.set(key, {
@@ -8381,6 +8616,11 @@ async function runDailyEmployment(): Promise<boolean> {
       }
       const assignments = [...combinedAssignments.values()];
       const extraordinaryWorkplaceById = new Map<string, string>();
+      for (const worker of extraordinaryWorkers) {
+        if (fixedResidentWorkplaceIds.has(worker.residence_id)) {
+          extraordinaryWorkplaceById.set(worker.id, worker.residence_id);
+        }
+      }
       for (const assignment of extraordinaryAssignments) {
         if (assignment.workerId) {
           extraordinaryWorkplaceById.set(assignment.workerId, assignment.workplaceId);
@@ -9700,8 +9940,8 @@ async function createResidentialBuilding(
     const { rows } = await client.query<ResidentialBuildingRow>(
       `INSERT INTO all_buildings
          (id, building_type, building_number, tile_x, tile_y, city_id, status, completed_at, created_by,
-          selected_input_product_id, wage, price)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $7 = 'completed' THEN clock_timestamp() ELSE NULL END, $8, $9, GREATEST(10, $10), $11)
+          selected_input_product_id, selected_stock_product_id, wage, price, rent)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $7 = 'completed' THEN clock_timestamp() ELSE NULL END, $8, $9, $10, GREATEST(10, $11), $12, $13)
        RETURNING ${ALL_BUILDING_COLUMNS}`,
       [
         buildingId,
@@ -9713,8 +9953,10 @@ async function createResidentialBuilding(
         isFirstWarehouse ? 'completed' : 'under_construction',
         userId,
         definition.defaultInputProductId ?? null,
+        definition.defaultOutputProductId ?? null,
         city.minimumWage,
         definition.defaultPrice ?? 10,
+        definition.chargesRent === false ? 0 : 10,
       ],
     );
     let createdBuilding = rows[0];
@@ -10302,14 +10544,14 @@ async function start() {
            UNION ALL
            SELECT building.created_by AS player_id,
                   building.building_type,
-                  NULL::text AS product_id,
+                  history.product_id,
                   'production'::text AS activity,
                   SUM(history.produced)::text AS quantity
            FROM production_history history
            JOIN all_buildings building ON building.id = history.building_id
            WHERE history.day BETWEEN $1::date - ($2::integer - 1) AND $1::date
              AND history.produced > 0
-           GROUP BY building.created_by, building.building_type`,
+           GROUP BY building.created_by, building.building_type, history.product_id`,
           [worldDay, periodDays],
         ),
         pool.query<{ player_id: string; income: string; expenses: string }>(
@@ -10480,7 +10722,9 @@ async function start() {
           throw new Error('O histórico de atividade contém uma quantidade inválida.');
         }
         const productId = row.product_id ??
-          getResidenceDefinition(row.building_type)?.stockProductId;
+          (isPlayerBuildableConstructionType(row.building_type)
+            ? getSelectedOutputProductId(row.building_type, null)
+            : null);
         if (!productId) {
           throw new Error(`Não há produto associado à atividade de ${row.building_type}.`);
         }
@@ -10739,7 +10983,11 @@ async function start() {
           `WITH product_ids AS (
              SELECT UNNEST($6::text[]) AS product_id
            ), production AS (
-             SELECT definition.stock_product_id AS product_id,
+             SELECT COALESCE(
+                      history.product_id,
+                      building.selected_stock_product_id,
+                      definition.stock_product_id
+                    ) AS product_id,
                     SUM(history.produced)::text AS quantity
              FROM production_history history
              JOIN all_buildings building ON building.id = history.building_id
@@ -10749,7 +10997,11 @@ async function start() {
              WHERE building.created_by = $1
                AND history.day BETWEEN $2::date - ($3::integer - 1) AND $2::date
                AND ($7::uuid IS NULL OR building.city_id = $7)
-             GROUP BY definition.stock_product_id
+             GROUP BY COALESCE(
+                        history.product_id,
+                        building.selected_stock_product_id,
+                        definition.stock_product_id
+                      )
            ), trades AS (
              SELECT history.product_id,
                     SUM(history.quantity) FILTER (
@@ -10905,6 +11157,7 @@ async function start() {
         pool.query<{
           id: string;
           building_type: ResidenceType;
+          selected_stock_product_id: string | null;
           status: ResidentialBuilding['status'];
           building_number: number;
           tile_x: number;
@@ -10925,7 +11178,8 @@ async function start() {
           employee_expense: string;
           produced: string;
         }>(
-          `SELECT building.id, building.building_type, building.status, building.building_number,
+          `SELECT building.id, building.building_type, building.selected_stock_product_id,
+                  building.status, building.building_number,
                   building.tile_x, building.tile_y, building.desired_workers,
                   building.fixed_desired_workers, building.desired_workers_by_work_points,
                   building.desired_work_points_per_day, building.max_work_points_enabled,
@@ -11095,6 +11349,7 @@ async function start() {
         ),
         pool.query<{
           building_type: ResidenceType;
+          selected_stock_product_id: string | null;
           stock: number;
           tool_stock: number;
           wood_stock: number;
@@ -11102,7 +11357,7 @@ async function start() {
           charcoal_stock: number;
           sugarcane_stock: number;
         }>(
-          `SELECT building_type, stock, tool_stock, wood_stock, iron_stock,
+          `SELECT building_type, selected_stock_product_id, stock, tool_stock, wood_stock, iron_stock,
                   charcoal_stock, sugarcane_stock
            FROM all_buildings
            WHERE created_by = $1
@@ -11332,8 +11587,13 @@ async function start() {
         addInventory(row.product_id, Number(row.quantity));
       }
       for (const row of assetBuildingsResult.rows) {
-        const definition = getResidenceDefinition(row.building_type);
-        addInventory(definition?.stockProductId, row.stock);
+        addInventory(
+          getSelectedOutputProductId(
+            row.building_type,
+            row.selected_stock_product_id,
+          ) ?? undefined,
+          row.stock,
+        );
         addInventory('tools', row.tool_stock);
         addInventory('wood', row.wood_stock);
         addInventory('iron', row.iron_stock);
@@ -11545,7 +11805,10 @@ async function start() {
           minimumWorkerTechnique: row.minimum_worker_technique,
           employeeExpense: Number(row.employee_expense),
           produced: Number(row.produced),
-          stockProductId: getResidenceDefinition(row.building_type)?.stockProductId ?? null,
+          stockProductId: getSelectedOutputProductId(
+            row.building_type,
+            row.selected_stock_product_id,
+          ) ?? null,
         })).sort((first, second) =>
           RESIDENCES[first.type].name.localeCompare(RESIDENCES[second.type].name, 'pt-BR') ||
           first.buildingNumber - second.buildingNumber,
@@ -12279,8 +12542,11 @@ async function start() {
         `WITH selected AS (
            SELECT building.id, building.created_by, building.city_id, building.tile_x, building.tile_y,
                   building.building_type, building.rent, building.occupants,
-                  COALESCE(SUM(assignments.count * workplace.wage), 0)::float8
-                    / GREATEST(building.occupants, 1) AS daily_income,
+                  CASE WHEN building.building_type = 'chacara'
+                       THEN building.chacara_daily_income
+                       ELSE COALESCE(SUM(assignments.count * workplace.wage), 0)::float8
+                         / GREATEST(building.occupants, 1)
+                  END AS daily_income,
                   COALESCE(product_totals.monthly_products_cost, 0)::float8 AS monthly_products_cost,
                   COALESCE(product_totals.product_contributions, '[]'::jsonb) AS product_contributions
            FROM all_buildings building
@@ -12323,6 +12589,10 @@ async function start() {
         response.status(row ? 400 : 404).json({ error: row ? 'not_a_residence' : 'residence_not_found' });
         return;
       }
+      if (isRentSimulation && RESIDENCES[row.building_type].chargesRent === false) {
+        response.status(400).json({ error: 'rent_not_supported' });
+        return;
+      }
       if (isRentSimulation && row.created_by !== authenticatedUserIds.get(request)) {
         response.status(403).json({ error: 'residence_not_owned' });
         return;
@@ -12352,10 +12622,12 @@ async function start() {
         tile_x: number;
         tile_y: number;
         occupants: number;
+        chacara_daily_income: number;
         employed: number;
         payroll: number;
       }>(
         `SELECT home.id, home.building_type, home.tile_x, home.tile_y, home.occupants,
+                home.chacara_daily_income,
                 COALESCE(SUM(assignments.count), 0)::int AS employed,
                 COALESCE(SUM(assignments.count * workplace.wage), 0)::float8 AS payroll
          FROM all_buildings home
@@ -12369,7 +12641,14 @@ async function start() {
       );
       const cityEmployees = cityResidences.reduce((total, home) => total + home.employed, 0);
       const cityAverageSalary = cityEmployees > 0
-        ? cityResidences.reduce((total, home) => total + home.payroll, 0) / cityEmployees
+        ? cityResidences.reduce(
+            (total, home) =>
+              total +
+              (home.building_type === 'chacara'
+                ? home.chacara_daily_income * home.employed
+                : home.payroll),
+            0,
+          ) / cityEmployees
         : 0;
       const { rows: workplaceRows } = await pool.query<{
         building_type: ResidenceType;
@@ -12420,7 +12699,9 @@ async function start() {
           occupants: home.occupants,
           employed: home.employed,
           capacity: RESIDENCES[home.building_type].capacity,
-          salaryAverage: home.employed > 0 ? home.payroll / home.employed : 0,
+          salaryAverage: home.building_type === 'chacara'
+            ? home.chacara_daily_income
+            : home.employed > 0 ? home.payroll / home.employed : 0,
           cityAverageSalary,
           constructionAppeal: RESIDENCES[home.building_type].localAppeal,
         })),
@@ -14762,7 +15043,11 @@ async function start() {
         }
         const definition = getResidenceDefinition(building.building_type);
         const slot = definition &&
-          getStockCapacitySlots(definition, building.selected_input_product_id)
+          getStockCapacitySlots(
+            definition,
+            building.selected_input_product_id,
+            building.selected_stock_product_id,
+          )
             .find((candidate) => candidate.key === stockKey);
         if (!definition || !slot) {
           await client.query('ROLLBACK');
@@ -14780,6 +15065,7 @@ async function start() {
           definition,
           slot.key,
           { ...building.stock_levels, [slot.key]: targetLevel },
+          building.selected_stock_product_id,
         );
         if (
           direction === 'downgrade' &&
@@ -15394,6 +15680,11 @@ async function start() {
           response.status(404).json({ error: 'residence_not_found' });
           return;
         }
+        if (RESIDENCES[residence.building_type].chargesRent === false) {
+          await client.query('ROLLBACK');
+          response.status(409).json({ error: 'rent_not_supported' });
+          return;
+        }
         if (
           residence.created_by !== userId ||
           !RESIDENCE_BUILDING_TYPES.includes(residence.building_type)
@@ -15429,7 +15720,7 @@ async function start() {
              WHERE city_id = $1
                AND status = 'completed'
                AND building_type = ANY($2::text[])`,
-            [residence.city_id, RESIDENCE_BUILDING_TYPES],
+            [residence.city_id, RENT_CHARGING_RESIDENCE_TYPES],
           );
           const cityAverageRent = averageRentRows[0]?.city_average_rent;
           if (
@@ -16243,6 +16534,83 @@ async function start() {
     })().catch((error: unknown) => {
       console.error('Não foi possível iniciar a troca de matéria-prima:', error);
       response.status(503).json({ error: 'input_product_update_unavailable' });
+    });
+  });
+  app.patch('/api/residential-buildings/:id/output-product', requireAuth, (request, response) => {
+    const userId = authenticatedUserIds.get(request);
+    if (!residenceIdPattern.test(request.params.id) || !userId) {
+      response.status(!userId ? 401 : 400).json({ error: !userId ? 'unauthorized' : 'invalid_residence' });
+      return;
+    }
+
+    void (async () => {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
+        const { rows: buildings } = await client.query<{
+          building_type: ResidenceType;
+          created_by: string;
+          status: string;
+        }>(
+          `SELECT building_type, created_by, status
+           FROM all_buildings
+           WHERE id = $1 FOR UPDATE`,
+          [request.params.id],
+        );
+        const existing = buildings[0];
+        if (!existing) {
+          await client.query('ROLLBACK');
+          response.status(404).json({ error: 'residence_not_found' });
+          return;
+        }
+        if (existing.created_by !== userId) {
+          await client.query('ROLLBACK');
+          response.status(403).json({ error: 'residence_not_owned' });
+          return;
+        }
+        const productId = parseOutputProductSelection(existing.building_type, request.body);
+        if (!productId) {
+          await client.query('ROLLBACK');
+          response.status(400).json({ error: 'invalid_output_product' });
+          return;
+        }
+        if (existing.status !== 'completed') {
+          await client.query('ROLLBACK');
+          response.status(409).json({ error: 'building_not_completed' });
+          return;
+        }
+        await client.query(
+          `UPDATE all_buildings
+           SET selected_stock_product_id = $2,
+               stock = 0,
+               production_progress = 0
+           WHERE id = $1`,
+          [request.params.id, productId],
+        );
+        const { rows } = await client.query<ResidentialBuildingRow>(
+          `SELECT ${ALL_BUILDING_COLUMNS}
+           FROM all_buildings
+           WHERE id = $1`,
+          [request.params.id],
+        );
+        await client.query('COMMIT');
+        response.json(mapResidentialBuilding(rows[0]));
+        void publishCities().catch((error: unknown) => {
+          console.error('O produto da Chácara foi atualizado, mas a publicação do mundo falhou:', error);
+        });
+      } catch (error) {
+        await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+          console.error('Não foi possível reverter a troca de produto da Chácara:', rollbackError);
+        });
+        console.error('Não foi possível trocar o produto da Chácara:', error);
+        response.status(503).json({ error: 'output_product_update_unavailable' });
+      } finally {
+        client.release();
+      }
+    })().catch((error: unknown) => {
+      console.error('Não foi possível iniciar a troca de produto da Chácara:', error);
+      response.status(503).json({ error: 'output_product_update_unavailable' });
     });
   });
   app.put('/api/residential-buildings/:id/farm-automation', requireAuth, (request, response) => {

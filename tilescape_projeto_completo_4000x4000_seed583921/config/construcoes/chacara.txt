@@ -1,0 +1,39 @@
+{
+  "type": "chacara",
+  "kind": "residence",
+  "requiredZone": "rural",
+  "requiresRoad": true,
+  "name": "Chácara",
+  "asset": "/buildings/farms/chacara.jxl",
+  "width": 4,
+  "height": 4,
+  "capacity": 4,
+  "localAppeal": 20,
+  "cost": {
+    "wood": 30,
+    "stone": 20
+  },
+  "workPoints": 1000,
+  "maxWorkers": 0,
+  "stockProduct": "Arroz",
+  "stockProductId": "rice",
+  "stockCapacity": 30,
+  "defaultOutputProductId": "rice",
+  "selectableOutputProducts": {
+    "rice": { "workPointsPerUnit": 280, "stockCapacity": 30 },
+    "wheat": { "workPointsPerUnit": 280, "stockCapacity": 30 },
+    "barley": { "workPointsPerUnit": 280, "stockCapacity": 30 },
+    "corn": { "workPointsPerUnit": 280, "stockCapacity": 30 },
+    "potato": { "workPointsPerUnit": 280, "stockCapacity": 30 },
+    "fish": { "workPointsPerUnit": 252, "stockCapacity": 40 },
+    "red_meat": { "workPointsPerUnit": 260, "stockCapacity": 40 },
+    "milk": { "workPointsPerUnit": 10, "stockCapacity": 900 }
+  },
+  "fixedResidentWorkers": true,
+  "allowResidentEducation": false,
+  "chargesRent": false,
+  "production": {
+    "mode": "chance",
+    "workPointsPerUnit": 280
+  }
+}

@@ -1,6 +1,7 @@
 import { PRODUCTS } from './product.js';
 import {
   canStoreProduct,
+  getSelectedOutputProductId,
   isWarehouseExtension,
   getResidenceDefinition,
   RESIDENCES,
@@ -36,6 +37,7 @@ export interface LogisticsLink {
   inputStocks?: Readonly<Record<string, number>>;
   stockLevels?: StockLevels;
   selectedInputProductId?: string | null;
+  selectedOutputProductId?: string | null;
 }
 
 export function applyTransferToLinkedBuilding(
@@ -234,8 +236,10 @@ export function parseWarehouseLink(
 }
 
 export function canLinkToWarehouse(type: string): boolean {
-  const kind = getResidenceDefinition(type)?.kind;
+  const definition = getResidenceDefinition(type);
+  const kind = definition?.kind;
   return (
+    Boolean(definition?.selectableOutputProducts) ||
     kind === 'farm' ||
     kind === 'shop' ||
     kind === 'fishery' ||
@@ -383,7 +387,10 @@ export function planTransfersDetailed(
     proportionalStockLimit?: number,
   ) => {
     const definition = getResidenceDefinition(link.type);
-    const product = PRODUCTS.find((item) => item.id === (input ?? definition?.stockProductId));
+    const productId = input ?? (definition
+      ? getSelectedOutputProductId(link.type, link.selectedOutputProductId)
+      : null);
+    const product = PRODUCTS.find((item) => item.id === productId);
     if (
       !definition ||
       !product ||
@@ -419,7 +426,12 @@ export function planTransfersDetailed(
       : input
         ? `input:${input}` as const
         : 'stock';
-    const capacity = getStockCapacity(definition, capacityKey, link.stockLevels);
+    const capacity = getStockCapacity(
+      definition,
+      capacityKey,
+      link.stockLevels,
+      link.selectedOutputProductId,
+    );
     const inWarehouse = stock.get(product.id) ?? 0;
     const unitDemand = getTransportDemand(product.id, 1);
     const affordable = Math.floor(points / unitDemand + 1e-9);
@@ -474,7 +486,8 @@ export function planTransfersDetailed(
         kind === 'fishery' ||
         kind === 'resource' ||
         kind === 'workshop' ||
-        kind === 'industry'
+        kind === 'industry' ||
+        Boolean(getResidenceDefinition(link.type)?.selectableOutputProducts)
       ) {
         move(link, 'out');
       }
@@ -699,14 +712,13 @@ export function planWarehouseExtensionCollection(
   for (const source of [...sources].sort((a, b) => a.buildingId.localeCompare(b.buildingId))) {
     if (source.type === 'galpao' && source.galpaoCollectActive) continue;
 
-    const sourceDefinition = getResidenceDefinition(source.type);
     const isWarehouse = source.type === 'warehouse';
     const isExtension = isWarehouseExtension(source.type);
     for (const productId of allowedProductIds) {
       if (
         !isWarehouse &&
         !isExtension &&
-        sourceDefinition?.stockProductId !== productId
+        getSelectedOutputProductId(source.type, source.selectedOutputProductId) !== productId
       ) {
         continue;
       }

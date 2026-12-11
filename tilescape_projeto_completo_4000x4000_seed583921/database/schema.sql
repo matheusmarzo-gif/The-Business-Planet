@@ -272,7 +272,7 @@ ALTER TABLE all_buildings
   ALTER COLUMN wage TYPE NUMERIC(12, 2) USING wage::numeric(12, 2),
   ALTER COLUMN rent TYPE NUMERIC(12, 2) USING rent::numeric(12, 2),
   ADD CONSTRAINT all_buildings_wage_check CHECK (wage BETWEEN 0 AND 100000),
-  ADD CONSTRAINT all_buildings_rent_check CHECK (rent BETWEEN 0.01 AND 100000);
+  ADD CONSTRAINT all_buildings_rent_check CHECK (rent BETWEEN 0 AND 100000);
 ALTER TABLE all_buildings
   ADD COLUMN IF NOT EXISTS occupants INTEGER NOT NULL DEFAULT 0 CHECK (occupants >= 0);
 ALTER TABLE all_buildings
@@ -407,7 +407,10 @@ ALTER TABLE all_buildings
   ADD COLUMN IF NOT EXISTS iron_stock INTEGER NOT NULL DEFAULT 0 CHECK (iron_stock >= 0),
   ADD COLUMN IF NOT EXISTS charcoal_stock INTEGER NOT NULL DEFAULT 0 CHECK (charcoal_stock >= 0),
   ADD COLUMN IF NOT EXISTS sugarcane_stock INTEGER NOT NULL DEFAULT 0 CHECK (sugarcane_stock >= 0),
-  ADD COLUMN IF NOT EXISTS selected_input_product_id TEXT;
+  ADD COLUMN IF NOT EXISTS selected_input_product_id TEXT,
+  ADD COLUMN IF NOT EXISTS selected_stock_product_id TEXT,
+  ADD COLUMN IF NOT EXISTS chacara_daily_income NUMERIC(20, 2) NOT NULL DEFAULT 0
+    CHECK (chacara_daily_income >= 0);
 
 CREATE TABLE IF NOT EXISTS building_input_stock (
   building_id UUID NOT NULL REFERENCES all_buildings (id) ON DELETE CASCADE,
@@ -426,7 +429,7 @@ ALTER TABLE all_buildings
       'house_poor1', 'house_poor2', 'house_poor3',
       'house_middle', 'house_middle2', 'house_middle3',
       'house_high', 'house_high2', 'house_high3',
-      'farm_rice', 'farm_potato', 'farm_wheat', 'farm_barley', 'farm_corn',
+      'chacara', 'farm_rice', 'farm_potato', 'farm_wheat', 'farm_barley', 'farm_corn',
       'farm_cattle', 'farm_dairy', 'farm_cane', 'farm_spices', 'farm_vegetables',
       'farm_fruit', 'farm_cocoa', 'farm_sheep', 'farm_cotton',
       'farm_olive', 'farm_tobacco', 'farm_grape',
@@ -712,6 +715,7 @@ CREATE TABLE IF NOT EXISTS warehouse_demand (
 CREATE TABLE IF NOT EXISTS production_history (
   building_id UUID NOT NULL REFERENCES all_buildings (id) ON DELETE CASCADE,
   day DATE NOT NULL,
+  product_id TEXT,
   work_points DOUBLE PRECISION NOT NULL DEFAULT 0 CHECK (work_points >= 0),
   produced DOUBLE PRECISION NOT NULL DEFAULT 0 CHECK (produced >= 0),
   produced_total DOUBLE PRECISION NOT NULL DEFAULT 0 CHECK (produced_total >= 0),
@@ -722,6 +726,9 @@ CREATE TABLE IF NOT EXISTS production_history (
   ),
   PRIMARY KEY (building_id, day)
 );
+
+ALTER TABLE production_history
+  ADD COLUMN IF NOT EXISTS product_id TEXT;
 
 ALTER TABLE production_history
   ADD COLUMN IF NOT EXISTS produced_total DOUBLE PRECISION

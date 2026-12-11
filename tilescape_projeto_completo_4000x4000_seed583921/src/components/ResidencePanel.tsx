@@ -16,6 +16,8 @@ import {
   WORKER_SEARCH_RADIUS,
   RESIDENCES,
   getMaxRentForCityPopulation,
+  getProductionRuleForBuilding,
+  getSelectedOutputProductId,
   supportsLocalDemand,
   getMaxWorkPointsMode,
   getResidentialBuildingName,
@@ -111,6 +113,7 @@ interface ResidencePanelProps {
     minimumWorkerTechnique: number;
   }) => Promise<number>;
   onSaveInputProduct: (productId: string) => void;
+  onSaveOutputProduct: (productId: string) => void;
   onOpenWarehouse: () => void;
   warehouseStock: ReadonlyMap<string, number>;
   warehouseGalpaoStock: ReadonlyMap<string, number>;
@@ -182,6 +185,7 @@ type PanelDetailRow =
 function getProductionDescription(
   type: ResidenceType,
   selectedInputProductId: string | null,
+  selectedOutputProductId: string | null,
 ): string | null {
   const definition = RESIDENCES[type];
   if (definition.kind === 'farm') {
@@ -212,9 +216,12 @@ function getProductionDescription(
     return `Não fabrica produtos: os Work Points dos funcionários são usados no transporte de mercadorias; cada carga consome ${number.format(GAME_RULES.transport.workPointsPerCubicMeter)} Work Points por m³ e ${number.format(GAME_RULES.transport.workPointsPerKilogram)} por kg.`;
   }
 
-  const rule = definition.production;
+  const rule = getProductionRuleForBuilding(type, selectedOutputProductId);
   if (!rule || !definition.stockProduct) return null;
-  const product = definition.stockProduct.toLocaleLowerCase('pt-BR');
+  const outputProductId = getSelectedOutputProductId(type, selectedOutputProductId);
+  const product = (
+    PRODUCTS.find(({ id }) => id === outputProductId)?.name ?? definition.stockProduct
+  ).toLocaleLowerCase('pt-BR');
   if (rule.mode === 'batch') {
     const batchProductId = definition.selectableInputProductIds
       ? selectedInputProductId ?? definition.defaultInputProductId
@@ -263,6 +270,7 @@ export default function ResidencePanel({
   onSimulateSale,
   onSimulateHiring,
   onSaveInputProduct,
+  onSaveOutputProduct,
   onOpenWarehouse,
   warehouseStock,
   warehouseGalpaoStock,
@@ -294,6 +302,7 @@ export default function ResidencePanel({
   const schoolRule = isSchoolType(building.type) ? SCHOOL_RULES[building.type] : undefined;
   const isSchool = definition.kind === 'school' && schoolRule !== undefined;
   const isResidence = definition.kind === 'residence';
+  const isChacara = building.type === 'chacara';
   const isFarm = !isResidence && !isSchool;
   const [wage, setWage] = useState(String(building.wage));
   const [wageByTechnique, setWageByTechnique] = useState(building.wageByTechnique);
@@ -352,6 +361,9 @@ export default function ResidencePanel({
   const [inputProductId, setInputProductId] = useState(
     building.selectedInputProductId ?? definition.defaultInputProductId ?? '',
   );
+  const [outputProductId, setOutputProductId] = useState(
+    building.selectedOutputProductId ?? definition.defaultOutputProductId ?? '',
+  );
   const [isFarmAdvancedOpen, setIsFarmAdvancedOpen] = useState(false);
   const [farmAutomation, setFarmAutomation] = useState<FarmAutomationSettings>(building.farmAutomation);
   const [galpaoCollectionActive, setGalpaoCollectionActive] = useState(
@@ -408,6 +420,11 @@ export default function ResidencePanel({
   useEffect(() => {
     setInputProductId(building.selectedInputProductId ?? definition.defaultInputProductId ?? '');
   }, [building.id, building.selectedInputProductId, definition.defaultInputProductId]);
+  useEffect(() => {
+    setOutputProductId(
+      building.selectedOutputProductId ?? definition.defaultOutputProductId ?? '',
+    );
+  }, [building.id, building.selectedOutputProductId, definition.defaultOutputProductId]);
   useEffect(() => {
     setGalpaoCollectionActive(building.galpaoCollectActive ?? false);
   }, [building.id, building.galpaoCollectActive]);
@@ -560,6 +577,7 @@ export default function ResidencePanel({
   const productionDescription = getProductionDescription(
     building.type,
     building.selectedInputProductId,
+    building.selectedOutputProductId ?? null,
   );
   const maxDesiredWorkers = getMaxDesiredWorkers(building.type, building.status);
   const openJobs = Math.max(0, Math.min(building.desiredWorkers, maxDesiredWorkers) - building.employed);
@@ -614,12 +632,20 @@ export default function ResidencePanel({
   const stockRows: PanelDetailRow[] = getStockCapacitySlots(
     definition,
     building.selectedInputProductId,
+    building.selectedOutputProductId,
   ).map(({ key }) => {
     const level = getStockLevel(building.stockLevels, key);
     const productId = key.startsWith('input:') ? key.slice('input:'.length) : null;
     const product = productId ? PRODUCTS.find((entry) => entry.id === productId) : null;
+    const outputProductId = getSelectedOutputProductId(
+      building.type,
+      building.selectedOutputProductId,
+    );
+    const outputProduct = outputProductId
+      ? PRODUCTS.find(({ id }) => id === outputProductId)
+      : undefined;
     const label = key === 'stock'
-      ? `Estoque de ${definition.stockProduct ?? 'produto'}`
+      ? `Estoque de ${outputProduct?.name ?? definition.stockProduct ?? 'produto'}`
       : key === 'tools'
         ? 'Estoque de Ferramentas'
         : key === 'wood'
@@ -647,9 +673,14 @@ export default function ResidencePanel({
     return {
       type: 'stock',
       key,
-      label: `${label}${product?.unit === 'liter' ? ' (litros)' : ''}`,
+      label: `${label}${(key === 'stock' ? outputProduct : product)?.unit === 'liter' ? ' (litros)' : ''}`,
       quantity,
-      capacity: getStockCapacity(definition, key, building.stockLevels),
+      capacity: getStockCapacity(
+        definition,
+        key,
+        building.stockLevels,
+        building.selectedOutputProductId,
+      ),
       level,
       quote: stockUpgradeQuotes.find((quote) => quote.key === key),
     };
@@ -661,7 +692,18 @@ export default function ResidencePanel({
           detailRow('Work Points necessários', number.format(definition.workPoints)),
           ...jobRows,
         ]
-      : isFarm
+      : isChacara
+        ? [
+            detailRow('Ocupantes atuais', number.format(building.occupants)),
+            detailRow('Máximo de ocupantes', number.format(definition.capacity)),
+            detailRow('Funcionários residentes fixos', number.format(building.employed)),
+            detailRow(
+              'Renda média dos moradores',
+              `C$ ${building.averageIncome.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}`,
+            ),
+            ...stockRows,
+          ]
+        : isFarm
         ? [
             ...jobRows,
             ...extensionStorageRows,
@@ -941,7 +983,8 @@ export default function ResidencePanel({
             Ver concorrência
           </button>
         )}
-      {['farm', 'resource', 'fishery', 'workshop', 'industry'].includes(definition.kind) &&
+      {( ['farm', 'resource', 'fishery', 'workshop', 'industry'].includes(definition.kind) ||
+          Boolean(definition.selectableOutputProducts)) &&
         !isWarehouseExtension(building.type) &&
         building.status === 'completed' && (
         <button type="button" className="warehouse-open" onClick={onOpenProductionHistory}>
@@ -1881,7 +1924,51 @@ export default function ResidencePanel({
           )}
         </form>
       )}
+      {definition.selectableOutputProducts && (
+        <form
+          className="work-settings"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (outputProductId) onSaveOutputProduct(outputProductId);
+          }}
+        >
+          <label>
+            Produto produzido
+            <select
+              value={outputProductId}
+              disabled={!isOwner || isSaving || building.status !== 'completed'}
+              onChange={(event) => setOutputProductId(event.target.value)}
+            >
+              {Object.keys(definition.selectableOutputProducts).map((productId) => (
+                <option key={productId} value={productId}>
+                  {PRODUCTS.find((product) => product.id === productId)?.name ?? productId}
+                </option>
+              ))}
+            </select>
+          </label>
+          {outputProductId !== building.selectedOutputProductId && building.stock > 0 && (
+            <small>
+              Ao salvar, as {number.format(building.stock)} unidades em estoque serão descartadas.
+            </small>
+          )}
+          {isOwner ? (
+            <button
+              type="submit"
+              disabled={
+                isSaving ||
+                building.status !== 'completed' ||
+                outputProductId === building.selectedOutputProductId
+              }
+            >
+              {isSaving ? 'Salvando…' : 'Salvar produto'}
+            </button>
+          ) : (
+            <small>Somente o dono da Chácara pode alterar o produto.</small>
+          )}
+        </form>
+      )}
       {isResidence && (
+      definition.chargesRent !== false && (
       <form className="work-settings" onSubmit={submitRent}>
         <label>
           Aluguel (C$ por pessoa, cobrado às 00:00)
@@ -2029,6 +2116,7 @@ export default function ResidencePanel({
         )}
         {building.status === 'completed' && error && <p role="alert">{error}</p>}
       </form>
+      )
       )}
     </aside>
   );

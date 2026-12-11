@@ -542,6 +542,28 @@ na barra superior para voltar à conta pessoal. Ao entrar na conta municipal, o
 jogo recarrega e focaliza a Assembleia da cidade correspondente. O servidor
 valida o mandato em cada requisição, portanto o acesso termina automaticamente
 quando outro prefeito assume.
+Na janela da Assembleia, a Master ou o prefeito em exercício também pode abrir
+**Leis**. As leis ficam salvas por cidade e são aplicadas no processamento
+diário:
+
+- **Complementação de Renda** define um patamar diário por morador. A prefeitura
+  cobre a diferença entre o patamar e a renda média líquida por pessoa,
+  multiplicada pelos ocupantes da residência, incluindo dependentes. Os repasses
+  são distribuídos proporcionalmente e limitados ao saldo municipal disponível;
+  residências que recebem algum repasse ganham 4 pontos de bem-estar, e as demais
+  perdem 4% enquanto a lei estiver ativa.
+- **Restrição Alimentar** permite limitar por pessoa o consumo diário de arroz,
+  trigo, cevada, milho, batata, peixe, carne vermelha e leite. Cada limite precisa
+  ser igual ou superior à demanda-base. Com a lei ativa, todas as residências
+  recebem o ajuste de bem-estar `87,5% do valor calculado + 12,5 pontos`, e a
+  prefeitura paga diariamente `0,05 × salário médio municipal × população`.
+- **Incentivo à indústria**, **Incentivo às Fazendas** e **Incentivo ao Comércio**
+  devolvem diariamente 10% dos salários pagos nas categorias correspondentes.
+  O incentivo industrial não inclui lojas nem fazendas.
+- **Imposto sobre Salários** retém 10% dos salários nas categorias selecionadas
+  (indústria, comércio, fazendas e construções artesanais), credita o valor à
+  prefeitura e reduz a renda líquida usada no consumo residencial.
+
 Use **Demolir** na barra inferior para abrir o painel à direita. Ele mostra um
 ícone por tipo de construção que você possui e a quantidade daquele tipo.
 Selecione um tipo para centralizar uma construção correspondente no mapa; os

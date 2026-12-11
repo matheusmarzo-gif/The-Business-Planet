@@ -8,6 +8,7 @@ import {
   getCityProductKey,
   getInitialShopPrice,
   getPurchaseBenefitCalculation,
+  planShopSalesDetailed,
 } from './commerce.js';
 import {
   CONSUMPTION_PRODUCT_IDS,
@@ -156,6 +157,71 @@ test('orders the noble basket before the basic goods basket in consumption lists
   assert.ok(
     CONSUMPTION_PRODUCT_IDS.indexOf(NOBLE_BASKET_PRODUCT_IDS[0]) <
       CONSUMPTION_PRODUCT_IDS.indexOf(GOODS_BASKET_PRODUCT_IDS[0]),
+  );
+});
+
+test('caps food sales at the configured per-person restriction without lowering base demand', () => {
+  const demand = new Map(CONSUMPTION_PRODUCT_IDS.map((productId) => [productId, 1]));
+  const home = {
+    id: 'home',
+    cityId: 'city',
+    type: 'house_poor1' as const,
+    x: 10,
+    y: 10,
+    consumers: 10,
+    averageIncome: 100,
+    wellbeing: 80,
+  };
+  const shop = {
+    id: 'shop',
+    cityId: 'city',
+    productId: 'rice',
+    type: 'shop_rice' as const,
+    x: 10,
+    y: 10,
+    price: 1,
+    stock: 100,
+    capacity: 100,
+  };
+  const plan = planShopSalesDetailed(
+    [home],
+    [shop],
+    demand,
+    new Map(
+      CONSUMPTION_PRODUCT_IDS.map((productId) => [
+        getCityProductKey('city', productId),
+        1,
+      ]),
+    ),
+    () => 0,
+    [],
+    {
+      maximumConsumptionPerPersonByCity: new Map([
+        ['city', new Map([['rice', 1.2]])],
+      ]),
+    },
+  );
+
+  assert.equal(
+    plan.desiredConsumption.find((entry) => entry.productId === 'rice')?.quantity,
+    12,
+  );
+  assert.ok(
+    plan.purchases
+      .filter((purchase) => purchase.productId === 'rice')
+      .reduce((total, purchase) => total + purchase.quantity, 0) <= 12,
+  );
+  assert.throws(
+    () => planShopSalesDetailed(
+      [home],
+      [shop],
+      demand,
+      new Map(),
+      () => 0,
+      [],
+      { maximumConsumptionPerPersonByCity: new Map([['city', new Map([['rice', 0.9]])]]) },
+    ),
+    /abaixo da demanda básica/,
   );
 });
 

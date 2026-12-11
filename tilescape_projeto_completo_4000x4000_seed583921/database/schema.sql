@@ -61,6 +61,8 @@ ALTER TABLE city_assemblies
     CHECK (treasury_balance >= 0);
 ALTER TABLE city_assemblies
   ADD COLUMN IF NOT EXISTS initial_extraordinary_created BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE city_assemblies
+  ADD COLUMN IF NOT EXISTS municipal_laws JSONB NOT NULL DEFAULT '{}'::jsonb;
 
 CREATE TABLE IF NOT EXISTS municipality_accounts (
   city_id UUID PRIMARY KEY REFERENCES city_assemblies (id) ON DELETE CASCADE,

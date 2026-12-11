@@ -1,0 +1,319 @@
+import { FormEvent, useEffect, useState } from 'react';
+import { X } from 'lucide-react';
+import type {
+  MunicipalFoodProductId,
+  MunicipalLaws,
+  MunicipalTaxableCategory,
+} from '../types/municipalLaws';
+
+const foodProductNames: Record<MunicipalFoodProductId, string> = {
+  rice: 'Arroz',
+  wheat: 'Trigo',
+  barley: 'Cevada',
+  corn: 'Milho',
+  potato: 'Batata',
+  fish: 'Peixe',
+  red_meat: 'Carne vermelha',
+  milk: 'Leite',
+};
+
+const taxCategoryNames: Record<MunicipalTaxableCategory, string> = {
+  industrias: 'Indústria',
+  comerciais: 'Comércio',
+  fazendas: 'Fazendas',
+  artesanais: 'Construções artesanais',
+};
+
+const amountFormatter = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
+const quantityFormatter = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 3 });
+
+export interface MunicipalLawsPanelData {
+  laws: MunicipalLaws;
+  baseDemandByProduct: Record<MunicipalFoodProductId, number>;
+  treasuryBalance: number;
+}
+
+interface MunicipalLawsPanelProps {
+  cityId: string;
+  cityName: string;
+  onLoad: (cityId: string) => Promise<MunicipalLawsPanelData>;
+  onSave: (cityId: string, laws: MunicipalLaws) => Promise<MunicipalLawsPanelData>;
+  onClose: () => void;
+}
+
+export default function MunicipalLawsPanel({
+  cityId,
+  cityName,
+  onLoad,
+  onSave,
+  onClose,
+}: MunicipalLawsPanelProps) {
+  const [data, setData] = useState<MunicipalLawsPanelData | null>(null);
+  const [laws, setLaws] = useState<MunicipalLaws | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    setIsLoading(true);
+    setError('');
+    void onLoad(cityId)
+      .then((result) => {
+        if (!active) return;
+        setData(result);
+        setLaws(result.laws);
+      })
+      .catch((loadError: unknown) => {
+        if (!active) return;
+        setError(
+          loadError instanceof Error
+            ? loadError.message
+            : 'Não foi possível carregar as leis municipais.',
+        );
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [cityId, onLoad]);
+
+  const saveLaws = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!laws) return;
+    setIsSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      const saved = await onSave(cityId, laws);
+      setData(saved);
+      setLaws(saved.laws);
+      setNotice('As leis municipais foram salvas.');
+    } catch (saveError) {
+      setError(
+        saveError instanceof Error
+          ? saveError.message
+          : 'Não foi possível salvar as leis municipais.',
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const setFoodLimit = (productId: MunicipalFoodProductId, value: number) => {
+    setLaws((current) => current && ({
+      ...current,
+      foodRestriction: {
+        ...current.foodRestriction,
+        maximumConsumptionPerPerson: {
+          ...current.foodRestriction.maximumConsumptionPerPerson,
+          [productId]: value,
+        },
+      },
+    }));
+  };
+
+  const setTaxCategory = (category: MunicipalTaxableCategory, active: boolean) => {
+    setLaws((current) => current && ({
+      ...current,
+      salaryTax: {
+        ...current.salaryTax,
+        categories: { ...current.salaryTax.categories, [category]: active },
+      },
+    }));
+  };
+
+  return (
+    <div
+      className="city-modal-backdrop municipal-laws-backdrop"
+      role="presentation"
+      onMouseDown={onClose}
+    >
+      <section
+        className="city-modal municipal-laws-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="municipal-laws-title"
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        <button className="city-modal-close" type="button" aria-label="Fechar leis" onClick={onClose}>
+          <X size={18} />
+        </button>
+        <p className="auth-eyebrow">PREFEITURA · LEGISLAÇÃO MUNICIPAL</p>
+        <h2 id="municipal-laws-title">Leis de {cityName}</h2>
+        <p className="auth-description">
+          Promulgue leis para esta cidade. Seus efeitos e custos são processados a cada dia do jogo.
+        </p>
+
+        {error && <p className="auth-message auth-error" role="alert">{error}</p>}
+        {notice && <p className="auth-message municipal-laws-notice" role="status">{notice}</p>}
+        {isLoading && <p>Carregando leis municipais…</p>}
+        {!isLoading && laws && data && (
+          <form className="municipal-laws-form" onSubmit={(event) => void saveLaws(event)}>
+            <p className="municipal-laws-treasury">
+              Saldo da prefeitura: <strong>C$ {amountFormatter.format(data.treasuryBalance)}</strong>
+            </p>
+
+            <fieldset className="municipal-law-card">
+              <legend>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={laws.incomeSupplement.active}
+                    onChange={(event) => setLaws({
+                      ...laws,
+                      incomeSupplement: {
+                        ...laws.incomeSupplement,
+                        active: event.target.checked,
+                      },
+                    })}
+                  />
+                  Complementação de Renda
+                </label>
+              </legend>
+              <p>
+                Completa a renda diária média líquida por pessoa até o patamar definido. O pagamento
+                considera todos os moradores da residência, inclusive dependentes, e usa os fundos
+                disponíveis da prefeitura.
+              </p>
+              <label className="municipal-law-field">
+                Patamar diário por morador (C$)
+                <input
+                  type="number"
+                  min={0}
+                  max={100000}
+                  step={0.01}
+                  value={laws.incomeSupplement.dailyIncomeThreshold}
+                  disabled={!laws.incomeSupplement.active}
+                  onChange={(event) => setLaws({
+                    ...laws,
+                    incomeSupplement: {
+                      ...laws.incomeSupplement,
+                      dailyIncomeThreshold: Number(event.target.value),
+                    },
+                  })}
+                />
+              </label>
+            </fieldset>
+
+            <fieldset className="municipal-law-card">
+              <legend>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={laws.foodRestriction.active}
+                    onChange={(event) => setLaws({
+                      ...laws,
+                      foodRestriction: {
+                        ...laws.foodRestriction,
+                        active: event.target.checked,
+                      },
+                    })}
+                  />
+                  Restrição Alimentar
+                </label>
+              </legend>
+              <p>
+                Define o consumo máximo diário por pessoa. Todas as residências recebem o ajuste de
+                bem-estar: 87,5% do valor calculado + 12,5 pontos. Custo diário: 0,05 × salário médio
+                municipal × população.
+              </p>
+              <div className="municipal-food-limits">
+                {(Object.keys(foodProductNames) as MunicipalFoodProductId[]).map((productId) => (
+                  <label key={productId}>
+                    <span>{foodProductNames[productId]}</span>
+                    <input
+                      type="number"
+                      min={data.baseDemandByProduct[productId]}
+                      max={1000}
+                      step={0.01}
+                      aria-label={`Limite diário de ${foodProductNames[productId]} por pessoa`}
+                      value={laws.foodRestriction.maximumConsumptionPerPerson[productId]}
+                      disabled={!laws.foodRestriction.active}
+                      onChange={(event) => setFoodLimit(productId, Number(event.target.value))}
+                    />
+                    <small>
+                      Demanda-base: {quantityFormatter.format(data.baseDemandByProduct[productId])}
+                    </small>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+
+            <fieldset className="municipal-law-card">
+              <legend>Incentivos à Produção</legend>
+              <p>Devolve diariamente às empresas 10% dos salários pagos, com recursos municipais.</p>
+              <label className="municipal-law-toggle">
+                <input
+                  type="checkbox"
+                  checked={laws.industryIncentive}
+                  onChange={(event) => setLaws({ ...laws, industryIncentive: event.target.checked })}
+                />
+                Incentivo à indústria (exceto lojas e fazendas)
+              </label>
+              <label className="municipal-law-toggle">
+                <input
+                  type="checkbox"
+                  checked={laws.farmIncentive}
+                  onChange={(event) => setLaws({ ...laws, farmIncentive: event.target.checked })}
+                />
+                Incentivo às Fazendas
+              </label>
+              <label className="municipal-law-toggle">
+                <input
+                  type="checkbox"
+                  checked={laws.commerceIncentive}
+                  onChange={(event) => setLaws({ ...laws, commerceIncentive: event.target.checked })}
+                />
+                Incentivo ao Comércio
+              </label>
+            </fieldset>
+
+            <fieldset className="municipal-law-card">
+              <legend>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={laws.salaryTax.active}
+                    onChange={(event) => setLaws({
+                      ...laws,
+                      salaryTax: { ...laws.salaryTax, active: event.target.checked },
+                    })}
+                  />
+                  Imposto sobre Salários
+                </label>
+              </legend>
+              <p>
+                Retém 10% do salário nas categorias selecionadas e transfere o valor à prefeitura,
+                reduzindo a renda líquida dos moradores.
+              </p>
+              {(Object.keys(taxCategoryNames) as MunicipalTaxableCategory[]).map((category) => (
+                <label className="municipal-law-toggle" key={category}>
+                  <input
+                    type="checkbox"
+                    checked={laws.salaryTax.categories[category]}
+                    disabled={!laws.salaryTax.active}
+                    onChange={(event) => setTaxCategory(category, event.target.checked)}
+                  />
+                  {taxCategoryNames[category]}
+                </label>
+              ))}
+            </fieldset>
+
+            <div className="municipal-laws-actions">
+              <button className="auth-submit" type="submit" disabled={isSaving}>
+                {isSaving ? 'Salvando…' : 'Salvar e promulgar leis'}
+              </button>
+              <button className="auth-mode-toggle" type="button" onClick={onClose}>
+                Fechar
+              </button>
+            </div>
+          </form>
+        )}
+      </section>
+    </div>
+  );
+}

@@ -8,6 +8,9 @@ import {
   Trophy,
 } from 'lucide-react';
 import CityAssemblyModal from './components/CityAssemblyModal';
+import MunicipalLawsPanel, {
+  type MunicipalLawsPanelData,
+} from './components/MunicipalLawsPanel';
 import ConstructionBar, { ConstructionCategory } from './components/ConstructionBar';
 import AccountingPanel from './components/AccountingPanel';
 import RankingPanel from './components/RankingPanel';
@@ -116,6 +119,7 @@ import type {
   MunicipalGovernance,
   MunicipalResidentDetails,
 } from './types/municipality';
+import type { MunicipalLaws } from './types/municipalLaws';
 import { DEFAULT_TILE_LIST } from './utils/tileAssets';
 import { WORLD_CONFIG } from './utils/worldConfig';
 
@@ -273,6 +277,12 @@ async function cityRequest<T>(
           error = 'Essa cidade é inválida.';
         } else if (body.error === 'invalid_minimum_wage') {
           error = 'O salário mínimo deve ficar entre C$ 1 e C$ 100.000, com até 2 casas decimais.';
+        } else if (body.error === 'invalid_municipal_laws') {
+          error = 'Confira os valores das leis e mantenha os limites alimentares na demanda-base ou acima dela.';
+        } else if (body.error === 'municipal_laws_unavailable') {
+          error = 'Não foi possível carregar as leis municipais.';
+        } else if (body.error === 'municipal_laws_save_unavailable') {
+          error = 'Não foi possível salvar as leis municipais.';
         } else if (body.error === 'minimum_wage_update_unavailable') {
           error = 'Não foi possível atualizar o salário mínimo da cidade.';
         } else if (body.error === 'wage_below_minimum') {
@@ -438,6 +448,20 @@ async function cityRequest<T>(
     throw new CityRequestError(error, errorCode);
   }
   return (await response.json()) as T;
+}
+
+async function loadMunicipalLaws(cityId: string): Promise<MunicipalLawsPanelData> {
+  return cityRequest<MunicipalLawsPanelData>(`/api/cities/${cityId}/laws`);
+}
+
+async function saveMunicipalLaws(
+  cityId: string,
+  laws: MunicipalLaws,
+): Promise<MunicipalLawsPanelData> {
+  return cityRequest<MunicipalLawsPanelData>(`/api/cities/${cityId}/laws`, {
+    method: 'PUT',
+    body: JSON.stringify({ laws }),
+  });
 }
 
 class CityRequestError extends Error {
@@ -3896,6 +3920,8 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
           onOpenConsumption={() => {
             if (selectedCity) void openCityConsumption(selectedCity);
           }}
+          onLoadMunicipalLaws={loadMunicipalLaws}
+          onSaveMunicipalLaws={saveMunicipalLaws}
           onApplyForMayor={() => void applyForMayor()}
           onVoteForMayor={(candidateId) => void voteForMayor(candidateId)}
           onEnterMunicipality={() => {

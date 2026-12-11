@@ -1669,7 +1669,10 @@ export function planShopSalesDetailed(
   averagePrices: ReadonlyMap<string, number>,
   random: () => number = Math.random,
   history: CityProductSale[] = [],
-  options: { competingShopType?: ResidenceType } = {},
+  options: {
+    competingShopType?: ResidenceType;
+    maximumConsumptionPerPersonByCity?: ReadonlyMap<string, ReadonlyMap<string, number>>;
+  } = {},
 ): StoreSalesPlan {
   const remainingStock = new Map(shops.map((shop) => [shop.id, shop.stock]));
   const remainingCapacity = new Map(shops.map((shop) => [shop.id, shop.capacity]));
@@ -1741,6 +1744,18 @@ export function planShopSalesDetailed(
       })[basketType];
       const productAveragePrice =
         averagePrices.get(getCityProductKey(residence.cityId, productId)) ?? 0;
+      const configuredMaximum = options.maximumConsumptionPerPersonByCity
+        ?.get(residence.cityId)
+        ?.get(productId);
+      if (
+        configuredMaximum !== undefined &&
+        (!Number.isFinite(configuredMaximum) || configuredMaximum < basicNeedPerPerson)
+      ) {
+        throw new RangeError(
+          `O limite de consumo de ${productId} não pode ficar abaixo da demanda básica.`,
+        );
+      }
+      const maximumConsumptionPerPerson = configuredMaximum ?? Number.POSITIVE_INFINITY;
       const candidates = nearby.map((shop) => {
         const distance = getDistanceBetweenBuildings(shop, residence);
         const calculation = applySameOwnerPurchaseBenefit(
@@ -1782,11 +1797,14 @@ export function planShopSalesDetailed(
 
       const eligible = candidates.filter((candidate) => candidate.resultShare > 0);
       const effectiveNeedPerPerson =
-        basicNeedPerPerson *
-        candidates.reduce(
-          (total, candidate) =>
-            total + candidate.resultShare * candidate.calculation.associatedBenefit,
-          0,
+        Math.min(
+          maximumConsumptionPerPerson,
+          basicNeedPerPerson *
+            candidates.reduce(
+              (total, candidate) =>
+                total + candidate.resultShare * candidate.calculation.associatedBenefit,
+              0,
+            ),
         );
       desiredConsumption.push({
         residenceId: residence.id,
@@ -1821,18 +1839,24 @@ export function planShopSalesDetailed(
           a.shop.id.localeCompare(b.shop.id),
       );
       let totalDesired = 0;
+      let remainingExpectedConsumption = residence.consumers * maximumConsumptionPerPerson;
       const residenceTransactions: {
         shopId: string;
         transaction: ShopResidenceTransaction;
       }[] = [];
       for (const [index, candidate] of ranked.entries()) {
         const expectedQuantity = Math.min(
+          remainingExpectedConsumption,
           MAX_DIAGNOSTIC_VALUE,
           getExpectedStoreDemand(
             candidate.allocatedResidents,
             basicNeedPerPerson,
             candidate.calculation.logAssociatedBenefit,
           ),
+        );
+        remainingExpectedConsumption = Math.max(
+          0,
+          remainingExpectedConsumption - expectedQuantity,
         );
         const whole = Math.floor(expectedQuantity);
         const fractional = expectedQuantity - whole;

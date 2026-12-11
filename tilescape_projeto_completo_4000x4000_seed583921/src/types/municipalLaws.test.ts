@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  applyMunicipalFoodRestrictionWellbeing,
+  applyMunicipalIncomeSupplementWellbeing,
+  createDefaultMunicipalLaws,
+  getMunicipalFoodRestrictionDailyCost,
+  getMunicipalIncomeSupplement,
+  getMunicipalWorkplaceCategory,
+  isMunicipalIncentiveEnabled,
+  isMunicipalSalaryTaxEnabled,
+  parseMunicipalLaws,
+} from './municipalLaws.js';
+import { BASIC_BASKET_PRODUCT_IDS } from './commerceDemand.js';
+
+const baseDemand = new Map(
+  BASIC_BASKET_PRODUCT_IDS.map((productId) => [productId, 0.5] as const),
+);
+
+test('defaults all municipal laws to inactive and uses base demand as food minimums', () => {
+  const laws = createDefaultMunicipalLaws(baseDemand);
+
+  assert.equal(laws.incomeSupplement.active, false);
+  assert.equal(laws.foodRestriction.active, false);
+  assert.equal(laws.industryIncentive, false);
+  assert.equal(laws.farmIncentive, false);
+  assert.equal(laws.commerceIncentive, false);
+  assert.equal(laws.salaryTax.active, false);
+  assert.equal(laws.foodRestriction.maximumConsumptionPerPerson.rice, 0.5);
+});
+
+test('parses law settings only when food limits are at least the base demand', () => {
+  const laws = createDefaultMunicipalLaws(baseDemand);
+  laws.foodRestriction.active = true;
+  laws.foodRestriction.maximumConsumptionPerPerson.rice = 0.75;
+
+  assert.deepEqual(parseMunicipalLaws(laws, baseDemand), laws);
+  laws.foodRestriction.maximumConsumptionPerPerson.rice = 0.49;
+  assert.equal(parseMunicipalLaws(laws, baseDemand), null);
+});
+
+test('calculates income supplements per occupant, including dependents', () => {
+  assert.equal(getMunicipalIncomeSupplement(20, 60, 4), 20);
+  assert.equal(getMunicipalIncomeSupplement(20, 100, 4), 0);
+  assert.equal(getMunicipalIncomeSupplement(20, 0, 4), 80);
+});
+
+test('food restriction applies the percentage reduction and fixed benefit to every residence', () => {
+  assert.equal(applyMunicipalFoodRestrictionWellbeing(80, true), 82.5);
+  assert.equal(applyMunicipalFoodRestrictionWellbeing(160, true), 152.5);
+  assert.equal(applyMunicipalFoodRestrictionWellbeing(80, false), 80);
+});
+
+test('income supplement rewards residences that receive it and reduces wellbeing for the rest', () => {
+  assert.equal(applyMunicipalIncomeSupplementWellbeing(80, true, true), 84);
+  assert.equal(applyMunicipalIncomeSupplementWellbeing(80, true, false), 76.8);
+  assert.equal(applyMunicipalIncomeSupplementWellbeing(80, false, false), 80);
+  assert.equal(applyMunicipalIncomeSupplementWellbeing(200, true, true), 200);
+});
+
+test('maps salary laws and incentives only to their selected workplace categories', () => {
+  const laws = createDefaultMunicipalLaws(baseDemand);
+  laws.salaryTax.active = true;
+  laws.salaryTax.categories.artesanais = true;
+  laws.industryIncentive = true;
+  laws.farmIncentive = true;
+  laws.commerceIncentive = true;
+
+  assert.equal(getMunicipalWorkplaceCategory('fishery'), 'artesanais');
+  assert.equal(getMunicipalWorkplaceCategory('school'), null);
+  assert.equal(isMunicipalSalaryTaxEnabled(laws, 'workshop'), true);
+  assert.equal(isMunicipalSalaryTaxEnabled(laws, 'industry'), false);
+  assert.equal(isMunicipalIncentiveEnabled(laws, 'warehouse'), true);
+  assert.equal(isMunicipalIncentiveEnabled(laws, 'farm'), true);
+  assert.equal(isMunicipalIncentiveEnabled(laws, 'shop'), true);
+  assert.equal(isMunicipalIncentiveEnabled(laws, 'workshop'), false);
+});
+
+test('calculates the daily food restriction cost from average salary and population', () => {
+  assert.equal(getMunicipalFoodRestrictionDailyCost(20, 100), 100);
+});

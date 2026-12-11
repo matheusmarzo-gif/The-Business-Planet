@@ -1,0 +1,254 @@
+import { MAX_CITY_WELLBEING, type ConstructionCategory } from './city.js';
+import { BASIC_BASKET_PRODUCT_IDS } from './commerceDemand.js';
+import { roundCurrency } from './currency.js';
+import type { BuildingKind } from './residence.js';
+
+export const MUNICIPAL_TAXABLE_CATEGORIES = [
+  'industrias',
+  'comerciais',
+  'fazendas',
+  'artesanais',
+] as const satisfies readonly ConstructionCategory[];
+
+export type MunicipalTaxableCategory = (typeof MUNICIPAL_TAXABLE_CATEGORIES)[number];
+export type MunicipalFoodProductId = (typeof BASIC_BASKET_PRODUCT_IDS)[number];
+
+export const MUNICIPAL_LAW_MAX_INCOME_THRESHOLD = 100_000;
+export const MUNICIPAL_LAW_MAX_FOOD_LIMIT = 1_000;
+export const MUNICIPAL_SALARY_TAX_RATE = 0.1;
+export const MUNICIPAL_BUSINESS_INCENTIVE_RATE = 0.1;
+export const MUNICIPAL_FOOD_RESTRICTION_COST_RATE = 0.05;
+
+export interface MunicipalLaws {
+  incomeSupplement: {
+    active: boolean;
+    dailyIncomeThreshold: number;
+  };
+  foodRestriction: {
+    active: boolean;
+    maximumConsumptionPerPerson: Record<MunicipalFoodProductId, number>;
+  };
+  industryIncentive: boolean;
+  farmIncentive: boolean;
+  commerceIncentive: boolean;
+  salaryTax: {
+    active: boolean;
+    categories: Record<MunicipalTaxableCategory, boolean>;
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isValidNonNegativeAmount(value: unknown, maximum: number): value is number {
+  return typeof value === 'number' &&
+    Number.isFinite(value) &&
+    value >= 0 &&
+    value <= maximum &&
+    Number.isSafeInteger(Math.round(value * 100));
+}
+
+export function createDefaultMunicipalLaws(
+  baseDemandByProduct: ReadonlyMap<string, number>,
+): MunicipalLaws {
+  const maximumConsumptionPerPerson = {} as Record<MunicipalFoodProductId, number>;
+  for (const productId of BASIC_BASKET_PRODUCT_IDS) {
+    const demand = baseDemandByProduct.get(productId);
+    if (demand === undefined || !Number.isFinite(demand) || demand < 0) {
+      throw new Error(`A demanda-base de ${productId} não está configurada.`);
+    }
+    maximumConsumptionPerPerson[productId] = demand;
+  }
+
+  return {
+    incomeSupplement: { active: false, dailyIncomeThreshold: 0 },
+    foodRestriction: { active: false, maximumConsumptionPerPerson },
+    industryIncentive: false,
+    farmIncentive: false,
+    commerceIncentive: false,
+    salaryTax: {
+      active: false,
+      categories: {
+        industrias: false,
+        comerciais: false,
+        fazendas: false,
+        artesanais: false,
+      },
+    },
+  };
+}
+
+export function parseMunicipalLaws(
+  value: unknown,
+  baseDemandByProduct: ReadonlyMap<string, number>,
+): MunicipalLaws | null {
+  if (!isRecord(value)) return null;
+  const defaults = createDefaultMunicipalLaws(baseDemandByProduct);
+  if (Object.keys(value).length === 0) return defaults;
+
+  const incomeSupplement = value.incomeSupplement;
+  const foodRestriction = value.foodRestriction;
+  const salaryTax = value.salaryTax;
+  if (
+    !isRecord(incomeSupplement) ||
+    typeof incomeSupplement.active !== 'boolean' ||
+    !isValidNonNegativeAmount(
+      incomeSupplement.dailyIncomeThreshold,
+      MUNICIPAL_LAW_MAX_INCOME_THRESHOLD,
+    ) ||
+    !isRecord(foodRestriction) ||
+    typeof foodRestriction.active !== 'boolean' ||
+    !isRecord(foodRestriction.maximumConsumptionPerPerson) ||
+    typeof value.industryIncentive !== 'boolean' ||
+    typeof value.farmIncentive !== 'boolean' ||
+    typeof value.commerceIncentive !== 'boolean' ||
+    !isRecord(salaryTax) ||
+    typeof salaryTax.active !== 'boolean' ||
+    !isRecord(salaryTax.categories)
+  ) {
+    return null;
+  }
+
+  const maximumConsumptionPerPerson = {} as Record<MunicipalFoodProductId, number>;
+  for (const productId of BASIC_BASKET_PRODUCT_IDS) {
+    const maximum = foodRestriction.maximumConsumptionPerPerson[productId];
+    const baseDemand = baseDemandByProduct.get(productId);
+    if (
+      baseDemand === undefined ||
+      typeof maximum !== 'number' ||
+      !Number.isFinite(maximum) ||
+      maximum < baseDemand ||
+      maximum > MUNICIPAL_LAW_MAX_FOOD_LIMIT ||
+      !Number.isSafeInteger(Math.round(maximum * 100))
+    ) {
+      return null;
+    }
+    maximumConsumptionPerPerson[productId] = maximum;
+  }
+
+  const categories = {} as Record<MunicipalTaxableCategory, boolean>;
+  for (const category of MUNICIPAL_TAXABLE_CATEGORIES) {
+    const active = salaryTax.categories[category];
+    if (typeof active !== 'boolean') return null;
+    categories[category] = active;
+  }
+
+  return {
+    incomeSupplement: {
+      active: incomeSupplement.active,
+      dailyIncomeThreshold: incomeSupplement.dailyIncomeThreshold,
+    },
+    foodRestriction: {
+      active: foodRestriction.active,
+      maximumConsumptionPerPerson,
+    },
+    industryIncentive: value.industryIncentive,
+    farmIncentive: value.farmIncentive,
+    commerceIncentive: value.commerceIncentive,
+    salaryTax: { active: salaryTax.active, categories },
+  };
+}
+
+export function getMunicipalIncomeSupplement(
+  dailyIncomeThreshold: number,
+  householdDailyIncome: number,
+  occupants: number,
+): number {
+  if (
+    !isValidNonNegativeAmount(dailyIncomeThreshold, MUNICIPAL_LAW_MAX_INCOME_THRESHOLD) ||
+    !Number.isFinite(householdDailyIncome) ||
+    householdDailyIncome < 0 ||
+    !Number.isSafeInteger(occupants) ||
+    occupants < 0
+  ) {
+    throw new RangeError('Os valores da complementação de renda são inválidos.');
+  }
+  return Math.round(
+    Math.max(0, dailyIncomeThreshold * occupants - householdDailyIncome) * 100,
+  ) / 100;
+}
+
+export function applyMunicipalFoodRestrictionWellbeing(
+  wellbeing: number,
+  active: boolean,
+): number {
+  if (!Number.isFinite(wellbeing) || wellbeing < 0) {
+    throw new RangeError('O bem-estar residencial é inválido.');
+  }
+  return active ? wellbeing * 0.875 + 12.5 : wellbeing;
+}
+
+export function applyMunicipalIncomeSupplementWellbeing(
+  wellbeing: number,
+  active: boolean,
+  receivedSupplement: boolean,
+): number {
+  if (!Number.isFinite(wellbeing) || wellbeing < 0) {
+    throw new RangeError('O bem-estar residencial é inválido.');
+  }
+  if (!active) return wellbeing;
+  const adjusted = receivedSupplement ? wellbeing + 4 : wellbeing * 0.96;
+  return Math.max(0, Math.min(MAX_CITY_WELLBEING, adjusted));
+}
+
+export function getMunicipalWorkplaceCategory(
+  kind: BuildingKind,
+): MunicipalTaxableCategory | null {
+  switch (kind) {
+    case 'industry':
+    case 'warehouse':
+      return 'industrias';
+    case 'shop':
+      return 'comerciais';
+    case 'farm':
+      return 'fazendas';
+    case 'workshop':
+    case 'fishery':
+      return 'artesanais';
+    default:
+      return null;
+  }
+}
+
+export function isMunicipalSalaryTaxEnabled(
+  laws: MunicipalLaws,
+  kind: BuildingKind,
+): boolean {
+  const category = getMunicipalWorkplaceCategory(kind);
+  return category !== null && laws.salaryTax.active && laws.salaryTax.categories[category];
+}
+
+export function isMunicipalIncentiveEnabled(
+  laws: MunicipalLaws,
+  kind: BuildingKind,
+): boolean {
+  switch (kind) {
+    case 'industry':
+    case 'warehouse':
+      return laws.industryIncentive;
+    case 'farm':
+      return laws.farmIncentive;
+    case 'shop':
+      return laws.commerceIncentive;
+    default:
+      return false;
+  }
+}
+
+export function getMunicipalFoodRestrictionDailyCost(
+  averageDailySalary: number,
+  population: number,
+): number {
+  if (
+    !Number.isFinite(averageDailySalary) ||
+    averageDailySalary < 0 ||
+    !Number.isSafeInteger(population) ||
+    population < 0
+  ) {
+    throw new RangeError('Os valores do custo diário da Restrição Alimentar são inválidos.');
+  }
+  return roundCurrency(
+    MUNICIPAL_FOOD_RESTRICTION_COST_RATE * averageDailySalary * population,
+  );
+}

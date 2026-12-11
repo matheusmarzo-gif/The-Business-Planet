@@ -43,7 +43,9 @@ e residências são sobrepostas ao terreno gerado. Atualmente, a Prefeitura
 oferece Estrada de Terra a todos e Assembleia somente à conta master. Cada
 cidade também tem uma conta municipal não autenticável, administrada pelo
 prefeito eleito durante o mandato; o prefeito pode ajustar salário mínimo e
-zonas urbana/rural da própria cidade.
+zonas urbana/rural da própria cidade, além de promulgar leis municipais para
+complementação de renda, consumo de alimentos, incentivos setoriais e imposto
+sobre salários.
 Todos os jogadores autenticados podem iniciar as construções do catálogo nas
 respectivas zonas e ao lado de estradas; o primeiro armazém de cada jogador é
 gratuito e instantâneo,
@@ -81,7 +83,21 @@ tiles. O servidor persiste em
 `city_assemblies.population_change_last_month` a variação líquida de cada cidade
 resultante do último processamento mensal e a publica no estado das cidades.
 O jogo também processa rotinas diárias de imigração, emprego, consumo, produção,
-vendas e aluguel. No dia 7 de cada mês, às 03:00, o servidor primeiro aplica a
+vendas e aluguel. As leis municipais são persistidas por cidade em
+`city_assemblies.municipal_laws` e validadas no servidor. A complementação
+considera a renda líquida média diária por morador, inclui dependentes no valor
+por residência e distribui os pagamentos proporcionalmente até o saldo positivo
+disponível da conta municipal; receber algum pagamento altera o bem-estar em
+`+4`, enquanto as demais residências sofrem `−4%` com a lei ativa. A Restrição
+Alimentar limita compras diárias por pessoa dos oito produtos da cesta básica,
+sem permitir limites abaixo da demanda-base; cobra diariamente
+`0,05 × salário médio líquido municipal × população` e ajusta o bem-estar de
+todas as residências para `0,875 × bem-estar calculado + 12,5`. Incentivos
+industriais (exceto lojas e fazendas), agrícolas e comerciais creditam aos
+proprietários 10% dos salários correspondentes e debitam a conta da cidade.
+O imposto salarial retém 10% por categoria selecionada, credita a prefeitura e
+usa a renda líquida ao calcular poder de compra e renda residencial.
+No dia 7 de cada mês, às 03:00, o servidor primeiro aplica a
 variação populacional e depois redistribui moradores entre residências concluídas
 da mesma cidade pelo benefício associado. Uma alteração de aluguel recalcula
 imediatamente essa distribuição para a cidade da residência alterada. O cálculo
@@ -580,6 +596,13 @@ das cidades legíveis em tamanho fixo na tela.
   sem revelar IDs de conta municipal. Candidaturas e votos são gravados em
   `municipal_candidates` e `municipal_votes`, com uma candidatura por jogador e
   mandato e um voto por eleitor/cidade/mandato.
+- **Leis** aparece na Assembleia para Master ou prefeito ativo. `GET` e `PUT`
+  `/api/cities/:id/laws` limitam leitura e alteração ao administrador da cidade;
+  o servidor valida todos os valores e limites alimentares contra a demanda-base.
+  Configurações e estados dos seis tipos de leis são gravados em
+  `city_assemblies.municipal_laws`; o processamento diário aplica folha líquida,
+  transferências da conta municipal, limites de consumo e os dois modificadores
+  de bem-estar.
 - `x-active-municipality` só é aceito quando o JWT pertence ao prefeito cujo
   mandato está em vigor para aquela cidade. Nas rotas de economia, o servidor
   mantém separadas a identidade humana autenticada e a conta efetiva: saldo,
@@ -1485,6 +1508,8 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `GET /api/cities` | Autenticado | Retorna cidades com população, pessoas empregadas, vagas abertas e salário médio diário dos empregados. |
 | `GET /api/cities/:id/residents` | Autenticado | Retorna os dez grupos agregados da cidade e seus moradores extraordinários, com residência e local de trabalho. |
 | `GET /api/cities/:id/governance` | Autenticado | Retorna prefeito/mandato, fase eleitoral, elegibilidade e candidatos da cidade, além da arrecadação anual agregada por ano. |
+| `GET /api/cities/:id/laws` | Master ou prefeito ativo da cidade | Retorna as leis promulgadas, a demanda-base dos produtos alimentares e o saldo da carteira municipal. |
+| `PUT /api/cities/:id/laws` | Master ou prefeito ativo da cidade | Valida e persiste as leis municipais; limites alimentares não podem ficar abaixo da demanda-base configurada. |
 | `POST /api/cities/:id/candidates` | Jogador elegível | Registra candidatura durante os anos 2 ou 3 do mandato, validando no servidor a participação patrimonial de 25% (Master isento). |
 | `POST /api/cities/:id/votes` | Eleitor elegível | Registra um voto durante o ano 4 do mandato; unicidade e participação patrimonial de 10% são validadas no servidor. |
 | `GET /api/cities/:id/consumption` | Autenticado | Retorna consumo e desejo médios por consumidor da cidade, ponderados pelas residências, além do preço médio ponderado, no último dia e nos últimos 30 dias; também retorna `baseConsumptionByProduct` com a demanda diária configurada. |
@@ -1555,7 +1580,9 @@ de sucesso.
 - `city_assemblies` guarda nomes, centros, métricas, autorias e o salário
   mínimo diário (NUMERIC(12,2), padrão C$ 1); a alteração do piso atualiza
   salários menores em `all_buildings` na mesma transação e acumula
-  `treasury_balance` dos impostos destinados à prefeitura.
+  `treasury_balance` dos impostos destinados à prefeitura. `municipal_laws`
+  (JSONB com padrão vazio) guarda os parâmetros promulgados por cidade; a
+  aplicação do esquema adiciona a coluna em bancos já existentes.
 - `municipality_accounts` liga cada cidade a uma carteira técnica, prefeito
   atual e início de mandato; `municipal_candidates` e `municipal_votes` guardam
   eleições por cidade e mandato. Ao iniciar, a migração cria contas para

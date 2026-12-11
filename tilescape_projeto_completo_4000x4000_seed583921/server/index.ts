@@ -156,6 +156,18 @@ import {
   type MunicipalResidentDetails,
 } from '../src/types/municipality.js';
 import {
+  applyMunicipalFoodRestrictionWellbeing,
+  applyMunicipalIncomeSupplementWellbeing,
+  getMunicipalFoodRestrictionDailyCost,
+  getMunicipalIncomeSupplement,
+  isMunicipalIncentiveEnabled,
+  isMunicipalSalaryTaxEnabled,
+  MUNICIPAL_BUSINESS_INCENTIVE_RATE,
+  MUNICIPAL_SALARY_TAX_RATE,
+  parseMunicipalLaws,
+  type MunicipalLaws,
+} from '../src/types/municipalLaws.js';
+import {
   advanceConstruction,
   allocateWorkers,
   allocateWorkersWithIndividualCandidates,
@@ -213,7 +225,10 @@ import {
   routeProductionStockUsage,
 } from '../src/types/fishing.js';
 import { getDairyFarmEfficiency } from '../src/types/dairy.js';
-import { parseBasicDemandConfig } from '../src/types/commerceDemand.js';
+import {
+  BASIC_BASKET_PRODUCT_IDS,
+  parseBasicDemandConfig,
+} from '../src/types/commerceDemand.js';
 import {
   calculateResidenceWellbeing,
   calculateResidenceProductWellbeingContributions,
@@ -6234,7 +6249,15 @@ async function runDailyEmployment(): Promise<boolean> {
     } else if (state.last_payroll < state.day) {
       productCostUpdateDue = true;
       const payrollCounts = emptyPerformanceCounts();
-      const { workplaces, workers, assignmentRows, averageTechniques } = await measurePerformanceStage(
+      const {
+        workplaces,
+        workers,
+        assignmentRows,
+        averageTechniques,
+        municipalLawsByCityId,
+        municipalAccountByCityId,
+        wageAfterTaxByWorkplace,
+      } = await measurePerformanceStage(
         'folha e aluguel',
         '00:00',
         state.day,
@@ -6285,15 +6308,101 @@ async function runDailyEmployment(): Promise<boolean> {
          JOIN all_buildings residence ON residence.id = assignments.residence_id
          ORDER BY assignments.workplace_id, assignments.residence_id`,
       );
+      const { rows: municipalPolicyRows } = await client.query<{
+        city_id: string;
+        municipal_laws: unknown;
+        account_id: string | null;
+      }>(
+        `SELECT city.id AS city_id, city.municipal_laws, account.account_id
+         FROM city_assemblies city
+         LEFT JOIN municipality_accounts account ON account.city_id = city.id`,
+      );
+      const municipalLawsByCityId = new Map<string, MunicipalLaws>();
+      const municipalAccountByCityId = new Map<string, string>();
+      for (const row of municipalPolicyRows) {
+        const laws = parseMunicipalLaws(row.municipal_laws, demandBasicByProduct);
+        if (!laws || !row.account_id) {
+          throw new Error(`As leis ou a conta municipal de ${row.city_id} são inválidas.`);
+        }
+        municipalLawsByCityId.set(row.city_id, laws);
+        municipalAccountByCityId.set(row.city_id, row.account_id);
+      }
+      const grossWageByWorkplace = new Map<string, number>();
+      const wageAfterTaxByWorkplace = new Map<string, number>();
+      for (const workplace of workplaces) {
+        const fixedWorkers =
+          RESIDENCES[workplace.building_type].fixedResidentWorkers === true &&
+          workplace.status === 'completed';
+        const grossWage = fixedWorkers ? 0 : workplace.wage;
+        grossWageByWorkplace.set(workplace.id, grossWage);
+        const laws = municipalLawsByCityId.get(workplace.city_id);
+        const kind = RESIDENCES[workplace.building_type].kind;
+        const taxRate = laws && isMunicipalSalaryTaxEnabled(laws, kind)
+          ? MUNICIPAL_SALARY_TAX_RATE
+          : 0;
+        wageAfterTaxByWorkplace.set(workplace.id, roundCurrency(grossWage * (1 - taxRate)));
+      }
+      const grossSalaryByCity = new Map<string, number>();
+      const incentiveSalaryByCityAndOwner = new Map<string, Map<string, number>>();
+      const workplacesById = new Map(workplaces.map((workplace) => [workplace.id, workplace]));
+      for (const assignment of assignmentRows) {
+        const workplace = workplacesById.get(assignment.workplace_id);
+        if (!workplace) {
+          throw new Error(`O local de trabalho ${assignment.workplace_id} não foi encontrado.`);
+        }
+        const grossSalary = assignment.count * (grossWageByWorkplace.get(workplace.id) ?? 0);
+        if (grossSalary <= 0) continue;
+        const laws = municipalLawsByCityId.get(workplace.city_id);
+        const kind = RESIDENCES[workplace.building_type].kind;
+        if (laws && isMunicipalSalaryTaxEnabled(laws, kind)) {
+          grossSalaryByCity.set(
+            workplace.city_id,
+            (grossSalaryByCity.get(workplace.city_id) ?? 0) + grossSalary,
+          );
+        }
+        if (laws && isMunicipalIncentiveEnabled(laws, kind)) {
+          const ownerSalaries =
+            incentiveSalaryByCityAndOwner.get(workplace.city_id) ?? new Map<string, number>();
+          ownerSalaries.set(
+            workplace.created_by,
+            (ownerSalaries.get(workplace.created_by) ?? 0) + grossSalary,
+          );
+          incentiveSalaryByCityAndOwner.set(workplace.city_id, ownerSalaries);
+        }
+      }
+      const salaryTaxByMunicipalAccount = new Map<string, number>();
+      for (const [cityId, grossSalary] of grossSalaryByCity) {
+        const accountId = municipalAccountByCityId.get(cityId);
+        if (!accountId) throw new Error(`A conta municipal da cidade ${cityId} não foi encontrada.`);
+        salaryTaxByMunicipalAccount.set(
+          accountId,
+          roundCurrency(grossSalary * MUNICIPAL_SALARY_TAX_RATE),
+        );
+      }
+      const incentiveDebitByMunicipalAccount = new Map<string, number>();
+      const incentiveCreditByOwner = new Map<string, number>();
+      for (const [cityId, salariesByOwner] of incentiveSalaryByCityAndOwner) {
+        const accountId = municipalAccountByCityId.get(cityId);
+        if (!accountId) throw new Error(`A conta municipal da cidade ${cityId} não foi encontrada.`);
+        let cityIncentives = 0;
+        for (const [ownerId, grossSalary] of salariesByOwner) {
+          const incentive = roundCurrency(grossSalary * MUNICIPAL_BUSINESS_INCENTIVE_RATE);
+          cityIncentives = roundCurrency(cityIncentives + incentive);
+          incentiveCreditByOwner.set(
+            ownerId,
+            roundCurrency((incentiveCreditByOwner.get(ownerId) ?? 0) + incentive),
+          );
+        }
+        if (cityIncentives > 0) {
+          incentiveDebitByMunicipalAccount.set(accountId, cityIncentives);
+        }
+      }
       const averageTechniques = mapAverageWorkerTechniques(assignmentRows);
       const owed = getPayroll(
         workplaces.map((row) => ({
           id: row.id,
           ownerId: row.created_by,
-          wage: RESIDENCES[row.building_type].fixedResidentWorkers &&
-              row.status === 'completed'
-            ? 0
-            : row.wage,
+          wage: grossWageByWorkplace.get(row.id) ?? 0,
         })),
         assignmentRows.map((row) => ({
           workplaceId: row.workplace_id,
@@ -6302,6 +6411,12 @@ async function runDailyEmployment(): Promise<boolean> {
         })),
       );
       await applyWalletBatch(client, owed, 'debit');
+      await applyWalletBatch(client, salaryTaxByMunicipalAccount, 'credit');
+      await applyWalletBatch(client, incentiveDebitByMunicipalAccount, 'debit');
+      await applyWalletBatch(client, incentiveCreditByOwner, 'credit');
+      if (salaryTaxByMunicipalAccount.size > 0 || incentiveCreditByOwner.size > 0) {
+        changed = true;
+      }
       // Work Points diários das obras: cada funcionário contribui conforme a carga horária.
       const workers = new Map<string, number>();
       for (const row of assignmentRows) {
@@ -6368,13 +6483,7 @@ async function runDailyEmployment(): Promise<boolean> {
             state.day,
             workplaces.map((building) => building.id),
             workplaces.map((building) =>
-              roundCurrency(
-                (workers.get(building.id) ?? 0) *
-                  (RESIDENCES[building.building_type].fixedResidentWorkers &&
-                  building.status === 'completed'
-                    ? 0
-                    : building.wage),
-              ),
+              roundCurrency((workers.get(building.id) ?? 0) * (grossWageByWorkplace.get(building.id) ?? 0)),
             ),
           ],
         );
@@ -6514,7 +6623,15 @@ async function runDailyEmployment(): Promise<boolean> {
           );
         }
       }
-      return { workplaces, workers, assignmentRows, averageTechniques };
+      return {
+        workplaces,
+        workers,
+        assignmentRows,
+        averageTechniques,
+        municipalLawsByCityId,
+        municipalAccountByCityId,
+        wageAfterTaxByWorkplace,
+      };
         },
         lockWaitMs,
         false,
@@ -6541,7 +6658,12 @@ async function runDailyEmployment(): Promise<boolean> {
       const averageCityIncomeByCityId = new Map<string, number>();
       await runStage('vendas', async () => {
       // Vendas da Cesta Básica: capacidade diária vem dos Work Points das lojas.
-      const wageOf = new Map(workplaces.map((row) => [row.id, row.wage]));
+      const wageOf = new Map(
+        workplaces.map((row) => [
+          row.id,
+          wageAfterTaxByWorkplace.get(row.id) ?? row.wage,
+        ]),
+      );
       const employedResidents = new Map<string, number>();
       for (const assignment of assignmentRows) {
         employedResidents.set(
@@ -6585,6 +6707,135 @@ async function runDailyEmployment(): Promise<boolean> {
       for (const [cityId, income] of cityAverageIncomeById) {
         averageCityIncomeByCityId.set(cityId, income);
       }
+      const completedHomes = workplaces.filter(
+        (building) =>
+          building.status === 'completed' &&
+          getResidenceDefinition(building.building_type)?.kind === 'residence',
+      );
+      const populationByCity = new Map<string, number>();
+      for (const home of completedHomes) {
+        populationByCity.set(
+          home.city_id,
+          (populationByCity.get(home.city_id) ?? 0) + home.occupants,
+        );
+      }
+
+      const restrictionCostsByMunicipalAccount = new Map<string, number>();
+      const maximumConsumptionPerPersonByCity =
+        new Map<string, ReadonlyMap<string, number>>();
+      for (const [cityId, laws] of municipalLawsByCityId) {
+        if (!laws.foodRestriction.active) continue;
+        const accountId = municipalAccountByCityId.get(cityId);
+        if (!accountId) throw new Error(`A conta municipal da cidade ${cityId} não foi encontrada.`);
+        const dailyCost = getMunicipalFoodRestrictionDailyCost(
+          cityAverageIncomeById.get(cityId) ?? 0,
+          populationByCity.get(cityId) ?? 0,
+        );
+        if (dailyCost > 0) restrictionCostsByMunicipalAccount.set(accountId, dailyCost);
+        maximumConsumptionPerPersonByCity.set(
+          cityId,
+          new Map(Object.entries(laws.foodRestriction.maximumConsumptionPerPerson)),
+        );
+      }
+      await applyWalletBatch(client, restrictionCostsByMunicipalAccount, 'debit');
+      if (restrictionCostsByMunicipalAccount.size > 0) changed = true;
+
+      const supplementRequestsByCity = new Map<
+        string,
+        { residenceId: string; ownerId: string; amount: number }[]
+      >();
+      for (const home of completedHomes) {
+        if (home.occupants <= 0) continue;
+        const law = municipalLawsByCityId.get(home.city_id)?.incomeSupplement;
+        if (!law?.active) continue;
+        const employed = employedResidents.get(home.id) ?? 0;
+        const householdIncome = isFixedProductionResidence(home.building_type)
+          ? home.residence_production_daily_income * home.occupants
+          : (incomeByEmployedResident.get(home.id) ?? 0) * employed;
+        const amount = getMunicipalIncomeSupplement(
+          law.dailyIncomeThreshold,
+          householdIncome,
+          home.occupants,
+        );
+        if (amount <= 0) continue;
+        const requests = supplementRequestsByCity.get(home.city_id) ?? [];
+        requests.push({
+          residenceId: home.id,
+          ownerId: home.created_by,
+          amount,
+        });
+        supplementRequestsByCity.set(home.city_id, requests);
+      }
+      const supplementDebitsByMunicipalAccount = new Map<string, number>();
+      const supplementCreditsByOwner = new Map<string, number>();
+      const supplementByResidence = new Map<string, number>();
+      const supplementedResidenceIds = new Set<string>();
+      if (supplementRequestsByCity.size > 0) {
+        const accountIds = [...municipalAccountByCityId.values()];
+        const { rows: municipalWalletRows } = await client.query<{
+          user_id: string;
+          balance: string;
+        }>(
+          `SELECT user_id, balance::text
+           FROM player_wallets
+           WHERE user_id = ANY($1::text[])
+           FOR UPDATE`,
+          [accountIds],
+        );
+        const balanceByAccount = new Map(
+          municipalWalletRows.map((row) => [row.user_id, Number(row.balance)]),
+        );
+        for (const [cityId, requests] of supplementRequestsByCity) {
+          const accountId = municipalAccountByCityId.get(cityId);
+          if (!accountId) throw new Error(`A conta municipal da cidade ${cityId} não foi encontrada.`);
+          const balance = balanceByAccount.get(accountId);
+          if (balance === undefined || !Number.isFinite(balance)) {
+            throw new Error(`O saldo da conta municipal da cidade ${cityId} é inválido.`);
+          }
+          const requestedAmount = roundCurrency(
+            requests.reduce((total, request) => total + request.amount, 0),
+          );
+          const availableAmount = Math.min(requestedAmount, Math.max(0, balance));
+          if (availableAmount <= 0) continue;
+          const allocations = allocateCurrencyByWeight(
+            availableAmount,
+            requests.map((request) => ({
+              id: request.residenceId,
+              weight: request.amount,
+            })),
+          );
+          let cityPayout = 0;
+          for (const request of requests) {
+            const payout = allocations.get(request.residenceId) ?? 0;
+            if (payout <= 0) continue;
+            cityPayout = roundCurrency(cityPayout + payout);
+            supplementCreditsByOwner.set(
+              request.ownerId,
+              roundCurrency((supplementCreditsByOwner.get(request.ownerId) ?? 0) + payout),
+            );
+            supplementByResidence.set(
+              request.residenceId,
+              payout,
+            );
+            supplementedResidenceIds.add(request.residenceId);
+          }
+          if (cityPayout > 0) {
+            supplementDebitsByMunicipalAccount.set(accountId, cityPayout);
+          }
+        }
+      }
+      await applyWalletBatch(client, supplementDebitsByMunicipalAccount, 'debit');
+      await applyWalletBatch(client, supplementCreditsByOwner, 'credit');
+      for (const [residenceId, supplement] of supplementByResidence) {
+        const consumers = employedResidents.get(residenceId) ?? 0;
+        if (consumers === 0) continue;
+        incomeByEmployedResident.set(
+          residenceId,
+          (incomeByEmployedResident.get(residenceId) ?? 0) + supplement / consumers,
+        );
+      }
+      if (supplementDebitsByMunicipalAccount.size > 0) changed = true;
+
       const shopWorkplaces = workplaces.filter(
         (row) =>
           row.status === 'completed' &&
@@ -6682,6 +6933,7 @@ async function runDailyEmployment(): Promise<boolean> {
         averagePrices,
         Math.random,
         monthlySales,
+        { maximumConsumptionPerPersonByCity },
       );
       const desiredConsumptionByResidence = new Map(
         salesPlan.desiredConsumption.map((entry) => [
@@ -6792,9 +7044,16 @@ async function runDailyEmployment(): Promise<boolean> {
         }
         const wellbeingUpdates = completedResidences.map((building) => ({
           id: building.id,
-          wellbeing: calculateResidenceWellbeing(
-            consumptionByResidence.get(building.id) ?? [],
-            demandBasicByProduct,
+          wellbeing: applyMunicipalIncomeSupplementWellbeing(
+            applyMunicipalFoodRestrictionWellbeing(
+              calculateResidenceWellbeing(
+                consumptionByResidence.get(building.id) ?? [],
+                demandBasicByProduct,
+              ),
+              municipalLawsByCityId.get(building.city_id)?.foodRestriction.active ?? false,
+            ),
+            municipalLawsByCityId.get(building.city_id)?.incomeSupplement.active ?? false,
+            supplementedResidenceIds.has(building.id),
           ),
         }));
         const { rowCount } = await client.query(
@@ -12228,6 +12487,119 @@ async function start() {
         console.error('Não foi possível consultar as cidades:', error);
         response.status(503).json({ error: 'cities_unavailable' });
       });
+  });
+  app.get('/api/cities/:id/laws', requireAuth, requireCityAdministrator(), (request, response) => {
+    if (!residenceIdPattern.test(request.params.id)) {
+      response.status(400).json({ error: 'invalid_city' });
+      return;
+    }
+
+    void pool.query<{
+      municipal_laws: unknown;
+      account_id: string | null;
+      treasury_balance: string | null;
+    }>(
+      `SELECT city.municipal_laws, account.account_id, wallet.balance::text AS treasury_balance
+       FROM city_assemblies city
+       LEFT JOIN municipality_accounts account ON account.city_id = city.id
+       LEFT JOIN player_wallets wallet ON wallet.user_id = account.account_id
+       WHERE city.id = $1`,
+      [request.params.id],
+    ).then(({ rows }) => {
+      const city = rows[0];
+      if (!city) {
+        response.status(404).json({ error: 'city_not_found' });
+        return;
+      }
+      if (!city.account_id || city.treasury_balance === null) {
+        throw new Error(`A conta ou a carteira municipal de ${request.params.id} não foi encontrada.`);
+      }
+      const laws = parseMunicipalLaws(city.municipal_laws, demandBasicByProduct);
+      if (!laws) {
+        throw new Error(`As leis municipais de ${request.params.id} estão inválidas no banco de dados.`);
+      }
+      response.json({
+        laws,
+        baseDemandByProduct: Object.fromEntries(
+          BASIC_BASKET_PRODUCT_IDS.map((productId) => [
+            productId,
+            demandBasicByProduct.get(productId),
+          ]),
+        ),
+        treasuryBalance: Number(city.treasury_balance),
+      });
+    }).catch((error: unknown) => {
+      console.error('Não foi possível carregar as leis municipais:', error);
+      if (!response.headersSent) {
+        response.status(503).json({ error: 'municipal_laws_unavailable' });
+      }
+    });
+  });
+  app.put('/api/cities/:id/laws', requireAuth, requireCityAdministrator(), (request, response) => {
+    if (!residenceIdPattern.test(request.params.id)) {
+      response.status(400).json({ error: 'invalid_city' });
+      return;
+    }
+    const laws = parseMunicipalLaws(request.body?.laws, demandBasicByProduct);
+    if (!laws) {
+      response.status(400).json({ error: 'invalid_municipal_laws' });
+      return;
+    }
+
+    void (async () => {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
+        const { rows: cityRows } = await client.query<{ id: string }>(
+          `UPDATE city_assemblies
+           SET municipal_laws = $1::jsonb
+           WHERE id = $2
+           RETURNING id`,
+          [JSON.stringify(laws), request.params.id],
+        );
+        if (!cityRows[0]) {
+          await client.query('ROLLBACK');
+          response.status(404).json({ error: 'city_not_found' });
+          return;
+        }
+        const { rows: treasuryRows } = await client.query<{
+          account_id: string;
+          treasury_balance: string;
+        }>(
+          `SELECT account.account_id, wallet.balance::text AS treasury_balance
+           FROM municipality_accounts account
+           JOIN player_wallets wallet ON wallet.user_id = account.account_id
+           WHERE account.city_id = $1`,
+          [request.params.id],
+        );
+        const treasury = treasuryRows[0];
+        if (!treasury) {
+          throw new Error(`A carteira municipal de ${request.params.id} não foi encontrada.`);
+        }
+        await client.query('COMMIT');
+        response.json({
+          laws,
+          baseDemandByProduct: Object.fromEntries(
+            BASIC_BASKET_PRODUCT_IDS.map((productId) => [
+              productId,
+              demandBasicByProduct.get(productId),
+            ]),
+          ),
+          treasuryBalance: Number(treasury.treasury_balance),
+        });
+      } catch (error: unknown) {
+        await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+          console.error('Não foi possível reverter a gravação das leis municipais:', rollbackError);
+        });
+        throw error;
+      } finally {
+        client.release();
+      }
+    })().catch((error: unknown) => {
+      console.error('Não foi possível salvar as leis municipais:', error);
+      response.status(503).json({ error: 'municipal_laws_save_unavailable' });
+    });
   });
   app.get('/api/cities/:id/residents', requireAuth, (request, response) => {
     if (!residenceIdPattern.test(request.params.id)) {

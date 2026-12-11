@@ -10,7 +10,11 @@ import type {
   MunicipalGovernance,
   MunicipalResidentDetails,
 } from '../types/municipality';
+import type { MunicipalLaws } from '../types/municipalLaws';
 import { openExtraordinaryResidentWindow } from '../utils/extraordinaryResidentWindow';
+import MunicipalLawsPanel, {
+  type MunicipalLawsPanelData,
+} from './MunicipalLawsPanel';
 
 const money = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
 const percent = new Intl.NumberFormat('pt-BR', {
@@ -47,6 +51,8 @@ interface CityAssemblyModalProps {
   onChooseLocation: () => void;
   onManageZones: () => void;
   onOpenConsumption: () => void;
+  onLoadMunicipalLaws: (cityId: string) => Promise<MunicipalLawsPanelData>;
+  onSaveMunicipalLaws: (cityId: string, laws: MunicipalLaws) => Promise<MunicipalLawsPanelData>;
   onApplyForMayor: () => void;
   onVoteForMayor: (candidateId: string) => void;
   onEnterMunicipality: () => void;
@@ -73,6 +79,8 @@ export default function CityAssemblyModal({
   onChooseLocation,
   onManageZones,
   onOpenConsumption,
+  onLoadMunicipalLaws,
+  onSaveMunicipalLaws,
   onApplyForMayor,
   onVoteForMayor,
   onEnterMunicipality,
@@ -85,6 +93,7 @@ export default function CityAssemblyModal({
     city !== null && parsedMinimumWage !== null && parsedMinimumWage !== city.minimumWage;
   const populationChange = city?.populationChangeLastMonth ?? 0;
   const [areResidentsOpen, setAreResidentsOpen] = useState(false);
+  const [areLawsOpen, setAreLawsOpen] = useState(false);
   const [residentDetails, setResidentDetails] = useState<MunicipalResidentDetails | null>(null);
   const [isLoadingResidents, setIsLoadingResidents] = useState(false);
   const [residentsError, setResidentsError] = useState('');
@@ -266,6 +275,15 @@ export default function CityAssemblyModal({
         {city && (
           <section className="municipal-governance" aria-labelledby="municipal-governance-title">
             <h3 id="municipal-governance-title">Governo municipal</h3>
+            {canManageCity && (
+              <button
+                className="auth-submit municipal-laws-open-button"
+                type="button"
+                onClick={() => setAreLawsOpen(true)}
+              >
+                Leis
+              </button>
+            )}
             {isGovernanceLoading && <p>Carregando mandato e eleições…</p>}
             {governanceError && <p className="auth-message auth-error" role="alert">{governanceError}</p>}
             {governance && (
@@ -406,6 +424,15 @@ export default function CityAssemblyModal({
           Fechar
         </button>
       </section>
+      {areLawsOpen && city && (
+        <MunicipalLawsPanel
+          cityId={city.id}
+          cityName={city.name}
+          onLoad={onLoadMunicipalLaws}
+          onSave={onSaveMunicipalLaws}
+          onClose={() => setAreLawsOpen(false)}
+        />
+      )}
     </div>
   );
 }

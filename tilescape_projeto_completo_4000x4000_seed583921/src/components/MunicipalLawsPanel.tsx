@@ -241,7 +241,9 @@ export default function MunicipalLawsPanel({
               <p>
                 Define o consumo máximo diário por pessoa. Todas as residências recebem o ajuste de
                 bem-estar: 87,5% do valor calculado + 12,5 pontos. Custo diário: 0,05 × salário médio
-                municipal × população.
+                municipal × população = C$ {amountFormatter.format(
+                  data.estimates.foodRestrictionDailyCost,
+                )}.
               </p>
               <div className="municipal-food-limits">
                 {(Object.keys(foodProductNames) as MunicipalFoodProductId[]).map((productId) => (

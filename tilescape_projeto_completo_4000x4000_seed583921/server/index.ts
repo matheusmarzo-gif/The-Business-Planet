@@ -12501,6 +12501,7 @@ async function start() {
   async function getMunicipalLawEstimateData(
     client: PoolClient,
     cityId: string,
+    salaryTax: MunicipalLaws['salaryTax'],
   ): Promise<MunicipalLawEstimateData> {
     const residenceTypes = Object.values(RESIDENCES)
       .filter((definition) => definition.kind === 'residence')
@@ -12534,10 +12535,14 @@ async function start() {
     );
     const grossDailySalaryByCategory = createZeroMunicipalCategoryAmounts();
     const households = new Map<string, MunicipalIncomeEstimateHousehold>();
+    let population = 0;
+    let employedIncome = 0;
+    let employedResidents = 0;
     for (const row of rows) {
       let household = households.get(row.residence_id);
       if (!household) {
         const occupants = row.occupants;
+        population += occupants;
         household = {
           occupants,
           fixedDailyIncome: isFixedProductionResidence(row.residence_type)
@@ -12556,6 +12561,15 @@ async function start() {
         row.workplace_status === 'completed';
       const salary = (row.employee_count ?? 0) * (fixedWorkers ? 0 : (row.wage ?? 0));
       const category = getMunicipalWorkplaceCategory(workplaceDefinition.kind);
+      const taxRate = salaryTax.active && category && salaryTax.categories[category]
+        ? MUNICIPAL_SALARY_TAX_RATE
+        : 0;
+      const employees = row.employee_count ?? 0;
+      const incomePerEmployee = isFixedProductionResidence(row.residence_type)
+        ? row.fixed_income_per_resident
+        : roundCurrency((fixedWorkers ? 0 : (row.wage ?? 0)) * (1 - taxRate));
+      employedIncome += incomePerEmployee * employees;
+      employedResidents += employees;
       if (category) {
         household.grossDailySalaryByCategory[category] += salary;
         grossDailySalaryByCategory[category] += salary;
@@ -12567,6 +12581,10 @@ async function start() {
     return {
       grossDailySalaryByCategory,
       incomeSupplementHouseholds: [...households.values()],
+      foodRestrictionDailyCost: getMunicipalFoodRestrictionDailyCost(
+        employedResidents > 0 ? employedIncome / employedResidents : 0,
+        population,
+      ),
     };
   }
 
@@ -12602,7 +12620,11 @@ async function start() {
       }
       const estimateClient = await pool.connect();
       try {
-        const estimates = await getMunicipalLawEstimateData(estimateClient, request.params.id);
+        const estimates = await getMunicipalLawEstimateData(
+          estimateClient,
+          request.params.id,
+          laws.salaryTax,
+        );
         response.json({
           laws,
           baseDemandByProduct: Object.fromEntries(
@@ -12666,7 +12688,11 @@ async function start() {
         if (!treasury) {
           throw new Error(`A carteira municipal de ${request.params.id} não foi encontrada.`);
         }
-        const estimates = await getMunicipalLawEstimateData(client, request.params.id);
+        const estimates = await getMunicipalLawEstimateData(
+          client,
+          request.params.id,
+          laws.salaryTax,
+        );
         await client.query('COMMIT');
         response.json({
           laws,

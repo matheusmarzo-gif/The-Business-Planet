@@ -23,6 +23,7 @@ export interface MunicipalIncomeEstimateHousehold {
 export interface MunicipalLawEstimateData {
   grossDailySalaryByCategory: Record<MunicipalTaxableCategory, number>;
   incomeSupplementHouseholds: MunicipalIncomeEstimateHousehold[];
+  foodRestrictionDailyCost: number;
 }
 
 export const MUNICIPAL_LAW_MAX_INCOME_THRESHOLD = 100_000;

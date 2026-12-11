@@ -565,12 +565,13 @@ diário:
   prefeitura e reduz a renda líquida usada no consumo residencial.
 
 O painel mostra o custo diário estimado da Complementação de Renda, o custo
-estimado de cada incentivo e a arrecadação potencial do imposto por categoria.
-As estimativas usam os moradores, salários e categorias selecionadas no
-formulário; o custo da complementação é exibido antes do limite imposto pelo
-saldo municipal. No painel de uma residência, passe o cursor sobre o bem-estar
-para ver os pontos de cada cesta e os efeitos das leis no último processamento
-diário.
+estimado da Restrição Alimentar e de cada incentivo e a arrecadação potencial do
+imposto por categoria. O custo da Restrição Alimentar usa a mesma média salarial
+líquida e população do processamento diário. As demais estimativas usam os
+moradores, salários e categorias selecionadas no formulário; o custo da
+complementação é exibido antes do limite imposto pelo saldo municipal. No painel
+de uma residência, passe o cursor sobre o bem-estar para ver os pontos de cada
+cesta e os efeitos das leis no último processamento diário.
 
 Use **Demolir** na barra inferior para abrir o painel à direita. Ele mostra um
 ícone por tipo de construção que você possui e a quantidade daquele tipo.

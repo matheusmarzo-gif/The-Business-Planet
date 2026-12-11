@@ -603,6 +603,11 @@ reimplemente as fórmulas separadamente no React e no servidor.
   cidade proprietária e para o jogador que o construiu; a remoção da cidade
   remove suas estradas por cascata. `road_tiles_created_by_idx` dá suporte à
   contagem de estradas por jogador.
+- `POST /api/roads` valida a conectividade sob o lock global: para cada cidade
+  tocada pelo trajeto, deriva por busca em largura a rede ortogonal ligada aos
+  tiles adjacentes à Assembleia e simula o trajeto inteiro antes de gravar.
+  Estradas históricas desconectadas permanecem no mapa e continuam disponíveis
+  às construções, mas só voltam a integrar a rede válida quando reconectadas.
 - Ao construir, a interface apresenta a Assembleia ou os tiles de estrada
   imediatamente como estado otimista enquanto aguarda a API. A resposta
   autoritativa substitui essa prévia; em caso de falha, os tiles temporários
@@ -1471,7 +1476,7 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `PUT /api/cities/:id/zones` | Master ou prefeito ativo da cidade | Valida e substitui as regiões urbanas/rurais da cidade. |
 | `PATCH /api/cities/:id/minimum-wage` | Master ou prefeito ativo da cidade | Atualiza o salário mínimo e reajusta salários inferiores na mesma transação. |
 | `DELETE /api/cities/:id` | Criador da cidade | Demole a Assembleia e remove as estradas da área somente quando não há ocupantes, grupos populacionais ou moradores extraordinários na cidade. |
-| `POST /api/roads` | Autenticado | Valida e grava até 600 tiles, aplica também os limites de 15.000 tiles por cidade e 850.000 por jogador (construções + estradas), registra revisões por cidade e publica deltas aos sockets inscritos; tarifa progressiva de não-Masters é debitada atomicamente, Master é gratuito. |
+| `POST /api/roads` | Autenticado | Valida conexão ortogonal à Assembleia/rede válida, terreno e ocupação; grava até 600 tiles, aplica também os limites de 15.000 tiles por cidade e 850.000 por jogador (construções + estradas), registra revisões por cidade e publica deltas aos sockets inscritos; tarifa progressiva de não-Masters é debitada atomicamente, Master é gratuito. |
 | `GET /api/roads/owned[?cityId=<uuid>]` | Autenticado | Sem `cityId`, retorna a contagem de estradas próprias e uma coordenada de referência por cidade; com `cityId`, retorna as coordenadas dos tiles próprios da cidade para destacar e selecionar demolições. |
 | `DELETE /api/roads/:x/:y` | Criador do tile | Demole um tile de estrada sem confirmação; grava a revisão da cidade e publica o delta aos jogadores que a visualizam. |
 | `DELETE /api/roads` | Autenticado | Demole os tiles próprios de um caminho de até 600 tiles e publica deltas por cidade. |

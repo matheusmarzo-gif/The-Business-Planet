@@ -1,5 +1,5 @@
 import type { CityAssembly } from './city.js';
-import { MUNICIPAL_AREA_RADIUS } from './city.js';
+import { getCityAtPosition, MUNICIPAL_AREA_RADIUS } from './city.js';
 import { RESIDENCES } from './residence.js';
 import type { ResidentialBuilding } from './residence.js';
 
@@ -100,6 +100,7 @@ export type RoadPlacementError =
   | 'outside_municipality'
   | 'water'
   | 'building_overlap'
+  | 'not_connected_to_city'
   | 'path_too_long';
 
 export function getRoadPlacementError(
@@ -142,6 +143,93 @@ export function getRoadPlacementError(
     })
   ) {
     return 'building_overlap';
+  }
+
+  return null;
+}
+
+export function getRoadConnectivityError(
+  path: readonly RoadPosition[],
+  cities: Pick<CityAssembly, 'id' | 'centerX' | 'centerY'>[],
+  existingRoads: readonly RoadTile[],
+): 'not_connected_to_city' | null {
+  const roadsByCity = new Map<string, Map<string, RoadTile>>();
+  const roadsByPosition = new Map<string, RoadTile>();
+  for (const road of existingRoads) {
+    const key = `${road.x},${road.y}`;
+    roadsByPosition.set(key, road);
+    const cityRoads = roadsByCity.get(road.cityId) ?? new Map<string, RoadTile>();
+    cityRoads.set(key, road);
+    roadsByCity.set(road.cityId, cityRoads);
+  }
+
+  const newRoadsByCity = new Map<string, Set<string>>();
+  for (const position of path) {
+    const city = getCityAtPosition(cities, position);
+    if (!city) continue;
+    const key = `${position.x},${position.y}`;
+    if (roadsByPosition.has(key)) continue;
+
+    const road = { ...position, cityId: city.id };
+    const cityRoads = roadsByCity.get(city.id) ?? new Map<string, RoadTile>();
+    cityRoads.set(key, road);
+    roadsByCity.set(city.id, cityRoads);
+    roadsByPosition.set(key, road);
+    const newRoads = newRoadsByCity.get(city.id) ?? new Set<string>();
+    newRoads.add(key);
+    newRoadsByCity.set(city.id, newRoads);
+  }
+
+  const validRoadsByCity = new Map<string, Set<string>>();
+  const expandConnectedRoads = (cityId: string, start: RoadTile) => {
+    const cityRoads = roadsByCity.get(cityId);
+    if (!cityRoads) return;
+    const validRoads = validRoadsByCity.get(cityId) ?? new Set<string>();
+    const queue = [start];
+    for (let index = 0; index < queue.length; index += 1) {
+      const current = queue[index];
+      if (!current) continue;
+      const currentKey = `${current.x},${current.y}`;
+      if (validRoads.has(currentKey)) continue;
+      validRoads.add(currentKey);
+      for (const [x, y] of [
+        [current.x, current.y - 1],
+        [current.x + 1, current.y],
+        [current.x, current.y + 1],
+        [current.x - 1, current.y],
+      ]) {
+        const neighbor = cityRoads.get(`${x},${y}`);
+        if (neighbor && !validRoads.has(`${neighbor.x},${neighbor.y}`)) {
+          queue.push(neighbor);
+        }
+      }
+    }
+    validRoadsByCity.set(cityId, validRoads);
+  };
+
+  for (const city of cities) {
+    const assemblyAdjacentPositions: RoadPosition[] = [];
+    for (let offset = -1; offset <= 1; offset += 1) {
+      assemblyAdjacentPositions.push(
+        { x: city.centerX + offset, y: city.centerY - 2 },
+        { x: city.centerX + offset, y: city.centerY + 2 },
+        { x: city.centerX - 2, y: city.centerY + offset },
+        { x: city.centerX + 2, y: city.centerY + offset },
+      );
+    }
+    const cityRoads = roadsByCity.get(city.id);
+    if (!cityRoads) continue;
+    for (const position of assemblyAdjacentPositions) {
+      const road = cityRoads.get(`${position.x},${position.y}`);
+      if (road) expandConnectedRoads(city.id, road);
+    }
+  }
+
+  for (const [cityId, newRoadKeys] of newRoadsByCity) {
+    const validRoads = validRoadsByCity.get(cityId);
+    if ([...newRoadKeys].some((key) => !validRoads?.has(key))) {
+      return 'not_connected_to_city';
+    }
   }
 
   return null;

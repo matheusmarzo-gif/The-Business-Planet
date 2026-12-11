@@ -50,6 +50,7 @@ import {
 } from './residence';
 import {
   createRoadTileDeltaSince,
+  getRoadConnectivityError,
   getNextRoadTileCost,
   getRoadConstructionCost,
   getRoadPlacementError,
@@ -159,6 +160,71 @@ describe('city road synchronization', () => {
       upsert: [],
       removed: [{ x: 10, y: 11 }],
     });
+  });
+});
+
+describe('road connectivity', () => {
+  const cities = [
+    { id: 'city-a', centerX: 100, centerY: 100 },
+    { id: 'city-b', centerX: 500, centerY: 500 },
+  ];
+
+  it('accepts a new road connected to the Assembly or to a valid road', () => {
+    assert.equal(
+      getRoadConnectivityError(
+        [{ x: 97, y: 100 }],
+        cities,
+        [{ x: 98, y: 100, cityId: 'city-a' }],
+      ),
+      null,
+    );
+    assert.equal(
+      getRoadConnectivityError(
+        [{ x: 97, y: 100 }, { x: 96, y: 100 }],
+        cities,
+        [{ x: 98, y: 100, cityId: 'city-a' }],
+      ),
+      null,
+    );
+  });
+
+  it('rejects branches from disconnected legacy roads but allows reconnecting them', () => {
+    const existingRoads = [
+      { x: 98, y: 100, cityId: 'city-a' },
+      { x: 90, y: 100, cityId: 'city-a' },
+      { x: 89, y: 100, cityId: 'city-a' },
+    ];
+    assert.equal(
+      getRoadConnectivityError([{ x: 91, y: 100 }], cities, existingRoads),
+      'not_connected_to_city',
+    );
+    assert.equal(
+      getRoadConnectivityError(
+        Array.from({ length: 7 }, (_, index) => ({ x: 91 + index, y: 100 })),
+        cities,
+        existingRoads,
+      ),
+      null,
+    );
+    assert.equal(
+      getRoadConnectivityError(
+        Array.from({ length: 7 }, (_, index) => ({ x: 97 - index, y: 100 })),
+        cities,
+        existingRoads,
+      ),
+      null,
+    );
+  });
+
+  it('does not use a connected road from a different city', () => {
+    assert.equal(
+      getRoadConnectivityError(
+        [{ x: 499, y: 500 }],
+        cities,
+        [{ x: 98, y: 100, cityId: 'city-a' }],
+      ),
+      'not_connected_to_city',
+    );
   });
 });
 

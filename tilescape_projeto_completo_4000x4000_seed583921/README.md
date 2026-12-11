@@ -547,8 +547,13 @@ tile pode demoli-lo; em trechos com estradas de outros jogadores, apenas as
 suas serão removidas.
 Na Prefeitura, selecione **Estrada de Terra** e clique e arraste para desenhar
 um traçado de até 600 tiles. As peças retas e curvas se ajustam aos trechos
-vizinhos; estradas só são aceitas em terra dentro de uma área municipal e não
-podem passar por construções. Jogadores não-Master pagam C$ 100 por tile
+vizinhos; cada estrada nova deve se conectar ortogonalmente à Assembleia ou a
+uma estrada que já esteja ligada a ela. Essa regra também é aplicada às
+estradas existentes: trechos antigos desconectados continuam no mapa e podem
+ser usados por construções, mas não podem servir de base para novas estradas
+até que sejam reconectados à rede válida. Estradas só são aceitas em terra
+dentro de uma área municipal e não podem passar por construções. Jogadores
+não-Master pagam C$ 100 por tile
 enquanto tiverem de 0 a 100 estradas próprias; a partir da 101ª, o preço dobra
 a cada faixa adicional de 100 estradas. O servidor calcula e debita o custo na
 mesma transação da construção, considerando somente tiles novos. A conta Master

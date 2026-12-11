@@ -240,6 +240,8 @@ async function cityRequest<T>(
           error = 'Você já votou nesta eleição.';
         } else if (body.error === 'path_too_long') {
           error = 'O trajeto pode ter no máximo 600 tiles. Faça estradas menores.';
+        } else if (body.error === 'not_connected_to_city') {
+          error = 'A estrada precisa se conectar à Assembleia ou a uma estrada ligada a ela.';
         } else if (body.error === 'invalid_road') {
           error = 'O trajeto enviado não é válido.';
         } else if (body.error === 'master_required') {
@@ -2611,6 +2613,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       outside_municipality: 'A estrada só pode ser construída dentro de uma área municipal.',
       water: 'A estrada só pode ser construída em terra.',
       building_overlap: 'A estrada não pode passar sobre outra construção.',
+      not_connected_to_city: 'A estrada precisa se conectar à Assembleia ou a uma estrada ligada a ela.',
       path_too_long: 'O trajeto pode ter no máximo 600 tiles. Faça estradas menores.',
     };
     setRoadPlacementMessage(messages[reason]);

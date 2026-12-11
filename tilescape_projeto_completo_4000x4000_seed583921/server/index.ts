@@ -28,6 +28,7 @@ import {
 import {
   createRoadTileDeltaSince,
   getRoadConstructionCost,
+  getRoadConnectivityError,
   getRoadPlacementError,
   MAX_ROAD_PATH_TILES,
   type RoadPlacementError,
@@ -8990,10 +8991,8 @@ async function createRoadPath(
     );
     const residentialBuildings = residentialRows.map(mapResidentialBuilding);
 
-    let roadsBuilt = 0;
-    let constructionCost = 0;
-    const createdRoads: RoadTile[] = [];
-    const changesByCity = new Map<string, Omit<RoadTileRevisionChange, 'revision'>[]>();
+    const cityByPosition = new Map<string, (typeof cities)[number]>();
+    const touchedCityIds = new Set<string>();
     for (const position of path) {
       const placementError = getRoadPlacementError(
         position,
@@ -9014,6 +9013,40 @@ async function createRoadPath(
       if (allowedCityId && city.id !== allowedCityId) {
         await client.query('ROLLBACK');
         return { roads: null, error: 'wrong_municipality' };
+      }
+      cityByPosition.set(`${position.x},${position.y}`, city);
+      touchedCityIds.add(city.id);
+    }
+
+    const { rows: existingRoadRows } = await client.query<{
+      tile_x: number;
+      tile_y: number;
+      city_id: string;
+    }>(
+      `SELECT tile_x, tile_y, city_id
+       FROM road_tiles
+       WHERE city_id = ANY($1::uuid[])`,
+      [[...touchedCityIds]],
+    );
+    const existingRoads = existingRoadRows.map((road) => ({
+      x: road.tile_x,
+      y: road.tile_y,
+      cityId: road.city_id,
+    }));
+    const connectivityError = getRoadConnectivityError(path, cities, existingRoads);
+    if (connectivityError) {
+      await client.query('ROLLBACK');
+      return { roads: null, error: connectivityError };
+    }
+
+    let roadsBuilt = 0;
+    let constructionCost = 0;
+    const createdRoads: RoadTile[] = [];
+    const changesByCity = new Map<string, Omit<RoadTileRevisionChange, 'revision'>[]>();
+    for (const position of path) {
+      const city = cityByPosition.get(`${position.x},${position.y}`);
+      if (!city) {
+        throw new Error('Uma estrada validada perdeu sua cidade durante a transação.');
       }
       const { rows } = await client.query<{
         tile_x: number;

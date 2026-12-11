@@ -69,6 +69,7 @@ import {
   getEmploymentSummary,
   advanceConstruction,
   getMaxDesiredWorkers,
+  getWorkPointWorkerCount,
   getWarehouseMaximumWorkPointsTarget,
 } from './employment';
 import {
@@ -4097,6 +4098,31 @@ describe('renda média', () => {
 });
 
 describe('obras', () => {
+  it('uses assigned workers for fixed-resident rural residences during construction', () => {
+    const fixedWorkerTypes = [
+      'chacara',
+      'casa_rural',
+      'carvoaria_rural',
+      'ferramentaria_rural',
+    ] as const;
+
+    for (const type of fixedWorkerTypes) {
+      const definition = RESIDENCES[type];
+      assert.equal(definition.fixedResidentWorkers, true, type);
+      const workers = getWorkPointWorkerCount(
+        'under_construction',
+        5,
+        definition.fixedResidentWorkers === true,
+        0,
+      );
+      const progress = advanceConstruction(0, definition.workPoints, workers, 8, 100, 10);
+      assert.equal(workers, 5, type);
+      assert.ok(progress.done > 0, type);
+    }
+
+    assert.equal(getWorkPointWorkerCount('completed', 5, true, 4), 4);
+  });
+
   it('accumulates Work Points and completes at the required amount', () => {
     const day = getDailyWorkPoints(8, 100, 10);
     const partial = advanceConstruction(0, 6000, 2, 8, 100, 10);

@@ -607,8 +607,9 @@ e ao lado de uma estrada. Clique para iniciar a obra:
 
 A **Chácara** também aparece nessa categoria, mas ocupa área rural e exige
 estrada: mede 5 × 5 tiles, abriga até 4 moradores, tem apreço 20 e custa
-30 madeiras, 20 pedras e 1.000 Work Points. No painel, escolha arroz, trigo,
-cevada, milho, batata, peixe, carne vermelha ou leite. Os moradores ativos
+30 madeiras, 20 pedras e 1.000 Work Points. Durante a obra, os Work Points vêm
+dos funcionários alocados. No painel, escolha arroz, trigo, cevada, milho,
+batata, peixe, carne vermelha ou leite. Depois de concluída, os moradores ativos
 trabalham exclusivamente na Chácara, inclusive para gerar Work Points; os
 dependentes não podem estudar. Ela não cobra aluguel: a renda por morador
 corresponde a 30% do valor da produção, usando o preço médio local; sem esse
@@ -629,11 +630,12 @@ Ferramentaria Rural ocupa 4 × 4. Todas têm capacidade para 4 moradores, apreç
 | Carvoaria Rural | Carvão | 500 | 10 |
 | Ferramentaria Rural | Ferramentas | 105 | 25 |
 
-As três não cobram aluguel. Seus moradores ativos são funcionários fixos e
-todos os moradores, inclusive dependentes, contribuem para a produção; os
-dependentes não podem estudar. A renda por morador segue o mesmo cálculo de 30%
-do valor produzido e os mesmos preços médios/fallbacks da Chácara. A produção
-pode ser transferida e vendida por um armazém ligado.
+Durante as obras dessas três construções, os Work Points vêm dos funcionários
+alocados. Depois de concluídas, elas não cobram aluguel; seus moradores ativos
+são funcionários fixos e todos os moradores, inclusive dependentes, contribuem
+para a produção. Os dependentes não podem estudar. A renda por morador segue o
+mesmo cálculo de 30% do valor produzido e os mesmos preços médios/fallbacks da
+Chácara. A produção pode ser transferida e vendida por um armazém ligado.
 
 Todos os jogadores podem iniciar construções das seis categorias. Para jogadores
 que não são Master, o custo de Madeira, Pedra, Ferro e Aço, quando indicados, é

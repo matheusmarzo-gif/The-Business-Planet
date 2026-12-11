@@ -164,6 +164,7 @@ import {
   getEmploymentSummary,
   getMaxDesiredWorkers,
   getTechniqueAdjustedWage,
+  getWorkPointWorkerCount,
   getWorkersForWorkPoints,
   getWarehouseMaximumWorkPointsTarget,
   getPayroll,
@@ -6245,7 +6246,7 @@ async function runDailyEmployment(): Promise<boolean> {
         city_id: string;
         desired_workers: number;
         wage: number;
-        status: string;
+        status: ResidentialBuilding['status'];
         building_type: ResidenceType;
         work_hours_per_day: number;
         work_points_done: number;
@@ -6405,9 +6406,12 @@ async function runDailyEmployment(): Promise<boolean> {
         maximumWorkers: number;
       }[] = [];
       for (const site of workplaces) {
-        const count = RESIDENCES[site.building_type].fixedResidentWorkers
-          ? site.occupants
-          : workers.get(site.id) ?? 0;
+        const count = getWorkPointWorkerCount(
+          site.status,
+          workers.get(site.id) ?? 0,
+          RESIDENCES[site.building_type].fixedResidentWorkers === true,
+          site.occupants,
+        );
         if (site.status !== 'under_construction' || count === 0) continue;
         const needed = RESIDENCES[site.building_type].workPoints;
         const progress = advanceConstruction(

@@ -519,3 +519,13 @@ export function advanceConstruction(
   const total = done + workers * getDailyWorkPoints(hours, health, technique);
   return { done: Math.min(total, needed), completed: total >= needed };
 }
+
+export function getWorkPointWorkerCount(
+  status: ResidentialBuildingStatus,
+  assignedWorkers: number,
+  fixedResidentWorkers: boolean,
+  occupants: number,
+): number {
+  if (status === 'under_construction') return assignedWorkers;
+  return fixedResidentWorkers ? occupants : assignedWorkers;
+}

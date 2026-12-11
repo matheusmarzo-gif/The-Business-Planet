@@ -235,7 +235,10 @@ usa o salário médio da residência. O apreço da região
 é a média da empregabilidade das residências concluídas da mesma cidade num raio
 de 10 tiles, incluindo a própria casa. O painel também mostra o apreço da
 construção e o apreço interno, que é o maior valor entre 10 e o produto do
-apreço da construção pelo apreço da região. Passe o
+apreço da construção pelo apreço da região. Jogadores com patrimônio total
+inferior a C$ 500.000 recebem mais 80 pontos de apreço de construção em suas
+residências; o patrimônio considera construções, estoques e carteira, e o limite
+é estrito (C$ 500.000 não recebe o bônus). Passe o
 mouse sobre o benefício associado para consultar `Cb` (média de gastos),
 `benefício erro` e `benefício ideal`, além da contribuição individual de cada
 produto para o `Cb`. A média diária de cada produto considera a quantidade

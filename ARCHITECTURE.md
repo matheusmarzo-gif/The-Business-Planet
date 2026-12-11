@@ -308,6 +308,11 @@ incluindo a própria residência. O apreço interno é o maior
 entre 10 e o produto dos apreços da construção e da região. A média diária de cada produto usa a
 quantidade dividida pelo total de dias-consumidor empregados no período e o tooltip também lista a contribuição de
 cada produto para o `Cb`; o cliente exibe os valores abaixo de “Salvar aluguel”.
+O apreço de construção das residências recebe bônus de 80 pontos quando o
+patrimônio total de seu proprietário (construções, estoques e carteira) é
+inferior a C$ 500.000; o servidor calcula os patrimônios dos proprietários em
+lote para a alocação diária, a realocação de moradores, o relatório contábil, a
+simulação de benefício e a prévia de contratação. O limite é estrito.
 
 Cada compartimento de estoque de uma construção pode ter nível 1–4, persistido
 em `all_buildings.stock_levels`. O nível 1 é o padrão; cada nível multiplica a

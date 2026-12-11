@@ -1571,6 +1571,187 @@ async function getPlayerPropertySnapshot(
   };
 }
 
+async function getPlayerTotalPatrimonies(
+  client: PoolClient,
+  userIds: readonly string[],
+): Promise<Map<string, number>> {
+  const uniqueUserIds = [...new Set(userIds)];
+  const patrimonies = new Map(uniqueUserIds.map((userId) => [userId, 0]));
+  if (uniqueUserIds.length === 0) return patrimonies;
+
+  const { rows: buildingRows } = await client.query<{
+    user_id: string;
+    city_id: string;
+    building_type: ResidenceType;
+    stock: number;
+    selected_stock_product_id: string | null;
+    tool_stock: number;
+    wood_stock: number;
+    iron_stock: number;
+    charcoal_stock: number;
+    sugarcane_stock: number;
+  }>(
+    `SELECT created_by AS user_id, city_id, building_type, stock,
+            selected_stock_product_id, tool_stock, wood_stock, iron_stock,
+            charcoal_stock, sugarcane_stock
+     FROM all_buildings
+     WHERE created_by = ANY($1::text[]) AND city_id IS NOT NULL`,
+    [uniqueUserIds],
+  );
+  const { rows: warehouseStockRows } = await client.query<{
+    user_id: string;
+    city_id: string;
+    product_id: string;
+    quantity: string;
+  }>(
+    `SELECT building.created_by AS user_id, building.city_id, stock.product_id,
+            SUM(stock.quantity)::text AS quantity
+     FROM warehouse_stock AS stock
+     JOIN all_buildings AS building ON building.id = stock.building_id
+     WHERE building.created_by = ANY($1::text[]) AND building.city_id IS NOT NULL
+     GROUP BY building.created_by, building.city_id, stock.product_id`,
+    [uniqueUserIds],
+  );
+  const { rows: inputStockRows } = await client.query<{
+    user_id: string;
+    city_id: string;
+    product_id: string;
+    quantity: string;
+  }>(
+    `SELECT building.created_by AS user_id, building.city_id, stock.product_id,
+            SUM(stock.quantity)::text AS quantity
+     FROM building_input_stock AS stock
+     JOIN all_buildings AS building ON building.id = stock.building_id
+     WHERE building.created_by = ANY($1::text[]) AND building.city_id IS NOT NULL
+     GROUP BY building.created_by, building.city_id, stock.product_id`,
+    [uniqueUserIds],
+  );
+  const { rows: costRows } = await client.query<{
+    user_id: string;
+    product_id: string;
+    unit_cost: string;
+  }>(
+    `SELECT user_id, product_id, unit_cost::text
+     FROM player_product_costs
+     WHERE user_id = ANY($1::text[])`,
+    [uniqueUserIds],
+  );
+  const { rows: marketPriceRows } = await client.query<{
+    product_id: string;
+    average_price: number;
+  }>(
+    `SELECT settings.product_id, AVG(settings.price)::float8 AS average_price
+     FROM warehouse_product_settings AS settings
+     JOIN all_buildings AS warehouse ON warehouse.id = settings.building_id
+     WHERE warehouse.building_type IN ('warehouse', 'silo')
+       AND warehouse.status = 'completed'
+       AND settings.mode = 'sell'
+       AND settings.price > 0
+     GROUP BY settings.product_id`,
+  );
+  const { rows: walletRows } = await client.query<{ user_id: string; balance: string }>(
+    `SELECT user_id, balance::text
+     FROM player_wallets
+     WHERE user_id = ANY($1::text[])`,
+    [uniqueUserIds],
+  );
+
+  type CityAssets = { companyValue: number; inventory: Map<string, number> };
+  const cityAssetsByUser = new Map<string, Map<string, CityAssets>>();
+  const getCityAssets = (userId: string, cityId: string): CityAssets => {
+    let cities = cityAssetsByUser.get(userId);
+    if (!cities) {
+      cities = new Map();
+      cityAssetsByUser.set(userId, cities);
+    }
+    let city = cities.get(cityId);
+    if (!city) {
+      city = { companyValue: 0, inventory: new Map() };
+      cities.set(cityId, city);
+    }
+    return city;
+  };
+  const productCostsByUser = new Map<string, Map<string, number>>();
+  for (const row of costRows) {
+    const productCosts = productCostsByUser.get(row.user_id) ?? new Map<string, number>();
+    productCosts.set(row.product_id, Number(row.unit_cost));
+    productCostsByUser.set(row.user_id, productCosts);
+  }
+  const marketPrices = new Map(
+    marketPriceRows.map((row) => [row.product_id, Number(row.average_price)]),
+  );
+  const addInventory = (
+    userId: string,
+    cityId: string,
+    productId: string | undefined,
+    quantity: number,
+  ) => {
+    if (!productId || quantity <= 0) return;
+    const inventory = getCityAssets(userId, cityId).inventory;
+    inventory.set(productId, (inventory.get(productId) ?? 0) + quantity);
+  };
+  for (const building of buildingRows) {
+    const city = getCityAssets(building.user_id, building.city_id);
+    city.companyValue += estimateConstructionMaterialValue(
+      RESIDENCES[building.building_type].cost,
+      productCostsByUser.get(building.user_id) ?? new Map(),
+      marketPrices,
+    );
+    addInventory(
+      building.user_id,
+      building.city_id,
+      getSelectedOutputProductId(
+        building.building_type,
+        building.selected_stock_product_id,
+      ) ?? undefined,
+      building.stock,
+    );
+    addInventory(building.user_id, building.city_id, 'tools', building.tool_stock);
+    addInventory(building.user_id, building.city_id, 'wood', building.wood_stock);
+    addInventory(building.user_id, building.city_id, 'iron', building.iron_stock);
+    addInventory(building.user_id, building.city_id, 'charcoal', building.charcoal_stock);
+    addInventory(building.user_id, building.city_id, 'sugarcane', building.sugarcane_stock);
+  }
+  for (const row of [...warehouseStockRows, ...inputStockRows]) {
+    addInventory(row.user_id, row.city_id, row.product_id, Number(row.quantity));
+  }
+  const walletBalances = new Map(
+    walletRows.map((row) => [row.user_id, Number(row.balance)]),
+  );
+  for (const userId of uniqueUserIds) {
+    const cities = cityAssetsByUser.get(userId);
+    const companyValue = [...(cities?.values() ?? [])].reduce(
+      (total, city) => total + roundCurrency(city.companyValue),
+      0,
+    );
+    const inventoryValue = [...(cities?.values() ?? [])].reduce(
+      (total, city) => total + estimateInventoryValue(
+        city.inventory,
+        productCostsByUser.get(userId) ?? new Map(),
+        marketPrices,
+      ),
+      0,
+    );
+    const walletBalance = walletBalances.get(userId) ?? 0;
+    if (!Number.isFinite(walletBalance)) {
+      throw new Error(`O saldo da carteira do jogador ${userId} não é válido.`);
+    }
+    patrimonies.set(userId, roundCurrency(companyValue + inventoryValue + walletBalance));
+  }
+  return patrimonies;
+}
+
+function getPlayerTotalPatrimony(
+  patrimonies: ReadonlyMap<string, number>,
+  userId: string,
+): number {
+  const patrimony = patrimonies.get(userId);
+  if (patrimony === undefined) {
+    throw new Error(`O patrimônio total do jogador ${userId} não foi calculado.`);
+  }
+  return patrimony;
+}
+
 async function getAnnualProfit(
   client: PoolClient,
   userId: string,
@@ -4128,6 +4309,7 @@ async function applyResidenceRelocations(
 ): Promise<ResidenceRelocation[]> {
   const { rows: residences } = await client.query<{
     id: string;
+    created_by: string;
     city_id: string;
     building_type: ResidenceType;
     tile_x: number;
@@ -4136,7 +4318,7 @@ async function applyResidenceRelocations(
     occupants: number;
     residence_production_daily_income: number;
   }>(
-    `SELECT id, city_id, building_type, tile_x, tile_y, rent, occupants,
+    `SELECT id, created_by, city_id, building_type, tile_x, tile_y, rent, occupants,
             residence_production_daily_income
      FROM all_buildings
      WHERE status = 'completed'`,
@@ -4185,6 +4367,10 @@ async function applyResidenceRelocations(
   }
   const residentialRows = residences.filter(
     (row) => getResidenceDefinition(row.building_type)?.kind === 'residence',
+  );
+  const ownerPatrimonies = await getPlayerTotalPatrimonies(
+    client,
+    residentialRows.map((row) => row.created_by),
   );
   const employedByResidence = new Map<string, number>();
   for (const assignment of assignmentsForIncome) {
@@ -4244,6 +4430,7 @@ async function applyResidenceRelocations(
       capacity: RESIDENCES[row.building_type].capacity,
       salaryAverage: averageIncomes.get(row.id) ?? 0,
       cityAverageSalary: cityAverageSalaries.get(row.city_id) ?? 0,
+      ownerPatrimony: getPlayerTotalPatrimony(ownerPatrimonies, row.created_by),
       constructionAppeal: RESIDENCES[row.building_type].localAppeal,
     })),
     employmentOffers,
@@ -8482,6 +8669,10 @@ async function runDailyEmployment(): Promise<boolean> {
           building.status === 'completed' &&
           getResidenceDefinition(building.type)?.kind === 'residence',
       );
+      const ownerPatrimonies = await getPlayerTotalPatrimonies(
+        client,
+        completedResidences.map((building) => building.ownerId),
+      );
       const fixedResidentWorkplaceIds = new Set(
         completedResidences
           .filter((building) => RESIDENCES[building.type].fixedResidentWorkers)
@@ -8551,6 +8742,7 @@ async function runDailyEmployment(): Promise<boolean> {
             employed: building.employed,
             occupants: building.occupants,
             capacity: definition.capacity,
+            ownerPatrimony: getPlayerTotalPatrimony(ownerPatrimonies, building.ownerId),
             constructionAppeal: definition.localAppeal,
           };
         }),
@@ -11488,6 +11680,7 @@ async function start() {
         const [cityResidenceResult, workplaceResult] = await Promise.all([
           pool.query<{
             id: string;
+            created_by: string;
             city_id: string;
             building_type: ResidenceType;
             tile_x: number;
@@ -11496,7 +11689,7 @@ async function start() {
             employed: number;
             payroll: number;
           }>(
-            `SELECT home.id, home.city_id, home.building_type, home.tile_x, home.tile_y,
+            `SELECT home.id, home.created_by, home.city_id, home.building_type, home.tile_x, home.tile_y,
                     home.occupants,
                     COALESCE(SUM(assignments.count), 0)::int AS employed,
                     COALESCE(SUM(assignments.count * workplace.wage), 0)::float8 AS payroll
@@ -11541,6 +11734,16 @@ async function start() {
             [userId, RESIDENCE_BUILDING_TYPES, cityId],
           ),
         ]);
+        const patrimonyClient = await pool.connect();
+        let ownerPatrimonies: Map<string, number>;
+        try {
+          ownerPatrimonies = await getPlayerTotalPatrimonies(
+            patrimonyClient,
+            cityResidenceResult.rows.map((home) => home.created_by),
+          );
+        } finally {
+          patrimonyClient.release();
+        }
         const residenceCandidates: ResidenceIncomeAppealCandidate[] =
           cityResidenceResult.rows.map((home) => {
             const definition = RESIDENCES[home.building_type];
@@ -11554,6 +11757,7 @@ async function start() {
               employed: home.employed,
               capacity: definition.capacity,
               salaryAverage: home.employed > 0 ? home.payroll / home.employed : 0,
+              ownerPatrimony: getPlayerTotalPatrimony(ownerPatrimonies, home.created_by),
               constructionAppeal: definition.localAppeal,
             };
           });
@@ -12646,6 +12850,7 @@ async function start() {
         .map((definition) => definition.type);
       const { rows: cityResidences } = await pool.query<{
         id: string;
+        created_by: string;
         building_type: ResidenceType;
         tile_x: number;
         tile_y: number;
@@ -12654,7 +12859,7 @@ async function start() {
         employed: number;
         payroll: number;
       }>(
-        `SELECT home.id, home.building_type, home.tile_x, home.tile_y, home.occupants,
+        `SELECT home.id, home.created_by, home.building_type, home.tile_x, home.tile_y, home.occupants,
                 home.residence_production_daily_income,
                 COALESCE(SUM(assignments.count), 0)::int AS employed,
                 COALESCE(SUM(assignments.count * workplace.wage), 0)::float8 AS payroll
@@ -12667,6 +12872,16 @@ async function start() {
          GROUP BY home.id`,
         [row.city_id, residenceTypes],
       );
+      const patrimonyClient = await pool.connect();
+      let ownerPatrimonies: Map<string, number>;
+      try {
+        ownerPatrimonies = await getPlayerTotalPatrimonies(
+          patrimonyClient,
+          cityResidences.map((home) => home.created_by),
+        );
+      } finally {
+        patrimonyClient.release();
+      }
       const cityEmployees = cityResidences.reduce((total, home) => total + home.employed, 0);
       const cityAverageSalary = cityEmployees > 0
         ? cityResidences.reduce(
@@ -12731,6 +12946,7 @@ async function start() {
             ? home.residence_production_daily_income
             : home.employed > 0 ? home.payroll / home.employed : 0,
           cityAverageSalary,
+          ownerPatrimony: getPlayerTotalPatrimony(ownerPatrimonies, home.created_by),
           constructionAppeal: RESIDENCES[home.building_type].localAppeal,
         })),
         employmentOffers,
@@ -15247,8 +15463,8 @@ async function start() {
             return;
           }
 
-          const { rows } = await client.query<ResidentialBuildingRow>(
-            `SELECT ${ALL_BUILDING_COLUMNS}
+          const { rows } = await client.query<ResidentialBuildingRow & { created_by: string }>(
+            `SELECT ${ALL_BUILDING_COLUMNS}, created_by
              FROM all_buildings
              WHERE city_id = $1`,
             [selected.city_id],
@@ -15285,6 +15501,10 @@ async function start() {
              WHERE person.status = 'active' AND home.city_id = $1
              ORDER BY person.residence_id, person.qualification DESC, person.id`,
             [selected.city_id],
+          );
+          const ownerPatrimonies = await getPlayerTotalPatrimonies(
+            client,
+            rows.map((row) => row.created_by),
           );
           await client.query('COMMIT');
 
@@ -15353,6 +15573,7 @@ async function start() {
                 employed: building.employed,
                 occupants: building.occupants,
                 capacity: residenceDefinition.capacity,
+                ownerPatrimony: getPlayerTotalPatrimony(ownerPatrimonies, building.ownerId),
                 constructionAppeal: residenceDefinition.localAppeal,
               };
             }),

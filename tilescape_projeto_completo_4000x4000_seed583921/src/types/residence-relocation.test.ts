@@ -50,6 +50,7 @@ test('calculates employability and regional appeal from completed homes in the s
       capacity: 10,
       salaryAverage: 10,
       cityAverageSalary: 20,
+      ownerPatrimony: 500_000,
       constructionAppeal: 40,
     },
     {
@@ -63,6 +64,7 @@ test('calculates employability and regional appeal from completed homes in the s
       capacity: 10,
       salaryAverage: 30,
       cityAverageSalary: 20,
+      ownerPatrimony: 500_000,
       constructionAppeal: 80,
     },
     {
@@ -76,6 +78,7 @@ test('calculates employability and regional appeal from completed homes in the s
       capacity: 10,
       salaryAverage: 100,
       cityAverageSalary: 20,
+      ownerPatrimony: 500_000,
       constructionAppeal: 100,
     },
     {
@@ -89,6 +92,7 @@ test('calculates employability and regional appeal from completed homes in the s
       capacity: 10,
       salaryAverage: 100,
       cityAverageSalary: 20,
+      ownerPatrimony: 500_000,
       constructionAppeal: 100,
     },
   ], [
@@ -117,10 +121,37 @@ test('keeps internal appeal at least 10', () => {
       capacity: 10,
       salaryAverage: 0,
       cityAverageSalary: 20,
+      ownerPatrimony: 500_000,
       constructionAppeal: 40,
     },
   ]).values();
   assert.equal(appeal.internalAppeal, 10);
+});
+
+test('adds 80 construction appeal only below the 500000 patrimony threshold', () => {
+  const appeals = calculateResidenceAppeals(
+    [499_999, 500_000, 500_001].map((ownerPatrimony, index) => ({
+      id: `home-${index}`,
+      cityId: `city-${index}`,
+      type: 'house_poor1' as const,
+      x: 0,
+      y: 0,
+      occupants: 4,
+      employed: 2,
+      capacity: 10,
+      salaryAverage: 10,
+      cityAverageSalary: 20,
+      ownerPatrimony,
+      constructionAppeal: 40,
+    })),
+  );
+
+  assert.equal(appeals.get('home-0')?.constructionAppeal, 120);
+  assert.equal(appeals.get('home-0')?.internalAppeal, 60);
+  assert.equal(appeals.get('home-1')?.constructionAppeal, 40);
+  assert.equal(appeals.get('home-1')?.internalAppeal, 20);
+  assert.equal(appeals.get('home-2')?.constructionAppeal, 40);
+  assert.equal(appeals.get('home-2')?.internalAppeal, 20);
 });
 
 test('weights city salary by employed residents and includes vacant homes in regional appeal', () => {
@@ -135,6 +166,7 @@ test('weights city salary by employed residents and includes vacant homes in reg
       occupants: 2,
       employed: 2,
       capacity: 10,
+      ownerPatrimony: 500_000,
       constructionAppeal: 10,
     },
     {
@@ -147,6 +179,7 @@ test('weights city salary by employed residents and includes vacant homes in reg
       occupants: 1,
       employed: 1,
       capacity: 10,
+      ownerPatrimony: 500_000,
       constructionAppeal: 10,
     },
     {
@@ -159,6 +192,7 @@ test('weights city salary by employed residents and includes vacant homes in reg
       occupants: 0,
       employed: 0,
       capacity: 10,
+      ownerPatrimony: 500_000,
       constructionAppeal: 10,
     },
   ]);
@@ -181,6 +215,7 @@ test('uses the vacancy-weighted local wage when less than half the home is emplo
       capacity: 10,
       salaryAverage: 10,
       cityAverageSalary: 26,
+      ownerPatrimony: 500_000,
       constructionAppeal: 10,
     },
   ], [
@@ -206,6 +241,7 @@ test('falls back to the home salary when local vacancies do not cover capacity',
       capacity: 10,
       salaryAverage: 10,
       cityAverageSalary: 20,
+      ownerPatrimony: 500_000,
       constructionAppeal: 10,
     },
   ], [
@@ -228,6 +264,7 @@ test('uses local job offers for homes with two or fewer residents', () => {
       capacity: 10,
       salaryAverage: 20,
       cityAverageSalary: 20,
+      ownerPatrimony: 500_000,
       constructionAppeal: 10,
     },
   ], [offerAtDistance(5, 80, 10)]).values();
@@ -248,6 +285,7 @@ test('weights offered wages by vacancies and distance bands through 60 tiles', (
       capacity: 10,
       salaryAverage: 5,
       cityAverageSalary: 1,
+      ownerPatrimony: 500_000,
       constructionAppeal: 10,
     },
   ], [
@@ -410,6 +448,7 @@ test('calculates accounting benefits using city average income for empty residen
       employed: 0,
       capacity: 10,
       salaryAverage: 0,
+      ownerPatrimony: 500_000,
       constructionAppeal: 40,
     },
     {
@@ -422,6 +461,7 @@ test('calculates accounting benefits using city average income for empty residen
       employed: 2,
       capacity: 10,
       salaryAverage: 20,
+      ownerPatrimony: 500_000,
       constructionAppeal: 40,
     },
   ];

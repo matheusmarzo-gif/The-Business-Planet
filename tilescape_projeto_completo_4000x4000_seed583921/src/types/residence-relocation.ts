@@ -5,6 +5,8 @@ import {
 } from './residence.js';
 
 export const RESIDENCE_APPEAL_RADIUS = 10;
+export const LOW_PATRIMONY_APPEAL_THRESHOLD = 500_000;
+export const LOW_PATRIMONY_CONSTRUCTION_APPEAL_BONUS = 80;
 
 export interface ResidenceAppealCandidate {
   id: string;
@@ -17,6 +19,7 @@ export interface ResidenceAppealCandidate {
   capacity: number;
   salaryAverage: number;
   cityAverageSalary: number;
+  ownerPatrimony: number;
   constructionAppeal: number;
 }
 
@@ -124,13 +127,17 @@ export function calculateResidenceAppeals(
         (total, neighbor) => total + (employabilityAppeals.get(neighbor.id) ?? 0),
         0,
       ) / nearbyAppeals.length;
-      const internalAppeal = Math.max(10, residence.constructionAppeal * regionalAppeal);
+      const constructionAppeal = residence.constructionAppeal +
+        (residence.ownerPatrimony < LOW_PATRIMONY_APPEAL_THRESHOLD
+          ? LOW_PATRIMONY_CONSTRUCTION_APPEAL_BONUS
+          : 0);
+      const internalAppeal = Math.max(10, constructionAppeal * regionalAppeal);
       return [
         residence.id,
         {
           employabilityAppeal: employabilityAppeals.get(residence.id) ?? 0,
           regionalAppeal,
-          constructionAppeal: residence.constructionAppeal,
+          constructionAppeal,
           internalAppeal,
         },
       ];

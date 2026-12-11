@@ -302,7 +302,10 @@ export default function ResidencePanel({
   const schoolRule = isSchoolType(building.type) ? SCHOOL_RULES[building.type] : undefined;
   const isSchool = definition.kind === 'school' && schoolRule !== undefined;
   const isResidence = definition.kind === 'residence';
-  const isChacara = building.type === 'chacara';
+  const isFixedProductionResidence =
+    isResidence &&
+    definition.fixedResidentWorkers === true &&
+    Boolean(definition.production && definition.stockProductId);
   const isFarm = !isResidence && !isSchool;
   const [wage, setWage] = useState(String(building.wage));
   const [wageByTechnique, setWageByTechnique] = useState(building.wageByTechnique);
@@ -692,7 +695,7 @@ export default function ResidencePanel({
           detailRow('Work Points necessários', number.format(definition.workPoints)),
           ...jobRows,
         ]
-      : isChacara
+      : isFixedProductionResidence
         ? [
             detailRow('Ocupantes atuais', number.format(building.occupants)),
             detailRow('Máximo de ocupantes', number.format(definition.capacity)),
@@ -1963,7 +1966,7 @@ export default function ResidencePanel({
               {isSaving ? 'Salvando…' : 'Salvar produto'}
             </button>
           ) : (
-            <small>Somente o dono da Chácara pode alterar o produto.</small>
+            <small>Somente o dono desta construção pode alterar o produto.</small>
           )}
         </form>
       )}

@@ -19,9 +19,40 @@ import {
 import { canStoreProduct, RESIDENCES } from './residence.js';
 import { PRODUCTS } from './product.js';
 
-test('buildings with selectable output products can link to warehouses', () => {
+test('rural residences that produce goods can link to warehouses', () => {
   assert.equal(canLinkToWarehouse('chacara'), true);
+  assert.equal(canLinkToWarehouse('casa_rural'), true);
+  assert.equal(canLinkToWarehouse('carvoaria_rural'), true);
+  assert.equal(canLinkToWarehouse('ferramentaria_rural'), true);
   assert.equal(canLinkToWarehouse('house_poor1'), false);
+});
+
+test('warehouse collection handles selectable and fixed rural residence products', () => {
+  const result = planTransfersDetailed(
+    {
+      stock: new Map(),
+      minimumStock: new Map(),
+      maximumStock: new Map(),
+      capacityM3: 50,
+      workPoints: 100_000,
+    },
+    [
+      {
+        buildingId: 'rural-house',
+        type: 'casa_rural',
+        stock: 3,
+        selectedOutputProductId: 'stone',
+      },
+      { buildingId: 'rural-charcoal', type: 'carvoaria_rural', stock: 4 },
+      { buildingId: 'rural-tools', type: 'ferramentaria_rural', stock: 5 },
+    ],
+  );
+
+  assert.deepEqual(result.transfers, [
+    { buildingId: 'rural-charcoal', productId: 'charcoal', quantity: 4, direction: 'out' },
+    { buildingId: 'rural-house', productId: 'stone', quantity: 3, direction: 'out' },
+    { buildingId: 'rural-tools', productId: 'tools', quantity: 5, direction: 'out' },
+  ]);
 });
 
 function createWarehouse(

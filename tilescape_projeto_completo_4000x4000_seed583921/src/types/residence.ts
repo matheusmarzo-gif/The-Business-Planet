@@ -389,7 +389,7 @@ export function getProductionRuleForBuilding(
   return product ? { ...rule, workPointsPerUnit: product.workPointsPerUnit } : rule;
 }
 
-export function getChacaraDailyPerCapitaIncome(
+export function getResidenceProductionDailyPerCapitaIncome(
   produced: number,
   averageMarketPrice: number | null,
   cityAverageIncome: number | null,
@@ -405,7 +405,7 @@ export function getChacaraDailyPerCapitaIncome(
     !Number.isInteger(occupants) ||
     occupants < 0
   ) {
-    throw new RangeError('A produção ou a renda da Chácara é inválida.');
+    throw new RangeError('A produção ou a renda da residência é inválida.');
   }
   if (occupants === 0 || produced === 0) return 0;
   const productPrice = averageMarketPrice ??
@@ -432,6 +432,9 @@ const CONSTRUCTION_MENU_ORDER: Partial<Record<ConstructionCategory, readonly Res
     'house_high2',
     'house_high3',
     'chacara',
+    'casa_rural',
+    'carvoaria_rural',
+    'ferramentaria_rural',
   ],
   artesanais: [
     'fishery',

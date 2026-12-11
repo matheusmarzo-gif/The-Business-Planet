@@ -1,0 +1,28 @@
+{
+  "type": "ferramentaria_rural",
+  "kind": "residence",
+  "requiredZone": "rural",
+  "requiresRoad": true,
+  "name": "Ferramentaria Rural",
+  "asset": "/buildings/farms/ferramentaria_rural.png",
+  "width": 4,
+  "height": 4,
+  "capacity": 4,
+  "localAppeal": 20,
+  "cost": {
+    "wood": 30,
+    "stone": 20
+  },
+  "workPoints": 1000,
+  "maxWorkers": 0,
+  "stockProduct": "Ferramentas",
+  "stockProductId": "tools",
+  "stockCapacity": 25,
+  "fixedResidentWorkers": true,
+  "allowResidentEducation": false,
+  "chargesRent": false,
+  "production": {
+    "mode": "chance",
+    "workPointsPerUnit": 105
+  }
+}

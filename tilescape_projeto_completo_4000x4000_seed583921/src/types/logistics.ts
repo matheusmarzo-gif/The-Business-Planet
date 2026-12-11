@@ -240,6 +240,7 @@ export function canLinkToWarehouse(type: string): boolean {
   const kind = definition?.kind;
   return (
     Boolean(definition?.selectableOutputProducts) ||
+    Boolean(definition?.production && definition.stockProductId) ||
     kind === 'farm' ||
     kind === 'shop' ||
     kind === 'fishery' ||
@@ -480,14 +481,16 @@ export function planTransfersDetailed(
 
   if (options.collectProduction !== false) {
     for (const link of sorted) {
-      const kind = getResidenceDefinition(link.type)?.kind;
+      const definition = getResidenceDefinition(link.type);
+      const kind = definition?.kind;
       if (
         kind === 'farm' ||
         kind === 'fishery' ||
         kind === 'resource' ||
         kind === 'workshop' ||
         kind === 'industry' ||
-        Boolean(getResidenceDefinition(link.type)?.selectableOutputProducts)
+        Boolean(definition?.production && definition.stockProductId) ||
+        Boolean(definition?.selectableOutputProducts)
       ) {
         move(link, 'out');
       }

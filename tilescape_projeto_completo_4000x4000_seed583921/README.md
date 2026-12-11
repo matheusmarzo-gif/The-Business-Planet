@@ -614,6 +614,21 @@ estoque máximo é 30 unidades para grãos e batata, 40 para peixe e carne verme
 e 900 para leite. Pode ser ligada a um armazém para transportar, transferir e
 vender sua produção.
 
+Também são residências rurais de 4 × 4 tiles, com capacidade para 4 moradores,
+apreço 20, custo de 30 madeiras, 20 pedras e 1.000 Work Points:
+
+| Residência | Produto | Work Points por unidade | Estoque máximo |
+| --- | --- | ---: | ---: |
+| Casa Rural | Madeira ou Pedra (selecionável no painel) | 2.000 / 6.000 | 5 |
+| Carvoaria Rural | Carvão | 500 | 10 |
+| Ferramentaria Rural | Ferramentas | 105 | 25 |
+
+As três não cobram aluguel. Seus moradores ativos são funcionários fixos e
+todos os moradores, inclusive dependentes, contribuem para a produção; os
+dependentes não podem estudar. A renda por morador segue o mesmo cálculo de 30%
+do valor produzido e os mesmos preços médios/fallbacks da Chácara. A produção
+pode ser transferida e vendida por um armazém ligado.
+
 Todos os jogadores podem iniciar construções das seis categorias. Para jogadores
 que não são Master, o custo de Madeira, Pedra, Ferro e Aço, quando indicados, é
 descontado dos armazéns concluídos do próprio jogador a até 60 tiles do centro

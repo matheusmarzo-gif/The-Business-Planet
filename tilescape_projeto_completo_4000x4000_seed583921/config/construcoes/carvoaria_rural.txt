@@ -1,0 +1,28 @@
+{
+  "type": "carvoaria_rural",
+  "kind": "residence",
+  "requiredZone": "rural",
+  "requiresRoad": true,
+  "name": "Carvoaria Rural",
+  "asset": "/buildings/farms/carvoaria_rural.png",
+  "width": 4,
+  "height": 4,
+  "capacity": 4,
+  "localAppeal": 20,
+  "cost": {
+    "wood": 30,
+    "stone": 20
+  },
+  "workPoints": 1000,
+  "maxWorkers": 0,
+  "stockProduct": "Carvão",
+  "stockProductId": "charcoal",
+  "stockCapacity": 10,
+  "fixedResidentWorkers": true,
+  "allowResidentEducation": false,
+  "chargesRent": false,
+  "production": {
+    "mode": "chance",
+    "workPointsPerUnit": 500
+  }
+}

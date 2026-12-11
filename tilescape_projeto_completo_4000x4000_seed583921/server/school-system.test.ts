@@ -454,5 +454,7 @@ test('school enrollment excludes residences that do not allow resident education
     history: [],
   });
 
-  assert.ok(!residenceTypes.includes('chacara'));
+  for (const type of ['chacara', 'casa_rural', 'carvoaria_rural', 'ferramentaria_rural']) {
+    assert.ok(!residenceTypes.includes(type));
+  }
 });

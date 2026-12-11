@@ -408,9 +408,29 @@ ALTER TABLE all_buildings
   ADD COLUMN IF NOT EXISTS charcoal_stock INTEGER NOT NULL DEFAULT 0 CHECK (charcoal_stock >= 0),
   ADD COLUMN IF NOT EXISTS sugarcane_stock INTEGER NOT NULL DEFAULT 0 CHECK (sugarcane_stock >= 0),
   ADD COLUMN IF NOT EXISTS selected_input_product_id TEXT,
-  ADD COLUMN IF NOT EXISTS selected_stock_product_id TEXT,
-  ADD COLUMN IF NOT EXISTS chacara_daily_income NUMERIC(20, 2) NOT NULL DEFAULT 0
-    CHECK (chacara_daily_income >= 0);
+  ADD COLUMN IF NOT EXISTS selected_stock_product_id TEXT;
+
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema()
+      AND table_name = 'all_buildings'
+      AND column_name = 'chacara_daily_income'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema()
+      AND table_name = 'all_buildings'
+      AND column_name = 'residence_production_daily_income'
+  ) THEN
+    ALTER TABLE all_buildings
+      RENAME COLUMN chacara_daily_income TO residence_production_daily_income;
+  END IF;
+END $$;
+
+ALTER TABLE all_buildings
+  ADD COLUMN IF NOT EXISTS residence_production_daily_income NUMERIC(20, 2) NOT NULL DEFAULT 0
+    CHECK (residence_production_daily_income >= 0);
 
 CREATE TABLE IF NOT EXISTS building_input_stock (
   building_id UUID NOT NULL REFERENCES all_buildings (id) ON DELETE CASCADE,
@@ -429,7 +449,8 @@ ALTER TABLE all_buildings
       'house_poor1', 'house_poor2', 'house_poor3',
       'house_middle', 'house_middle2', 'house_middle3',
       'house_high', 'house_high2', 'house_high3',
-      'chacara', 'farm_rice', 'farm_potato', 'farm_wheat', 'farm_barley', 'farm_corn',
+      'chacara', 'casa_rural', 'carvoaria_rural', 'ferramentaria_rural',
+      'farm_rice', 'farm_potato', 'farm_wheat', 'farm_barley', 'farm_corn',
       'farm_cattle', 'farm_dairy', 'farm_cane', 'farm_spices', 'farm_vegetables',
       'farm_fruit', 'farm_cocoa', 'farm_sheep', 'farm_cotton',
       'farm_olive', 'farm_tobacco', 'farm_grape',

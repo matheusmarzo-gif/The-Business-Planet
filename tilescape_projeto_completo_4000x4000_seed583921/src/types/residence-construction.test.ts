@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
-  getChacaraDailyPerCapitaIncome,
+  getResidenceProductionDailyPerCapitaIncome,
   getConstructionMenuDefinitions,
   canStoreProduct,
   getMaxWorkPointsMode,
@@ -111,6 +111,9 @@ test('orders construction menus and applies the requested costs', () => {
       'house_high2',
       'house_high3',
       'chacara',
+      'casa_rural',
+      'carvoaria_rural',
+      'ferramentaria_rural',
     ],
   );
   assert.deepEqual(
@@ -127,6 +130,9 @@ test('orders construction menus and applies the requested costs', () => {
       [2, 2, 4, 100],
       [3, 3, 32, 80],
       [4, 4, 128, 60],
+      [4, 4, 4, 20],
+      [4, 4, 4, 20],
+      [4, 4, 4, 20],
       [4, 4, 4, 20],
     ],
   );
@@ -371,11 +377,42 @@ test('configures Chácara as a rural residence with selectable output limits', (
   assert.equal(getStockCapacity(definition, 'stock', {}, 'milk'), 900);
 });
 
-test('calculates Chácara income per resident with the specified price fallbacks', () => {
-  assert.equal(getChacaraDailyPerCapitaIncome(10, 4, 20, 4), 3);
-  assert.equal(getChacaraDailyPerCapitaIncome(10, null, 20, 4), 7.5);
-  assert.equal(getChacaraDailyPerCapitaIncome(10, null, null, 3), 5);
-  assert.equal(getChacaraDailyPerCapitaIncome(10, 4, 20, 0), 0);
+test('calculates fixed-production residence income with the specified price fallbacks', () => {
+  assert.equal(getResidenceProductionDailyPerCapitaIncome(10, 4, 20, 4), 3);
+  assert.equal(getResidenceProductionDailyPerCapitaIncome(10, null, 20, 4), 7.5);
+  assert.equal(getResidenceProductionDailyPerCapitaIncome(10, null, null, 3), 5);
+  assert.equal(getResidenceProductionDailyPerCapitaIncome(10, 4, 20, 0), 0);
+});
+
+test('configures rural residences as fixed-worker, non-renting homes with product stock', () => {
+  const buildings = [
+    { type: 'casa_rural', productId: 'wood', capacity: 5, workPoints: 2000 },
+    { type: 'carvoaria_rural', productId: 'charcoal', capacity: 10, workPoints: 500 },
+    { type: 'ferramentaria_rural', productId: 'tools', capacity: 25, workPoints: 105 },
+  ] as const;
+
+  for (const building of buildings) {
+    const definition = RESIDENCES[building.type];
+    assert.equal(definition.kind, 'residence');
+    assert.equal(definition.requiredZone, 'rural');
+    assert.equal(definition.requiresRoad, true);
+    assert.equal(definition.capacity, 4);
+    assert.equal(definition.localAppeal, 20);
+    assert.equal(definition.fixedResidentWorkers, true);
+    assert.equal(definition.allowResidentEducation, false);
+    assert.equal(definition.chargesRent, false);
+    assert.equal(definition.stockProductId, building.productId);
+    assert.equal(definition.stockCapacity, building.capacity);
+    assert.equal(getProductionRuleForBuilding(building.type, null)?.workPointsPerUnit, building.workPoints);
+    assert.deepEqual(definition.cost, { wood: 30, stone: 20 });
+    assert.equal(definition.workPoints, 1_000);
+    assert.equal(definition.maxWorkers, 0);
+  }
+
+  assert.equal(getSelectedOutputProductId('casa_rural', null), 'wood');
+  assert.equal(parseOutputProductSelection('casa_rural', { productId: 'stone' }), 'stone');
+  assert.equal(getProductionRuleForBuilding('casa_rural', 'stone')?.workPointsPerUnit, 6_000);
+  assert.equal(getStockCapacity(RESIDENCES.casa_rural, 'stock', {}, 'stone'), 5);
 });
 
 test('defines the requested shops and their per-unit sales rates', () => {

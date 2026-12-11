@@ -50,7 +50,7 @@ import {
   isStorageBuilding,
   isWarehouseExtension,
   canStoreProduct,
-  getChacaraDailyPerCapitaIncome,
+  getResidenceProductionDailyPerCapitaIncome,
   getProductionRuleForBuilding,
   getSelectedOutputProductId,
   isPlayerBuildableConstructionType,
@@ -324,6 +324,22 @@ const landTileIds = new Set(
 const RESIDENCE_BUILDING_TYPES = Object.values(RESIDENCES)
   .filter((definition) => definition.kind === 'residence')
   .map((definition) => definition.type);
+const FIXED_PRODUCTION_RESIDENCE_TYPES = Object.values(RESIDENCES)
+  .filter(
+    (definition) =>
+      definition.kind === 'residence' &&
+      definition.fixedResidentWorkers === true &&
+      Boolean(definition.production && definition.stockProductId),
+  )
+  .map((definition) => definition.type);
+const FIXED_PRODUCTION_RESIDENCE_TYPES_SQL =
+  `ARRAY[${FIXED_PRODUCTION_RESIDENCE_TYPES.map((type) => `'${type}'`).join(', ')}]::text[]`;
+const FIXED_PRODUCTION_RESIDENCE_TYPE_SET = new Set(FIXED_PRODUCTION_RESIDENCE_TYPES);
+
+function isFixedProductionResidence(type: ResidenceType): boolean {
+  return FIXED_PRODUCTION_RESIDENCE_TYPE_SET.has(type);
+}
+
 const RENT_CHARGING_RESIDENCE_TYPES = Object.values(RESIDENCES)
   .filter((definition) => definition.kind === 'residence' && definition.chargesRent !== false)
   .map((definition) => definition.type);
@@ -973,7 +989,7 @@ type ResidentialBuildingRow = {
   city_minimum_wage: number;
   work_hours_per_day: number;
   rent: number;
-  chacara_daily_income: number;
+  residence_production_daily_income: number;
   occupants: number;
   wellbeing: number;
   desired_workers: number;
@@ -1093,7 +1109,7 @@ const ALL_BUILDING_COLUMNS = `id, building_type, building_number, tile_x, tile_y
   work_points_done, price, school_class_size, school_min_student_qa, school_min_teacher_qa,
   school_cycle_active, galpao_collect_active,
   stock, stock_levels, tool_stock, wood_stock, iron_stock, charcoal_stock, sugarcane_stock, selected_input_product_id,
-  selected_stock_product_id, chacara_daily_income,
+  selected_stock_product_id, residence_production_daily_income,
   COALESCE((SELECT array_agg(link.warehouse_id::text ORDER BY link.warehouse_id)
             FROM building_warehouse_links link
             WHERE link.building_id = all_buildings.id), ARRAY[]::text[]) AS warehouse_ids,
@@ -1109,8 +1125,8 @@ const ALL_BUILDING_COLUMNS = `id, building_type, building_number, tile_x, tile_y
   (SELECT COALESCE(SUM(j.count), 0)::int FROM job_assignments j
    WHERE j.workplace_id = all_buildings.id OR j.residence_id = all_buildings.id) AS employed,
   ${AVERAGE_WORKER_TECHNIQUE_SQL('all_buildings.id')} AS average_worker_technique,
-  CASE WHEN all_buildings.building_type = 'chacara'
-       THEN all_buildings.chacara_daily_income
+  CASE WHEN all_buildings.building_type = ANY(${FIXED_PRODUCTION_RESIDENCE_TYPES_SQL})
+       THEN all_buildings.residence_production_daily_income
        ELSE COALESCE((SELECT SUM(j.count * w.wage) FROM job_assignments j
             JOIN all_buildings w ON w.id = j.workplace_id
             WHERE j.residence_id = all_buildings.id)
@@ -4117,10 +4133,10 @@ async function applyResidenceRelocations(
     tile_y: number;
     rent: number;
     occupants: number;
-    chacara_daily_income: number;
+    residence_production_daily_income: number;
   }>(
     `SELECT id, city_id, building_type, tile_x, tile_y, rent, occupants,
-            chacara_daily_income
+            residence_production_daily_income
      FROM all_buildings
      WHERE status = 'completed'`,
   );
@@ -4162,8 +4178,8 @@ async function applyResidenceRelocations(
     assignmentsForIncome,
   );
   for (const residence of residences) {
-    if (residence.building_type === 'chacara') {
-      averageIncomes.set(residence.id, residence.chacara_daily_income);
+    if (isFixedProductionResidence(residence.building_type)) {
+      averageIncomes.set(residence.id, residence.residence_production_daily_income);
     }
   }
   const residentialRows = residences.filter(
@@ -6052,7 +6068,7 @@ async function runDailyEmployment(): Promise<boolean> {
         occupants: number;
         wellbeing: number;
         rent: number;
-        chacara_daily_income: number;
+        residence_production_daily_income: number;
         selected_stock_product_id: string | null;
         school_class_size: number;
         school_min_student_qa: number;
@@ -6061,7 +6077,7 @@ async function runDailyEmployment(): Promise<boolean> {
       }>(
         `SELECT id, created_by, city_id, desired_workers, wage, status, building_type, work_hours_per_day, work_points_done,
                 tile_x, tile_y, price, stock, occupants, wellbeing, rent,
-                chacara_daily_income, selected_stock_product_id,
+                residence_production_daily_income, selected_stock_product_id,
                 school_class_size, school_min_student_qa, school_min_teacher_qa,
                 school_cycle_active
          FROM all_buildings`,
@@ -6201,7 +6217,7 @@ async function runDailyEmployment(): Promise<boolean> {
         maximumWorkers: number;
       }[] = [];
       for (const site of workplaces) {
-        const count = site.building_type === 'chacara'
+        const count = RESIDENCES[site.building_type].fixedResidentWorkers
           ? site.occupants
           : workers.get(site.id) ?? 0;
         if (site.status !== 'under_construction' || count === 0) continue;
@@ -6350,8 +6366,11 @@ async function runDailyEmployment(): Promise<boolean> {
         })),
       );
       for (const building of workplaces) {
-        if (building.building_type === 'chacara') {
-          incomeByEmployedResident.set(building.id, building.chacara_daily_income);
+        if (isFixedProductionResidence(building.building_type)) {
+          incomeByEmployedResident.set(
+            building.id,
+            building.residence_production_daily_income,
+          );
         }
       }
       const cityIncomeTotals = new Map<string, { income: number; employees: number }>();
@@ -6811,11 +6830,13 @@ async function runDailyEmployment(): Promise<boolean> {
         penalty: number;
       }[] = [];
       const productionHistory: ProductionHistoryEntry[] = [];
-      const chacaraIncomeUpdates: { id: string; income: number }[] = [];
+      const residenceProductionIncomeUpdates: { id: string; income: number }[] = [];
       for (const site of productiveSites) {
         const definition = getResidenceDefinition(site.building_type);
         if (!definition?.production) continue;
-        const count = workers.get(site.id) ?? 0;
+        const count = definition.fixedResidentWorkers
+          ? site.occupants
+          : workers.get(site.id) ?? 0;
         const current = productionStateById.get(site.id);
         if (!current) continue;
         const productionRule = getProductionRuleForBuilding(
@@ -6899,21 +6920,21 @@ async function runDailyEmployment(): Promise<boolean> {
           workPoints: generatedPoints * seasonalEfficiency,
           produced: result.units,
           efficiency: (100 - penalty) * seasonalEfficiency,
-          ...(site.building_type === 'chacara'
+          ...(definition.selectableOutputProducts
             ? { workPointsPerUnit: productionRule.workPointsPerUnit }
             : {}),
         });
-        if (site.building_type === 'chacara') {
+        if (isFixedProductionResidence(site.building_type)) {
           const outputProductId = getSelectedOutputProductId(
             site.building_type,
             current.selected_stock_product_id,
           );
           if (!outputProductId) {
-            throw new Error(`A Chácara ${site.id} não tem um produto de saída configurado.`);
+            throw new Error(`A residência produtiva ${site.id} não tem um produto configurado.`);
           }
-          chacaraIncomeUpdates.push({
+          residenceProductionIncomeUpdates.push({
             id: site.id,
-            income: getChacaraDailyPerCapitaIncome(
+            income: getResidenceProductionDailyPerCapitaIncome(
               result.units,
               marketAveragePrices.get(getCityProductKey(site.city_id, outputProductId)) ?? null,
               averageCityIncomeByCityId.get(site.city_id) ?? null,
@@ -7016,15 +7037,15 @@ async function runDailyEmployment(): Promise<boolean> {
         }
         changed = true;
       }
-      if (chacaraIncomeUpdates.length > 0) {
+      if (residenceProductionIncomeUpdates.length > 0) {
         await client.query(
           `UPDATE all_buildings AS building
-           SET chacara_daily_income = updates.income
+           SET residence_production_daily_income = updates.income
            FROM UNNEST($1::uuid[], $2::numeric[]) AS updates(id, income)
            WHERE building.id = updates.id`,
           [
-            chacaraIncomeUpdates.map((update) => update.id),
-            chacaraIncomeUpdates.map((update) => update.income),
+            residenceProductionIncomeUpdates.map((update) => update.id),
+            residenceProductionIncomeUpdates.map((update) => update.income),
           ],
         );
         changed = true;
@@ -12542,8 +12563,8 @@ async function start() {
         `WITH selected AS (
            SELECT building.id, building.created_by, building.city_id, building.tile_x, building.tile_y,
                   building.building_type, building.rent, building.occupants,
-                  CASE WHEN building.building_type = 'chacara'
-                       THEN building.chacara_daily_income
+                  CASE WHEN building.building_type = ANY(${FIXED_PRODUCTION_RESIDENCE_TYPES_SQL})
+                       THEN building.residence_production_daily_income
                        ELSE COALESCE(SUM(assignments.count * workplace.wage), 0)::float8
                          / GREATEST(building.occupants, 1)
                   END AS daily_income,
@@ -12622,12 +12643,12 @@ async function start() {
         tile_x: number;
         tile_y: number;
         occupants: number;
-        chacara_daily_income: number;
+        residence_production_daily_income: number;
         employed: number;
         payroll: number;
       }>(
         `SELECT home.id, home.building_type, home.tile_x, home.tile_y, home.occupants,
-                home.chacara_daily_income,
+                home.residence_production_daily_income,
                 COALESCE(SUM(assignments.count), 0)::int AS employed,
                 COALESCE(SUM(assignments.count * workplace.wage), 0)::float8 AS payroll
          FROM all_buildings home
@@ -12644,8 +12665,8 @@ async function start() {
         ? cityResidences.reduce(
             (total, home) =>
               total +
-              (home.building_type === 'chacara'
-                ? home.chacara_daily_income * home.employed
+              (isFixedProductionResidence(home.building_type)
+                ? home.residence_production_daily_income * home.employed
                 : home.payroll),
             0,
           ) / cityEmployees
@@ -12699,8 +12720,8 @@ async function start() {
           occupants: home.occupants,
           employed: home.employed,
           capacity: RESIDENCES[home.building_type].capacity,
-          salaryAverage: home.building_type === 'chacara'
-            ? home.chacara_daily_income
+          salaryAverage: isFixedProductionResidence(home.building_type)
+            ? home.residence_production_daily_income
             : home.employed > 0 ? home.payroll / home.employed : 0,
           cityAverageSalary,
           constructionAppeal: RESIDENCES[home.building_type].localAppeal,
@@ -16597,19 +16618,19 @@ async function start() {
         await client.query('COMMIT');
         response.json(mapResidentialBuilding(rows[0]));
         void publishCities().catch((error: unknown) => {
-          console.error('O produto da Chácara foi atualizado, mas a publicação do mundo falhou:', error);
+          console.error('O produto foi atualizado, mas a publicação do mundo falhou:', error);
         });
       } catch (error) {
         await client.query('ROLLBACK').catch((rollbackError: unknown) => {
-          console.error('Não foi possível reverter a troca de produto da Chácara:', rollbackError);
+          console.error('Não foi possível reverter a troca de produto:', rollbackError);
         });
-        console.error('Não foi possível trocar o produto da Chácara:', error);
+        console.error('Não foi possível trocar o produto da residência:', error);
         response.status(503).json({ error: 'output_product_update_unavailable' });
       } finally {
         client.release();
       }
     })().catch((error: unknown) => {
-      console.error('Não foi possível iniciar a troca de produto da Chácara:', error);
+      console.error('Não foi possível iniciar a troca de produto da residência:', error);
       response.status(503).json({ error: 'output_product_update_unavailable' });
     });
   });

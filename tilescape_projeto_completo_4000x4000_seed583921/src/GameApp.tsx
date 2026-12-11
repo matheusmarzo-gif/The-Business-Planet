@@ -42,6 +42,7 @@ import type { LocalDemandSummary } from './types/localDemand';
 import type { ResidenceProductWellbeingContribution } from './types/wellbeing';
 import { connectToWorld, WorldSnapshot } from './game/worldClient';
 import {
+  ASSEMBLY_SIZE,
   CityAssembly,
   CityPlacementError,
   CityZoneBounds,
@@ -476,6 +477,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   const [isOnline, setIsOnline] = useState(false);
   const [cities, setCities] = useState<CityAssembly[]>([]);
   const synchronizedCitiesRef = useRef<CityAssembly[]>([]);
+  const focusedMunicipalityIdRef = useRef<string | null>(null);
   const lastRoadViewCityIdRef = useRef<string | null | undefined>(undefined);
   const worldConnectionRef = useRef<ReturnType<typeof connectToWorld> | null>(null);
   const currentRoadViewRef = useRef<{ cityId: string; x: number; y: number } | null>(null);
@@ -950,6 +952,34 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       connection.close();
     };
   }, [user.email]);
+
+  useEffect(() => {
+    if (
+      !activeMunicipalityId ||
+      focusedMunicipalityIdRef.current === activeMunicipalityId
+    ) {
+      return;
+    }
+
+    const city = cities.find((item) => item.id === activeMunicipalityId);
+    const stage = worldStageRef.current;
+    if (!city || !stage) return;
+
+    focusedMunicipalityIdRef.current = activeMunicipalityId;
+    const width = Math.max(1, stage.clientWidth);
+    const height = Math.max(1, stage.clientHeight);
+    const zoom = Math.min(
+      0.75,
+      width / (ASSEMBLY_SIZE * BASE_TILE_SIZE * 1.35),
+      height / (ASSEMBLY_SIZE * BASE_TILE_SIZE * 1.35),
+    );
+    const tilePixels = BASE_TILE_SIZE * zoom;
+    setCamera({
+      x: width / 2 - (city.centerX + 0.5) * tilePixels,
+      y: height / 2 - (city.centerY + 0.5) * tilePixels,
+      zoom,
+    });
+  }, [activeMunicipalityId, cities]);
 
   useEffect(() => {
     const stage = worldStageRef.current;

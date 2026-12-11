@@ -564,6 +564,8 @@ das cidades legíveis em tamanho fixo na tela.
   conta só pode construir estradas e edifícios dentro da cidade vinculada.
   Salário mínimo e zonas aceitam Master em contexto pessoal ou prefeito no
   contexto ativo; a conta municipal não pode renomear nem apagar a cidade.
+  Ao recarregar com esse contexto, `GameApp` aguarda a sincronização das cidades
+  e centraliza a câmera uma vez na Assembleia correspondente.
 - Demolir uma Assembleia usa a propriedade `created_by`. Chaves estrangeiras
   removem estradas e residências municipais quando a respectiva cidade é
   apagada.

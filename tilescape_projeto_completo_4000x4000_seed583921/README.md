@@ -530,9 +530,10 @@ carteira, construções e estoques da conta municipal. A conta tem as funções
 normais de jogo, mas só pode construir dentro da cidade vinculada. Durante o
 mandato, o prefeito também pode editar o salário mínimo e as áreas urbanas e
 rurais; não pode mudar o nome nem apagar a cidade. Use **Sair da prefeitura**
-na barra superior para voltar à conta pessoal. O servidor valida o mandato em
-cada requisição, portanto o acesso termina automaticamente quando outro
-prefeito assume.
+na barra superior para voltar à conta pessoal. Ao entrar na conta municipal, o
+jogo recarrega e focaliza a Assembleia da cidade correspondente. O servidor
+valida o mandato em cada requisição, portanto o acesso termina automaticamente
+quando outro prefeito assume.
 Use **Demolir** na barra inferior para abrir o painel à direita. Ele mostra um
 ícone por tipo de construção que você possui e a quantidade daquele tipo.
 Selecione um tipo para centralizar uma construção correspondente no mapa; os

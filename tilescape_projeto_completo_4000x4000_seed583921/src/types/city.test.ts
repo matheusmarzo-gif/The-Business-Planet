@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import {
   calculateCityEconomy,
   getCityAtPosition,
+  getCityZoneOverlay,
   getCityZonePlacementError,
   getRequiredCityZone,
   isValidCityWellbeing,
@@ -3077,6 +3078,14 @@ describe('municipal zones', () => {
     assert.equal(getRequiredCityZone('recursos'), 'rural');
     assert.equal(getRequiredCityZone('industrias'), 'rural');
     assert.equal(getRequiredCityZone('prefeitura'), null);
+  });
+
+  it('shows the selected construction zone while preserving road and zone editor overlays', () => {
+    assert.equal(getCityZoneOverlay(false, false, 'rural', 'residencias'), 'rural');
+    assert.equal(getCityZoneOverlay(false, false, 'urban', 'fazendas'), 'urban');
+    assert.equal(getCityZoneOverlay(false, false, null, 'residencias'), 'urban');
+    assert.equal(getCityZoneOverlay(true, false, 'rural', 'residencias'), 'all');
+    assert.equal(getCityZoneOverlay(false, true, 'rural', 'residencias'), 'all');
   });
 
   it('requires every footprint tile to fit inside the required zone type', () => {

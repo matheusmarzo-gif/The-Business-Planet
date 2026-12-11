@@ -5,8 +5,8 @@
   "requiresRoad": true,
   "name": "Casa Rural",
   "asset": "/buildings/farms/casa_rural.jxl",
-  "width": 4,
-  "height": 4,
+  "width": 5,
+  "height": 5,
   "capacity": 4,
   "localAppeal": 20,
   "cost": {

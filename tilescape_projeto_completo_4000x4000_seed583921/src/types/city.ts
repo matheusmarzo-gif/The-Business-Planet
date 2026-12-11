@@ -185,6 +185,16 @@ export function getRequiredCityZone(
   }
 }
 
+export function getCityZoneOverlay(
+  zoneEditorOpen: boolean,
+  roadsPlacementActive: boolean,
+  placementZone: CityZoneType | null,
+  activeCategory: ConstructionCategory | null,
+): CityZoneType | 'all' | null {
+  if (zoneEditorOpen || roadsPlacementActive) return 'all';
+  return placementZone ?? (activeCategory ? getRequiredCityZone(activeCategory) : null);
+}
+
 export function isFootprintInCityZone(
   footprint: CityZoneBounds[],
   zones: CityZone[],

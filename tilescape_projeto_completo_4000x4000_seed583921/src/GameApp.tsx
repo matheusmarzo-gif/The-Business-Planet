@@ -48,8 +48,8 @@ import {
   CityZoneBounds,
   CityZoneType,
   getCityAtPosition,
+  getCityZoneOverlay,
   getCityZonePlacementError,
-  getRequiredCityZone,
   MAX_CITY_ZONES,
 } from './types/city';
 import {
@@ -1020,14 +1020,12 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   const cityZoneEditorCity = zoneEditorCityId
     ? visibleCities.find((city) => city.id === zoneEditorCityId) ?? null
     : null;
-  const zoneOverlay: CityZoneType | 'all' | null =
-    zoneEditorCityId || isPlacingRoads
-      ? 'all'
-      : residencePlacementType && RESIDENCES[residencePlacementType].kind === 'school'
-        ? 'urban'
-        : activeCategory
-          ? getRequiredCityZone(activeCategory)
-          : null;
+  const zoneOverlay: CityZoneType | 'all' | null = getCityZoneOverlay(
+    zoneEditorCityId !== null,
+    isPlacingRoads,
+    residencePlacementType ? RESIDENCES[residencePlacementType].requiredZone : null,
+    activeCategory,
+  );
   const activeZoneCount = zoneOverlay
     ? visibleCities.reduce(
         (count, city) =>

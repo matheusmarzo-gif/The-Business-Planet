@@ -5,8 +5,8 @@
   "requiresRoad": true,
   "name": "Carvoaria Rural",
   "asset": "/buildings/farms/carvoaria_rural.png",
-  "width": 4,
-  "height": 4,
+  "width": 5,
+  "height": 5,
   "capacity": 4,
   "localAppeal": 20,
   "cost": {

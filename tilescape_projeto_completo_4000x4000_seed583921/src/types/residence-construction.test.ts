@@ -130,9 +130,9 @@ test('orders construction menus and applies the requested costs', () => {
       [2, 2, 4, 100],
       [3, 3, 32, 80],
       [4, 4, 128, 60],
-      [4, 4, 4, 20],
-      [4, 4, 4, 20],
-      [4, 4, 4, 20],
+      [5, 5, 4, 20],
+      [5, 5, 4, 20],
+      [5, 5, 4, 20],
       [4, 4, 4, 20],
     ],
   );
@@ -365,6 +365,8 @@ test('configures Chácara as a rural residence with selectable output limits', (
   assert.equal(definition.fixedResidentWorkers, true);
   assert.equal(definition.allowResidentEducation, false);
   assert.equal(definition.chargesRent, false);
+  assert.equal(definition.width, 5);
+  assert.equal(definition.height, 5);
   assert.equal(definition.capacity, 4);
   assert.equal(definition.workPoints, 1_000);
   assert.deepEqual(definition.cost, { wood: 30, stone: 20 });
@@ -386,15 +388,17 @@ test('calculates fixed-production residence income with the specified price fall
 
 test('configures rural residences as fixed-worker, non-renting homes with product stock', () => {
   const buildings = [
-    { type: 'casa_rural', productId: 'wood', capacity: 5, workPoints: 2000 },
-    { type: 'carvoaria_rural', productId: 'charcoal', capacity: 10, workPoints: 500 },
-    { type: 'ferramentaria_rural', productId: 'tools', capacity: 25, workPoints: 105 },
+    { type: 'casa_rural', productId: 'wood', capacity: 5, workPoints: 2000, size: 5 },
+    { type: 'carvoaria_rural', productId: 'charcoal', capacity: 10, workPoints: 500, size: 5 },
+    { type: 'ferramentaria_rural', productId: 'tools', capacity: 25, workPoints: 105, size: 4 },
   ] as const;
 
   for (const building of buildings) {
     const definition = RESIDENCES[building.type];
     assert.equal(definition.kind, 'residence');
     assert.equal(definition.requiredZone, 'rural');
+    assert.equal(definition.width, building.size);
+    assert.equal(definition.height, building.size);
     assert.equal(definition.requiresRoad, true);
     assert.equal(definition.capacity, 4);
     assert.equal(definition.localAppeal, 20);

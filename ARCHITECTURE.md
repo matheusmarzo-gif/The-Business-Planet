@@ -684,9 +684,12 @@ mapeamento e verificar todas as curvas.
   900 madeiras/750 pedras/50 ferro/50 aço/225.000 Work Points e
   4.500 madeiras/3.000 pedras/600 ferro/250 aço/4.000.000 Work Points.
 - `chacara`, `casa_rural`, `carvoaria_rural` e `ferramentaria_rural` (categoria
-  Residências, área rural) são residências produtivas de 4 × 4 tiles, capacidade
-  quatro, apreço 20, custo 30 madeiras/20 pedras/1.000 Work Points e sem
-  aluguel. `fixedResidentWorkers` atribui moradores ativos como funcionários
+  Residências, área rural) são residências produtivas: Chácara, Casa Rural e
+  Carvoaria Rural ocupam 5 × 5 tiles; Ferramentaria Rural ocupa 4 × 4. Todas têm
+  capacidade quatro, apreço 20, custo 30 madeiras/20 pedras/1.000 Work Points e
+  não cobram aluguel. Ao selecionar uma construção, a máscara do mapa segue sua
+  zona exigida, mesmo quando a categoria Residências normalmente destaca a área
+  urbana. `fixedResidentWorkers` atribui moradores ativos como funcionários
   fixos; dependentes não estudam. A produção diária usa todos os ocupantes para
   calcular Work Points. A renda por morador usa 30% do valor produzido, o preço
   médio local e fallback pela metade da renda média da cidade (ou 5), persistida

@@ -497,7 +497,9 @@ Na janela da Assembleia, a conta Master ou o prefeito em exercício pode abrir
 região precisa ficar dentro dos 303 × 303 tiles municipais. Regiões do mesmo
 tipo podem se sobrepor entre si, mas uma área urbana e uma rural não podem
 compartilhar tiles. Regiões urbanas aparecem em azul e rurais em amarelo durante
-a edição. Ao selecionar uma categoria, jogadores veem a região relevante:
+a edição. Ao selecionar uma categoria, jogadores veem a região relevante; ao
+escolher uma construção, o mapa destaca a zona exigida pelo tipo selecionado:
+azul para zona urbana e amarelo para zona rural. Em geral:
 Construções Artesanais, Comerciais e Residências usam áreas urbanas; Fazendas,
 Recursos e Indústrias usam áreas rurais. Ao selecionar uma Escola, a área urbana
 é destacada; ao iniciar a construção de estradas, ambas as zonas são exibidas.
@@ -601,7 +603,7 @@ e ao lado de uma estrada. Clique para iniciar a obra:
 | Alta 3 | 4 × 4 tiles | 128 pessoas | 60 | 4.500 madeiras, 3.000 pedras, 600 ferro, 250 aço | 4.000.000 Work Points |
 
 A **Chácara** também aparece nessa categoria, mas ocupa área rural e exige
-estrada: mede 4 × 4 tiles, abriga até 4 moradores, tem apreço 20 e custa
+estrada: mede 5 × 5 tiles, abriga até 4 moradores, tem apreço 20 e custa
 30 madeiras, 20 pedras e 1.000 Work Points. No painel, escolha arroz, trigo,
 cevada, milho, batata, peixe, carne vermelha ou leite. Os moradores ativos
 trabalham exclusivamente na Chácara, inclusive para gerar Work Points; os
@@ -614,8 +616,9 @@ estoque máximo é 30 unidades para grãos e batata, 40 para peixe e carne verme
 e 900 para leite. Pode ser ligada a um armazém para transportar, transferir e
 vender sua produção.
 
-Também são residências rurais de 4 × 4 tiles, com capacidade para 4 moradores,
-apreço 20, custo de 30 madeiras, 20 pedras e 1.000 Work Points:
+Casa Rural e Carvoaria Rural também são residências rurais de 5 × 5 tiles;
+Ferramentaria Rural ocupa 4 × 4. Todas têm capacidade para 4 moradores, apreço
+20, custo de 30 madeiras, 20 pedras e 1.000 Work Points:
 
 | Residência | Produto | Work Points por unidade | Estoque máximo |
 | --- | --- | ---: | ---: |

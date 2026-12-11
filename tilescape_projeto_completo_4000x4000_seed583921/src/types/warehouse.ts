@@ -25,6 +25,11 @@ export interface WarehouseDemand {
 export const MAX_WAREHOUSE_STOCK = 1000000;
 export const MAX_WAREHOUSE_PRICE = 1000000;
 
+const FIRST_WAREHOUSE_STARTING_STOCK = [
+  { productId: 'wood', quantity: 200 },
+  { productId: 'stone', quantity: 100 },
+] as const;
+
 export const DEFAULT_WAREHOUSE_SETTING = {
   minimumStock: 0,
   maximumStock: null,
@@ -36,6 +41,10 @@ export const DEFAULT_WAREHOUSE_AUTOMATION_SETTINGS: WarehouseAutomationSettings 
   collectorActive: false,
   supplierActive: false,
 };
+
+export function getFirstWarehouseStartingStock(isFirstWarehouse: boolean) {
+  return isFirstWarehouse ? FIRST_WAREHOUSE_STARTING_STOCK : [];
+}
 
 export function supportsWarehouseSupplier(buildingType: string): boolean {
   return buildingType === 'warehouse' || buildingType === 'silo';

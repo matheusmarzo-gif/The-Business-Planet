@@ -867,11 +867,13 @@ mapeamento e verificar todas as curvas.
   em pelo menos uma estrada. Cliente e servidor compartilham a regra; o
   servidor revalida sob o lock transacional do mundo.
 - O primeiro armazém de cada jogador é gratuito e criado diretamente como
-  concluído, sem aguardar Work Points. `player_warehouse_claims` persiste esse
+  concluído, sem aguardar Work Points, e recebe no próprio estoque inicial 200
+  unidades de Madeira e 100 de Pedra. `player_warehouse_claims` persiste esse
   direito mesmo após demolição e é inicializada para jogadores com armazéns
-  existentes. O servidor aplica essa regra dentro do lock transacional. Todos
-  os jogadores autenticados podem iniciar qualquer construção do catálogo; a
-  conta master mantém a permissão de iniciar sem materiais.
+  existentes. A concessão dos materiais ocorre na mesma transação e somente
+  durante a criação do primeiro armazém. Todos os jogadores autenticados podem
+  iniciar qualquer construção do catálogo; a conta master mantém a permissão de
+  iniciar sem materiais.
   Exceto o primeiro armazém, a construção exige os materiais definidos
   em `ResidenceDefinition.cost` (Madeira, Pedra, Ferro e, quando aplicável, Aço),
   debitados atomicamente dos armazéns concluídos

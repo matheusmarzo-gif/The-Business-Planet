@@ -2,9 +2,18 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   DEFAULT_WAREHOUSE_AUTOMATION_SETTINGS,
+  getFirstWarehouseStartingStock,
   parseWarehouseAutomationSettings,
   supportsWarehouseSupplier,
 } from './warehouse.js';
+
+test('only the first free warehouse receives starting materials', () => {
+  assert.deepEqual(getFirstWarehouseStartingStock(true), [
+    { productId: 'wood', quantity: 200 },
+    { productId: 'stone', quantity: 100 },
+  ]);
+  assert.deepEqual(getFirstWarehouseStartingStock(false), []);
+});
 
 test('warehouse automation settings require explicit boolean options', () => {
   assert.deepEqual(

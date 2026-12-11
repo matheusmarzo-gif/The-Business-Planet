@@ -731,9 +731,10 @@ Na categoria **Indústrias**, o **Armazém** (4 × 4 tiles, até 100 funcionári
 capacidade de 50 m³ para qualquer produto) custa 300 madeiras e 60 pedras e
 exige 20.000 Work Points. Deve ficar em área rural, ao lado de uma estrada.
 O primeiro armazém de cada jogador é gratuito e concluído instantaneamente,
-inclusive para a conta Master; armazéns adicionais seguem as regras normais de
-construção. A autorização do primeiro armazém é persistida no servidor e não
-volta após demolição. Ao clicar em um armazém concluído, use **Produtos e
+inclusive para a conta Master; ele começa com 200 madeiras e 100 pedras no
+estoque. Armazéns adicionais seguem as regras normais de construção. A
+autorização do primeiro armazém é persistida no servidor e não volta após
+demolição. Ao clicar em um armazém concluído, use **Produtos e
 estoque** no painel lateral para abrir a lista de todos os produtos com o
 estoque atual, o custo estimado por unidade e, para cada um, o
 **Estoque Máximo Desejável**, o **Estoque Mínimo Desejável**, o valor e se é de

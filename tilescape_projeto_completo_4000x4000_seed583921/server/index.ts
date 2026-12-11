@@ -257,6 +257,7 @@ import {
   type FarmCropType,
 } from '../src/types/farming.js';
 import {
+  getFirstWarehouseStartingStock,
   parseWarehouseAutomationSettings,
   parseWarehouseSetting,
   supportsWarehouseSupplier,
@@ -9995,6 +9996,12 @@ async function createResidentialBuilding(
         [buildingId, extensionWarehouseId],
       );
       createdBuilding = linkedRows[0];
+    }
+    for (const stock of getFirstWarehouseStartingStock(isFirstWarehouse)) {
+      await client.query(
+        'INSERT INTO warehouse_stock (building_id, product_id, quantity) VALUES ($1, $2, $3)',
+        [buildingId, stock.productId, stock.quantity],
+      );
     }
     await recordPlayerInvestment(client, userId, constructionInvestment, 'construction');
     await client.query('COMMIT');

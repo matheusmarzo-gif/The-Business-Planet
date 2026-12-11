@@ -156,16 +156,18 @@ import {
   type MunicipalResidentDetails,
 } from '../src/types/municipality.js';
 import {
-  applyMunicipalFoodRestrictionWellbeing,
-  applyMunicipalIncomeSupplementWellbeing,
+  createZeroMunicipalCategoryAmounts,
   getMunicipalFoodRestrictionDailyCost,
   getMunicipalIncomeSupplement,
+  getMunicipalWorkplaceCategory,
   isMunicipalIncentiveEnabled,
   isMunicipalSalaryTaxEnabled,
   MUNICIPAL_BUSINESS_INCENTIVE_RATE,
   MUNICIPAL_SALARY_TAX_RATE,
   parseMunicipalLaws,
   type MunicipalLaws,
+  type MunicipalIncomeEstimateHousehold,
+  type MunicipalLawEstimateData,
 } from '../src/types/municipalLaws.js';
 import {
   advanceConstruction,
@@ -230,9 +232,10 @@ import {
   parseBasicDemandConfig,
 } from '../src/types/commerceDemand.js';
 import {
-  calculateResidenceWellbeing,
+  calculateResidenceWellbeingBreakdown,
   calculateResidenceProductWellbeingContributions,
   getAverageWellbeing,
+  parseResidenceWellbeingBreakdown,
   getWorkerTechnique,
   type ResidenceProductConsumption,
 } from '../src/types/wellbeing.js';
@@ -7042,30 +7045,36 @@ async function runDailyEmployment(): Promise<boolean> {
           });
           consumptionByResidence.set(row.building_id, records);
         }
-        const wellbeingUpdates = completedResidences.map((building) => ({
-          id: building.id,
-          wellbeing: applyMunicipalIncomeSupplementWellbeing(
-            applyMunicipalFoodRestrictionWellbeing(
-              calculateResidenceWellbeing(
-                consumptionByResidence.get(building.id) ?? [],
-                demandBasicByProduct,
-              ),
-              municipalLawsByCityId.get(building.city_id)?.foodRestriction.active ?? false,
-            ),
-            municipalLawsByCityId.get(building.city_id)?.incomeSupplement.active ?? false,
+        const wellbeingUpdates = completedResidences.map((building) => {
+          const laws = municipalLawsByCityId.get(building.city_id);
+          const breakdown = calculateResidenceWellbeingBreakdown(
+            state.day,
+            consumptionByResidence.get(building.id) ?? [],
+            demandBasicByProduct,
+            laws?.foodRestriction.active ?? false,
+            laws?.incomeSupplement.active ?? false,
             supplementedResidenceIds.has(building.id),
-          ),
-        }));
+          );
+          return {
+            id: building.id,
+            wellbeing: breakdown.totalWellbeing,
+            breakdown,
+          };
+        });
         const { rowCount } = await client.query(
           `UPDATE all_buildings AS building
-           SET wellbeing = changes.wellbeing
-           FROM UNNEST($1::uuid[], $2::double precision[])
-             AS changes(id, wellbeing)
+           SET wellbeing = changes.wellbeing,
+               wellbeing_breakdown = changes.breakdown
+           FROM jsonb_to_recordset($1::jsonb) AS changes(
+             id uuid, wellbeing double precision, breakdown jsonb
+           )
            WHERE building.id = changes.id
-             AND building.wellbeing IS DISTINCT FROM changes.wellbeing`,
+             AND (
+               building.wellbeing IS DISTINCT FROM changes.wellbeing OR
+               building.wellbeing_breakdown IS DISTINCT FROM changes.breakdown
+             )`,
           [
-            wellbeingUpdates.map((entry) => entry.id),
-            wellbeingUpdates.map((entry) => entry.wellbeing),
+            JSON.stringify(wellbeingUpdates),
           ],
         );
         if (rowCount !== null && rowCount > 0) changed = true;
@@ -12488,6 +12497,79 @@ async function start() {
         response.status(503).json({ error: 'cities_unavailable' });
       });
   });
+
+  async function getMunicipalLawEstimateData(
+    client: PoolClient,
+    cityId: string,
+  ): Promise<MunicipalLawEstimateData> {
+    const residenceTypes = Object.values(RESIDENCES)
+      .filter((definition) => definition.kind === 'residence')
+      .map((definition) => definition.type);
+    const { rows } = await client.query<{
+      residence_id: string;
+      residence_type: ResidenceType;
+      occupants: number;
+      fixed_income_per_resident: number;
+      workplace_type: ResidenceType | null;
+      workplace_status: ResidentialBuilding['status'] | null;
+      wage: number | null;
+      employee_count: number | null;
+    }>(
+      `SELECT residence.id AS residence_id,
+              residence.building_type AS residence_type,
+              residence.occupants,
+              residence.residence_production_daily_income::float8 AS fixed_income_per_resident,
+              workplace.building_type AS workplace_type,
+              workplace.status AS workplace_status,
+              workplace.wage::float8 AS wage,
+              assignment.count AS employee_count
+       FROM all_buildings residence
+       LEFT JOIN job_assignments assignment ON assignment.residence_id = residence.id
+       LEFT JOIN all_buildings workplace ON workplace.id = assignment.workplace_id
+       WHERE residence.city_id = $1
+         AND residence.status = 'completed'
+         AND residence.building_type = ANY($2::text[])
+       ORDER BY residence.id, workplace.building_type`,
+      [cityId, residenceTypes],
+    );
+    const grossDailySalaryByCategory = createZeroMunicipalCategoryAmounts();
+    const households = new Map<string, MunicipalIncomeEstimateHousehold>();
+    for (const row of rows) {
+      let household = households.get(row.residence_id);
+      if (!household) {
+        const occupants = row.occupants;
+        household = {
+          occupants,
+          fixedDailyIncome: isFixedProductionResidence(row.residence_type)
+            ? row.fixed_income_per_resident * occupants
+            : 0,
+          otherGrossDailyIncome: 0,
+          grossDailySalaryByCategory: createZeroMunicipalCategoryAmounts(),
+        };
+        households.set(row.residence_id, household);
+      }
+      if (!row.workplace_type) continue;
+
+      const workplaceDefinition = RESIDENCES[row.workplace_type];
+      const fixedWorkers =
+        workplaceDefinition.fixedResidentWorkers === true &&
+        row.workplace_status === 'completed';
+      const salary = (row.employee_count ?? 0) * (fixedWorkers ? 0 : (row.wage ?? 0));
+      const category = getMunicipalWorkplaceCategory(workplaceDefinition.kind);
+      if (category) {
+        household.grossDailySalaryByCategory[category] += salary;
+        grossDailySalaryByCategory[category] += salary;
+      } else {
+        household.otherGrossDailyIncome += salary;
+      }
+    }
+
+    return {
+      grossDailySalaryByCategory,
+      incomeSupplementHouseholds: [...households.values()],
+    };
+  }
+
   app.get('/api/cities/:id/laws', requireAuth, requireCityAdministrator(), (request, response) => {
     if (!residenceIdPattern.test(request.params.id)) {
       response.status(400).json({ error: 'invalid_city' });
@@ -12505,7 +12587,7 @@ async function start() {
        LEFT JOIN player_wallets wallet ON wallet.user_id = account.account_id
        WHERE city.id = $1`,
       [request.params.id],
-    ).then(({ rows }) => {
+    ).then(async ({ rows }) => {
       const city = rows[0];
       if (!city) {
         response.status(404).json({ error: 'city_not_found' });
@@ -12518,16 +12600,23 @@ async function start() {
       if (!laws) {
         throw new Error(`As leis municipais de ${request.params.id} estão inválidas no banco de dados.`);
       }
-      response.json({
-        laws,
-        baseDemandByProduct: Object.fromEntries(
-          BASIC_BASKET_PRODUCT_IDS.map((productId) => [
-            productId,
-            demandBasicByProduct.get(productId),
-          ]),
-        ),
-        treasuryBalance: Number(city.treasury_balance),
-      });
+      const estimateClient = await pool.connect();
+      try {
+        const estimates = await getMunicipalLawEstimateData(estimateClient, request.params.id);
+        response.json({
+          laws,
+          baseDemandByProduct: Object.fromEntries(
+            BASIC_BASKET_PRODUCT_IDS.map((productId) => [
+              productId,
+              demandBasicByProduct.get(productId),
+            ]),
+          ),
+          treasuryBalance: Number(city.treasury_balance),
+          estimates,
+        });
+      } finally {
+        estimateClient.release();
+      }
     }).catch((error: unknown) => {
       console.error('Não foi possível carregar as leis municipais:', error);
       if (!response.headersSent) {
@@ -12577,6 +12666,7 @@ async function start() {
         if (!treasury) {
           throw new Error(`A carteira municipal de ${request.params.id} não foi encontrada.`);
         }
+        const estimates = await getMunicipalLawEstimateData(client, request.params.id);
         await client.query('COMMIT');
         response.json({
           laws,
@@ -12587,6 +12677,7 @@ async function start() {
             ]),
           ),
           treasuryBalance: Number(treasury.treasury_balance),
+          estimates,
         });
       } catch (error: unknown) {
         await client.query('ROLLBACK').catch((rollbackError: unknown) => {
@@ -14231,7 +14322,18 @@ async function start() {
          GROUP BY product_id`,
         [request.params.id],
       )
-      .then(({ rows }) => {
+      .then(async ({ rows }) => {
+        const { rows: buildingRows } = await pool.query<{ wellbeing_breakdown: unknown }>(
+          'SELECT wellbeing_breakdown FROM all_buildings WHERE id = $1',
+          [request.params.id],
+        );
+        const rawWellbeingBreakdown = buildingRows[0]?.wellbeing_breakdown;
+        const wellbeingBreakdown = rawWellbeingBreakdown == null
+          ? null
+          : parseResidenceWellbeingBreakdown(rawWellbeingBreakdown);
+        if (rawWellbeingBreakdown != null && !wellbeingBreakdown) {
+          throw new Error(`A composição de bem-estar da residência ${request.params.id} é inválida.`);
+        }
         const consumptionByProduct = new Map(rows.map((row) => [row.product_id, row]));
         const wellbeingContributions = calculateResidenceProductWellbeingContributions(
           [...demandBasicByProduct.keys()].map((productId) => {
@@ -14262,6 +14364,7 @@ async function start() {
         response.json({
           wellbeingContributionByProduct,
           wellbeingContributionDetailsByProduct,
+          wellbeingBreakdown,
           products: rows.map((row) => ({
             productId: row.product_id,
             lastDayPerPerson: row.last_consumers > 0

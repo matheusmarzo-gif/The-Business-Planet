@@ -3,10 +3,13 @@ import test from 'node:test';
 import {
   getAverageWellbeing,
   calculateResidenceWellbeing,
+  calculateResidenceWellbeingBreakdown,
+  calculateResidenceWellbeingConsumptionBreakdown,
   calculateResidenceProductWellbeingContribution,
   calculateResidenceProductWellbeingContributions,
   getWorkerTechnique,
   MAX_RESIDENCE_WELLBEING,
+  parseResidenceWellbeingBreakdown,
 } from './wellbeing.js';
 
 test('calculates city wellbeing weighted by residential population', () => {
@@ -70,6 +73,38 @@ test('scores consumption proportionally, capped at each product need', () => {
     dailyNeeds,
   );
   assert.equal(score, 6.25 + 6.25 + 1.5 + 6.25);
+});
+
+test('groups wellbeing contributions by consumption basket', () => {
+  const breakdown = calculateResidenceWellbeingConsumptionBreakdown(
+    [
+      { productId: 'rice', quantity: 0.03, consumerDays: 1 },
+      { productId: 'sugar', quantity: 0.01, consumerDays: 1 },
+    ],
+    dailyNeeds,
+  );
+
+  assert.equal(breakdown.basketContributions.basic, 12.5);
+  assert.equal(breakdown.basketContributions.intermediate, 6.25);
+  assert.equal(breakdown.consumptionWellbeing, 18.75);
+});
+
+test('records the daily wellbeing score and applied municipal law effects', () => {
+  const breakdown = calculateResidenceWellbeingBreakdown(
+    '1100-01-02',
+    [],
+    dailyNeeds,
+    true,
+    true,
+    true,
+  );
+
+  assert.equal(breakdown.consumptionWellbeing, 0);
+  assert.equal(breakdown.foodRestriction.after, 12.5);
+  assert.equal(breakdown.incomeSupplement.received, true);
+  assert.equal(breakdown.totalWellbeing, 16.5);
+  assert.deepEqual(parseResidenceWellbeingBreakdown(breakdown), breakdown);
+  assert.equal(parseResidenceWellbeingBreakdown({}), null);
 });
 
 test('allows fulfilled basket items to cover missing wellbeing points at incremental cost', () => {

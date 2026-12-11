@@ -1157,8 +1157,12 @@ mapeamento e verificar todas as curvas.
   substituições especiais, cada 100% adicional da demanda-base do pão ou queijo
   gera até os pontos máximos de bem-estar de um item substituído, distribuídos
   proporcionalmente entre déficits restantes e limitados pelo máximo de cada
-  produto. O valor é persistido em `all_buildings.wellbeing`,
-  cuja constraint permite 0–200 também em bancos já existentes. A técnica
+  produto. O valor é persistido em `all_buildings.wellbeing`, cuja constraint
+  permite 0–200 também em bancos já existentes. `all_buildings.wellbeing_breakdown`
+  guarda a pontuação por cesta, o dia do
+  cálculo e os efeitos efetivamente aplicados pelas leis de Restrição Alimentar
+  e Complementação de Renda. O painel residencial usa esses dados no tooltip de
+  bem-estar para distinguir a lei ativa do repasse realmente recebido. A técnica
   residencial vai de 10 a 80; Bn 100, 125, 150, 162, 177, 189, 197 e 200
   correspondem, respectivamente, às técnicas 15, 20, 30, 40, 50, 60, 70 e 80,
   com interpolação linear entre eles. Os limites de técnica mínima e o SQL que
@@ -1271,7 +1275,9 @@ mapeamento e verificar todas as curvas.
   os períodos anteriores à disponibilidade de dados desejados aparecem como
   indisponíveis. A rota residencial também retorna
   `wellbeingContributionByProduct` e `wellbeingContributionDetailsByProduct`:
-  pontos próprios e pontos que cada produto doador direciona aos itens faltantes
+  pontos próprios e pontos que cada produto doador direciona aos itens faltantes,
+  além de `wellbeingBreakdown`, com as contribuições por cesta e os ajustes
+  legais persistidos no último processamento diário.
   da mesma cesta. O cálculo usa a mesma média móvel de 30 dias do bem-estar
   persistido; o tooltip do ícone mostra ambas as parcelas. Preços médios
   continuam ponderados pelas unidades compradas.
@@ -1508,11 +1514,12 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `GET /api/cities` | Autenticado | Retorna cidades com população, pessoas empregadas, vagas abertas e salário médio diário dos empregados. |
 | `GET /api/cities/:id/residents` | Autenticado | Retorna os dez grupos agregados da cidade e seus moradores extraordinários, com residência e local de trabalho. |
 | `GET /api/cities/:id/governance` | Autenticado | Retorna prefeito/mandato, fase eleitoral, elegibilidade e candidatos da cidade, além da arrecadação anual agregada por ano. |
-| `GET /api/cities/:id/laws` | Master ou prefeito ativo da cidade | Retorna as leis promulgadas, a demanda-base dos produtos alimentares e o saldo da carteira municipal. |
+| `GET /api/cities/:id/laws` | Master ou prefeito ativo da cidade | Retorna as leis promulgadas, a demanda-base dos produtos alimentares, o saldo municipal e estimativas diárias de complementação e folha por categoria. |
 | `PUT /api/cities/:id/laws` | Master ou prefeito ativo da cidade | Valida e persiste as leis municipais; limites alimentares não podem ficar abaixo da demanda-base configurada. |
 | `POST /api/cities/:id/candidates` | Jogador elegível | Registra candidatura durante os anos 2 ou 3 do mandato, validando no servidor a participação patrimonial de 25% (Master isento). |
 | `POST /api/cities/:id/votes` | Eleitor elegível | Registra um voto durante o ano 4 do mandato; unicidade e participação patrimonial de 10% são validadas no servidor. |
 | `GET /api/cities/:id/consumption` | Autenticado | Retorna consumo e desejo médios por consumidor da cidade, ponderados pelas residências, além do preço médio ponderado, no último dia e nos últimos 30 dias; também retorna `baseConsumptionByProduct` com a demanda diária configurada. |
+| `GET /api/residential-buildings/:id/consumption` | Autenticado | Retorna histórico de consumo, contribuições de bem-estar por produto e composição por cesta com os efeitos legais do último cálculo. |
 | `GET /api/residential-buildings/:id/local-demand` | Autenticado | Retorna população, vagas e média ponderada pelo número de moradores empregados da contribuição de bem-estar por produto em até 60 tiles, além da soma da demanda potencial, oferta efetiva e preço ponderado das lojas próximas; o bem-estar usa o helper residencial dos últimos 30 dias e o preço `min(oferta, demanda potencial)`. |
 | `GET /api/residential-buildings/:id/residents` | Autenticado | Retorna os dez grupos de população da residência e seus moradores extraordinários, com status, escolaridade, QA, idade e local de trabalho; aceita somente residências concluídas. |
 | `GET /api/residential-buildings/:id/school-summary` | Autenticado | Para escolas, retorna alunos matriculados, contagem de professores, progresso médio em meses, receita da última diária e data do último processamento. |
@@ -1637,7 +1644,9 @@ de sucesso.
   são truncadas pela oferta final da loja.
 - `all_buildings` guarda tipo, footprint, cidade, status, autoria e
   horários de início/conclusão, `wage`, `work_hours_per_day`, `desired_workers`, `rent` e
-  `occupants`, o estado do ciclo agrícola e as preferências de automação das
+  `occupants`, o bem-estar e seu detalhamento JSONB (incluídos com
+  `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` em bancos existentes), o estado do
+  ciclo agrícola e as preferências de automação das
   fazendas (`farm_auto_planting_enabled`, meses e trabalhadores por fase) (colunas
   adicionadas com `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`, assim como
   `world_state.last_immigration_day`); excluir a cidade

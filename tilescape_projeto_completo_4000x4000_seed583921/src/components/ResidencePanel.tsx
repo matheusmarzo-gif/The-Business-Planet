@@ -39,7 +39,12 @@ import {
 import { getDairyFarmEfficiency } from '../types/dairy';
 import { GAME_RULES } from '../generated/gameConfig';
 import type { ResidenceBenefitCalculation } from '../types/residence-relocation';
-import { getWorkerTechnique } from '../types/wellbeing';
+import {
+  getWorkerTechnique,
+  RESIDENCE_WELLBEING_BASKET_LABELS,
+  type ResidenceWellbeingBasketId,
+  type ResidenceWellbeingBreakdown,
+} from '../types/wellbeing';
 import {
   SCHOOL_RULES,
   isSchoolType,
@@ -119,6 +124,9 @@ interface ResidencePanelProps {
   warehouseGalpaoStock: ReadonlyMap<string, number>;
   warehouseStockLoaded: boolean;
   onOpenConsumption: () => void;
+  onLoadWellbeingBreakdown: (
+    buildingId: string,
+  ) => Promise<ResidenceWellbeingBreakdown | null>;
   onLoadResidents: () => Promise<ResidenceResidentDetails>;
   onOpenLocalDemand: () => void;
   onOpenCompetition: () => void;
@@ -148,6 +156,61 @@ const classSizeNumber = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 
 const percentNumber = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
 const formatDay = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}/${day.slice(0, 4)}`;
 const detailRow = (label: string, value: string): [string, string] => [label, value];
+const wellbeingBasketOrder: readonly ResidenceWellbeingBasketId[] = [
+  'basic',
+  'intermediate',
+  'advanced',
+  'goods',
+  'noble',
+  'intermediateGoods',
+  'advancedGoods',
+  'nobleGoods',
+];
+
+function getWellbeingTooltipContent(
+  breakdown: ResidenceWellbeingBreakdown | null,
+  isLoading: boolean,
+  error: string,
+): string {
+  if (isLoading) return 'Carregando a composição do bem-estar…';
+  if (error) return `Não foi possível carregar a composição do bem-estar: ${error}`;
+  if (!breakdown) {
+    return 'A composição do bem-estar será registrada no próximo processamento diário.';
+  }
+  const formatChange = (before: number, after: number) => {
+    const change = after - before;
+    const sign = change > 0 ? '+' : change < 0 ? '−' : '';
+    return `${sign}${wellbeingNumber.format(Math.abs(change))} pontos`;
+  };
+  return [
+    `Último cálculo diário: ${formatDay(breakdown.processedDay)}`,
+    'Composição por cesta:',
+    ...wellbeingBasketOrder.map((basket) =>
+      `${RESIDENCE_WELLBEING_BASKET_LABELS[basket]}: ${
+        wellbeingNumber.format(breakdown.basketContributions[basket])
+      } pontos`,
+    ),
+    `Bem-estar pelo consumo: ${wellbeingNumber.format(breakdown.consumptionWellbeing)} pontos`,
+    breakdown.foodRestriction.active
+      ? `Restrição Alimentar: ${formatChange(
+          breakdown.foodRestriction.before,
+          breakdown.foodRestriction.after,
+        )} (aplicada).`
+      : 'Restrição Alimentar: não aplicada.',
+    breakdown.incomeSupplement.active
+      ? breakdown.incomeSupplement.received
+        ? `Complementação de Renda: recebida (+4 pontos; efeito calculado ${formatChange(
+            breakdown.incomeSupplement.before,
+            breakdown.incomeSupplement.after,
+          )}).`
+        : `Complementação de Renda: não recebida (penalidade de 4%; efeito calculado ${formatChange(
+            breakdown.incomeSupplement.before,
+            breakdown.incomeSupplement.after,
+          )}).`
+      : 'Complementação de Renda: não aplicada.',
+    `Bem-estar final: ${wellbeingNumber.format(breakdown.totalWellbeing)} pontos`,
+  ].join('\n');
+}
 const monthNames = [
   'Janeiro',
   'Fevereiro',
@@ -172,6 +235,12 @@ const educationNames = [
 
 type PanelDetailRow =
   | [string, string]
+  | {
+      type: 'tooltip';
+      label: string;
+      value: string;
+      title: string;
+    }
   | {
       type: 'stock';
       key: StockCapacityKey;
@@ -276,6 +345,7 @@ export default function ResidencePanel({
   warehouseGalpaoStock,
   warehouseStockLoaded,
   onOpenConsumption,
+  onLoadWellbeingBreakdown,
   onLoadResidents,
   onOpenLocalDemand,
   onOpenCompetition,
@@ -377,6 +447,10 @@ export default function ResidencePanel({
   const [isLoadingResidents, setIsLoadingResidents] = useState(false);
   const [residentDetailsError, setResidentDetailsError] = useState('');
   const residentRequestId = useRef(0);
+  const [wellbeingBreakdown, setWellbeingBreakdown] =
+    useState<ResidenceWellbeingBreakdown | null>(null);
+  const [isLoadingWellbeingBreakdown, setIsLoadingWellbeingBreakdown] = useState(false);
+  const [wellbeingBreakdownError, setWellbeingBreakdownError] = useState('');
 
   useEffect(() => {
     setPrice(String(building.price));
@@ -439,6 +513,47 @@ export default function ResidencePanel({
     setIsLoadingResidents(false);
     setResidentDetailsError('');
   }, [building.id]);
+
+  useEffect(() => {
+    let active = true;
+    if (!isResidence || building.status !== 'completed') {
+      setWellbeingBreakdown(null);
+      setIsLoadingWellbeingBreakdown(false);
+      setWellbeingBreakdownError('');
+      return () => {
+        active = false;
+      };
+    }
+
+    setWellbeingBreakdown(null);
+    setIsLoadingWellbeingBreakdown(true);
+    setWellbeingBreakdownError('');
+    void onLoadWellbeingBreakdown(building.id)
+      .then((breakdown) => {
+        if (active) setWellbeingBreakdown(breakdown);
+      })
+      .catch((loadError: unknown) => {
+        if (active) {
+          setWellbeingBreakdownError(
+            loadError instanceof Error
+              ? loadError.message
+              : 'Erro inesperado ao consultar a composição.',
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoadingWellbeingBreakdown(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    building.id,
+    building.status,
+    building.wellbeing,
+    isResidence,
+    onLoadWellbeingBreakdown,
+  ]);
 
   useEffect(() => {
     saleSimulationRequestId.current += 1;
@@ -688,6 +803,18 @@ export default function ResidencePanel({
       quote: stockUpgradeQuotes.find((quote) => quote.key === key),
     };
   });
+  const wellbeingDetailRow: PanelDetailRow = isResidence
+    ? {
+        type: 'tooltip',
+        label: 'Bem-estar dos moradores',
+        value: wellbeingNumber.format(building.wellbeing),
+        title: getWellbeingTooltipContent(
+          wellbeingBreakdown,
+          isLoadingWellbeingBreakdown,
+          wellbeingBreakdownError,
+        ),
+      }
+    : detailRow('Bem-estar dos trabalhadores', wellbeingNumber.format(building.wellbeing));
   const detailRows: PanelDetailRow[] =
     building.status === 'under_construction'
       ? [
@@ -704,6 +831,7 @@ export default function ResidencePanel({
               'Renda média dos moradores',
               `C$ ${building.averageIncome.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}`,
             ),
+            wellbeingDetailRow,
             ...stockRows,
           ]
         : isFarm
@@ -771,7 +899,7 @@ export default function ResidencePanel({
               wellbeingNumber.format(getWorkerTechnique(building.wellbeing)),
             ),
             detailRow('Saúde dos trabalhadores', String(RESIDENCE_STATS.health)),
-            detailRow('Bem-estar dos trabalhadores', wellbeingNumber.format(building.wellbeing)),
+            wellbeingDetailRow,
             detailRow('Pessoas empregadas', number.format(building.employed)),
             detailRow(
               'Renda média dos trabalhadores',
@@ -820,6 +948,20 @@ export default function ResidencePanel({
               <div key={label}>
                 <dt>{label}</dt>
                 <dd>{value}</dd>
+              </div>
+            );
+          }
+          if (row.type === 'tooltip') {
+            return (
+              <div key={row.label}>
+                <dt>{row.label}</dt>
+                <dd
+                  className="wellbeing-tooltip-value"
+                  title={row.title}
+                  tabIndex={0}
+                >
+                  {row.value}
+                </dd>
               </div>
             );
           }

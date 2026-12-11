@@ -13,11 +13,32 @@ export const MUNICIPAL_TAXABLE_CATEGORIES = [
 export type MunicipalTaxableCategory = (typeof MUNICIPAL_TAXABLE_CATEGORIES)[number];
 export type MunicipalFoodProductId = (typeof BASIC_BASKET_PRODUCT_IDS)[number];
 
+export interface MunicipalIncomeEstimateHousehold {
+  occupants: number;
+  fixedDailyIncome: number;
+  otherGrossDailyIncome: number;
+  grossDailySalaryByCategory: Record<MunicipalTaxableCategory, number>;
+}
+
+export interface MunicipalLawEstimateData {
+  grossDailySalaryByCategory: Record<MunicipalTaxableCategory, number>;
+  incomeSupplementHouseholds: MunicipalIncomeEstimateHousehold[];
+}
+
 export const MUNICIPAL_LAW_MAX_INCOME_THRESHOLD = 100_000;
 export const MUNICIPAL_LAW_MAX_FOOD_LIMIT = 1_000;
 export const MUNICIPAL_SALARY_TAX_RATE = 0.1;
 export const MUNICIPAL_BUSINESS_INCENTIVE_RATE = 0.1;
 export const MUNICIPAL_FOOD_RESTRICTION_COST_RATE = 0.05;
+
+export function createZeroMunicipalCategoryAmounts(): Record<MunicipalTaxableCategory, number> {
+  return {
+    industrias: 0,
+    comerciais: 0,
+    fazendas: 0,
+    artesanais: 0,
+  };
+}
 
 export interface MunicipalLaws {
   incomeSupplement: {
@@ -167,6 +188,51 @@ export function getMunicipalIncomeSupplement(
   return Math.round(
     Math.max(0, dailyIncomeThreshold * occupants - householdDailyIncome) * 100,
   ) / 100;
+}
+
+export function getMunicipalIncomeSupplementEstimate(
+  dailyIncomeThreshold: number,
+  salaryTax: MunicipalLaws['salaryTax'],
+  households: readonly MunicipalIncomeEstimateHousehold[],
+): number {
+  if (!isValidNonNegativeAmount(dailyIncomeThreshold, MUNICIPAL_LAW_MAX_INCOME_THRESHOLD)) {
+    throw new RangeError('O patamar da complementação de renda é inválido.');
+  }
+  let total = 0;
+  for (const household of households) {
+    if (
+      !Number.isSafeInteger(household.occupants) ||
+      household.occupants < 0 ||
+      !Number.isFinite(household.fixedDailyIncome) ||
+      household.fixedDailyIncome < 0 ||
+      !Number.isFinite(household.otherGrossDailyIncome) ||
+      household.otherGrossDailyIncome < 0
+    ) {
+      throw new RangeError('Os dados da estimativa de renda residencial são inválidos.');
+    }
+    let householdDailyIncome =
+      household.fixedDailyIncome + household.otherGrossDailyIncome;
+    for (const category of MUNICIPAL_TAXABLE_CATEGORIES) {
+      const grossSalary = household.grossDailySalaryByCategory[category];
+      if (!Number.isFinite(grossSalary) || grossSalary < 0) {
+        throw new RangeError('A folha salarial para estimativa municipal é inválida.');
+      }
+      householdDailyIncome +=
+        grossSalary *
+        (salaryTax.active && salaryTax.categories[category]
+          ? 1 - MUNICIPAL_SALARY_TAX_RATE
+          : 1);
+    }
+    total = roundCurrency(
+      total +
+        getMunicipalIncomeSupplement(
+          dailyIncomeThreshold,
+          householdDailyIncome,
+          household.occupants,
+        ),
+    );
+  }
+  return total;
 }
 
 export function applyMunicipalFoodRestrictionWellbeing(

@@ -1,9 +1,13 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { X } from 'lucide-react';
-import type {
-  MunicipalFoodProductId,
-  MunicipalLaws,
-  MunicipalTaxableCategory,
+import {
+  getMunicipalIncomeSupplementEstimate,
+  MUNICIPAL_BUSINESS_INCENTIVE_RATE,
+  MUNICIPAL_SALARY_TAX_RATE,
+  type MunicipalFoodProductId,
+  type MunicipalLawEstimateData,
+  type MunicipalLaws,
+  type MunicipalTaxableCategory,
 } from '../types/municipalLaws';
 
 const foodProductNames: Record<MunicipalFoodProductId, string> = {
@@ -31,6 +35,7 @@ export interface MunicipalLawsPanelData {
   laws: MunicipalLaws;
   baseDemandByProduct: Record<MunicipalFoodProductId, number>;
   treasuryBalance: number;
+  estimates: MunicipalLawEstimateData;
 }
 
 interface MunicipalLawsPanelProps {
@@ -125,6 +130,19 @@ export default function MunicipalLawsPanel({
       },
     }));
   };
+  const estimatedIncomeSupplement = laws && data
+    ? getMunicipalIncomeSupplementEstimate(
+        laws.incomeSupplement.dailyIncomeThreshold,
+        laws.salaryTax,
+        data.estimates.incomeSupplementHouseholds,
+      )
+    : 0;
+  const estimateIncentive = (category: MunicipalTaxableCategory) =>
+    (data?.estimates.grossDailySalaryByCategory[category] ?? 0) *
+    MUNICIPAL_BUSINESS_INCENTIVE_RATE;
+  const estimateSalaryTax = (category: MunicipalTaxableCategory) =>
+    (data?.estimates.grossDailySalaryByCategory[category] ?? 0) *
+    MUNICIPAL_SALARY_TAX_RATE;
 
   return (
     <div
@@ -196,6 +214,10 @@ export default function MunicipalLawsPanel({
                     },
                   })}
                 />
+                <small className="municipal-law-estimate">
+                  Custo diário estimado: C$ {amountFormatter.format(estimatedIncomeSupplement)}.
+                  Estimativa antes do limite do saldo da prefeitura.
+                </small>
               </label>
             </fieldset>
 
@@ -246,30 +268,45 @@ export default function MunicipalLawsPanel({
             <fieldset className="municipal-law-card">
               <legend>Incentivos à Produção</legend>
               <p>Devolve diariamente às empresas 10% dos salários pagos, com recursos municipais.</p>
-              <label className="municipal-law-toggle">
-                <input
-                  type="checkbox"
-                  checked={laws.industryIncentive}
-                  onChange={(event) => setLaws({ ...laws, industryIncentive: event.target.checked })}
-                />
-                Incentivo à indústria (exceto lojas e fazendas)
-              </label>
-              <label className="municipal-law-toggle">
-                <input
-                  type="checkbox"
-                  checked={laws.farmIncentive}
-                  onChange={(event) => setLaws({ ...laws, farmIncentive: event.target.checked })}
-                />
-                Incentivo às Fazendas
-              </label>
-              <label className="municipal-law-toggle">
-                <input
-                  type="checkbox"
-                  checked={laws.commerceIncentive}
-                  onChange={(event) => setLaws({ ...laws, commerceIncentive: event.target.checked })}
-                />
-                Incentivo ao Comércio
-              </label>
+              <div className="municipal-law-estimate-row">
+                <label className="municipal-law-toggle">
+                  <input
+                    type="checkbox"
+                    checked={laws.industryIncentive}
+                    onChange={(event) => setLaws({ ...laws, industryIncentive: event.target.checked })}
+                  />
+                  Incentivo à indústria (exceto lojas e fazendas)
+                </label>
+                <small className="municipal-law-estimate">
+                  Custo diário estimado: C$ {amountFormatter.format(estimateIncentive('industrias'))}
+                </small>
+              </div>
+              <div className="municipal-law-estimate-row">
+                <label className="municipal-law-toggle">
+                  <input
+                    type="checkbox"
+                    checked={laws.farmIncentive}
+                    onChange={(event) => setLaws({ ...laws, farmIncentive: event.target.checked })}
+                  />
+                  Incentivo às Fazendas
+                </label>
+                <small className="municipal-law-estimate">
+                  Custo diário estimado: C$ {amountFormatter.format(estimateIncentive('fazendas'))}
+                </small>
+              </div>
+              <div className="municipal-law-estimate-row">
+                <label className="municipal-law-toggle">
+                  <input
+                    type="checkbox"
+                    checked={laws.commerceIncentive}
+                    onChange={(event) => setLaws({ ...laws, commerceIncentive: event.target.checked })}
+                  />
+                  Incentivo ao Comércio
+                </label>
+                <small className="municipal-law-estimate">
+                  Custo diário estimado: C$ {amountFormatter.format(estimateIncentive('comerciais'))}
+                </small>
+              </div>
             </fieldset>
 
             <fieldset className="municipal-law-card">
@@ -291,15 +328,20 @@ export default function MunicipalLawsPanel({
                 reduzindo a renda líquida dos moradores.
               </p>
               {(Object.keys(taxCategoryNames) as MunicipalTaxableCategory[]).map((category) => (
-                <label className="municipal-law-toggle" key={category}>
-                  <input
-                    type="checkbox"
-                    checked={laws.salaryTax.categories[category]}
-                    disabled={!laws.salaryTax.active}
-                    onChange={(event) => setTaxCategory(category, event.target.checked)}
-                  />
-                  {taxCategoryNames[category]}
-                </label>
+                <div className="municipal-law-estimate-row" key={category}>
+                  <label className="municipal-law-toggle">
+                    <input
+                      type="checkbox"
+                      checked={laws.salaryTax.categories[category]}
+                      disabled={!laws.salaryTax.active}
+                      onChange={(event) => setTaxCategory(category, event.target.checked)}
+                    />
+                    {taxCategoryNames[category]}
+                  </label>
+                  <small className="municipal-law-estimate">
+                    Ganho diário estimado: C$ {amountFormatter.format(estimateSalaryTax(category))}
+                  </small>
+                </div>
               ))}
             </fieldset>
 

@@ -42,7 +42,10 @@ import { GameMap } from './game/GameMap';
 import type { ResidenceResidentDetails } from './types/resident-qualification';
 import { getAccessToken } from './auth/authClient';
 import type { LocalDemandSummary } from './types/localDemand';
-import type { ResidenceProductWellbeingContribution } from './types/wellbeing';
+import type {
+  ResidenceProductWellbeingContribution,
+  ResidenceWellbeingBreakdown,
+} from './types/wellbeing';
 import { connectToWorld, WorldSnapshot } from './game/worldClient';
 import {
   ASSEMBLY_SIZE,
@@ -462,6 +465,15 @@ async function saveMunicipalLaws(
     method: 'PUT',
     body: JSON.stringify({ laws }),
   });
+}
+
+async function loadResidenceWellbeingBreakdown(
+  buildingId: string,
+): Promise<ResidenceWellbeingBreakdown | null> {
+  const result = await cityRequest<{
+    wellbeingBreakdown: ResidenceWellbeingBreakdown | null;
+  }>(`/api/residential-buildings/${buildingId}/consumption`);
+  return result.wellbeingBreakdown;
 }
 
 class CityRequestError extends Error {
@@ -3384,6 +3396,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
             warehouseGalpaoStock={warehouseGalpaoStock}
             warehouseStockLoaded={warehouseStockLoaded}
             onOpenConsumption={() => void openConsumption(selectedResidence.id)}
+            onLoadWellbeingBreakdown={loadResidenceWellbeingBreakdown}
             onLoadResidents={() =>
               cityRequest<ResidenceResidentDetails>(
                 `/api/residential-buildings/${selectedResidence.id}/residents`,

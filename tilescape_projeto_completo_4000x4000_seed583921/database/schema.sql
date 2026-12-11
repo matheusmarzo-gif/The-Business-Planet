@@ -280,6 +280,8 @@ ALTER TABLE all_buildings
 ALTER TABLE all_buildings
   ADD COLUMN IF NOT EXISTS wellbeing DOUBLE PRECISION NOT NULL DEFAULT 0;
 ALTER TABLE all_buildings
+  ADD COLUMN IF NOT EXISTS wellbeing_breakdown JSONB;
+ALTER TABLE all_buildings
   DROP CONSTRAINT IF EXISTS all_buildings_wellbeing_check,
   DROP CONSTRAINT IF EXISTS residential_buildings_wellbeing_check,
   ADD CONSTRAINT all_buildings_wellbeing_check CHECK (wellbeing BETWEEN 0 AND 200);

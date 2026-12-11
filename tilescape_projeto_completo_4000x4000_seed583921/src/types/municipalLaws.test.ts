@@ -6,6 +6,7 @@ import {
   createDefaultMunicipalLaws,
   getMunicipalFoodRestrictionDailyCost,
   getMunicipalIncomeSupplement,
+  getMunicipalIncomeSupplementEstimate,
   getMunicipalWorkplaceCategory,
   isMunicipalIncentiveEnabled,
   isMunicipalSalaryTaxEnabled,
@@ -43,6 +44,26 @@ test('calculates income supplements per occupant, including dependents', () => {
   assert.equal(getMunicipalIncomeSupplement(20, 60, 4), 20);
   assert.equal(getMunicipalIncomeSupplement(20, 100, 4), 0);
   assert.equal(getMunicipalIncomeSupplement(20, 0, 4), 80);
+});
+
+test('estimates income supplements using selected salary taxes and household payroll', () => {
+  const laws = createDefaultMunicipalLaws(baseDemand);
+  const households = [{
+    occupants: 4,
+    fixedDailyIncome: 0,
+    otherGrossDailyIncome: 0,
+    grossDailySalaryByCategory: {
+      industrias: 0,
+      comerciais: 60,
+      fazendas: 0,
+      artesanais: 0,
+    },
+  }];
+
+  assert.equal(getMunicipalIncomeSupplementEstimate(20, laws.salaryTax, households), 20);
+  laws.salaryTax.active = true;
+  laws.salaryTax.categories.comerciais = true;
+  assert.equal(getMunicipalIncomeSupplementEstimate(20, laws.salaryTax, households), 26);
 });
 
 test('food restriction applies the percentage reduction and fixed benefit to every residence', () => {

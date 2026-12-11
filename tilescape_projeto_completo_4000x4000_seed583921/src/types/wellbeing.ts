@@ -8,17 +8,37 @@ import {
   NOBLE_BASKET_PRODUCT_IDS,
   NOBLE_GOODS_BASKET_PRODUCT_IDS,
 } from './commerceDemand.js';
+import {
+  applyMunicipalFoodRestrictionWellbeing,
+  applyMunicipalIncomeSupplementWellbeing,
+} from './municipalLaws.js';
 
-const WELLBEING_BASKETS = [
-  BASIC_BASKET_PRODUCT_IDS,
-  INTERMEDIATE_BASKET_PRODUCT_IDS,
-  ADVANCED_BASKET_PRODUCT_IDS,
-  NOBLE_BASKET_PRODUCT_IDS,
-  GOODS_BASKET_PRODUCT_IDS,
-  INTERMEDIATE_GOODS_BASKET_PRODUCT_IDS,
-  ADVANCED_GOODS_BASKET_PRODUCT_IDS,
-  NOBLE_GOODS_BASKET_PRODUCT_IDS,
-] as const;
+export const RESIDENCE_WELLBEING_BASKET_LABELS = {
+  basic: 'Cesta básica',
+  intermediate: 'Cesta intermediária',
+  advanced: 'Cesta avançada',
+  goods: 'Cesta de bens',
+  noble: 'Cesta nobre',
+  intermediateGoods: 'Cesta de bens intermediários',
+  advancedGoods: 'Cesta de bens avançados',
+  nobleGoods: 'Cesta de bens nobres',
+} as const;
+
+export type ResidenceWellbeingBasketId = keyof typeof RESIDENCE_WELLBEING_BASKET_LABELS;
+
+const WELLBEING_BASKETS: {
+  id: ResidenceWellbeingBasketId;
+  productIds: readonly string[];
+}[] = [
+  { id: 'basic', productIds: BASIC_BASKET_PRODUCT_IDS },
+  { id: 'intermediate', productIds: INTERMEDIATE_BASKET_PRODUCT_IDS },
+  { id: 'advanced', productIds: ADVANCED_BASKET_PRODUCT_IDS },
+  { id: 'goods', productIds: GOODS_BASKET_PRODUCT_IDS },
+  { id: 'noble', productIds: NOBLE_BASKET_PRODUCT_IDS },
+  { id: 'intermediateGoods', productIds: INTERMEDIATE_GOODS_BASKET_PRODUCT_IDS },
+  { id: 'advancedGoods', productIds: ADVANCED_GOODS_BASKET_PRODUCT_IDS },
+  { id: 'nobleGoods', productIds: NOBLE_GOODS_BASKET_PRODUCT_IDS },
+];
 
 const SPECIAL_SUBSTITUTIONS_BY_PRODUCT: ReadonlyMap<string, readonly string[]> = new Map([
   ['bread', ['rice', 'wheat', 'barley', 'corn', 'potato']],
@@ -76,6 +96,26 @@ export interface ResidenceProductWellbeingContribution {
   substitutions: { productId: string; contribution: number }[];
 }
 
+export type ResidenceWellbeingBasketContributions = Record<ResidenceWellbeingBasketId, number>;
+
+export interface ResidenceWellbeingConsumptionBreakdown {
+  basketContributions: ResidenceWellbeingBasketContributions;
+  consumptionWellbeing: number;
+}
+
+export interface ResidenceWellbeingAdjustment {
+  active: boolean;
+  before: number;
+  after: number;
+}
+
+export interface ResidenceWellbeingBreakdown extends ResidenceWellbeingConsumptionBreakdown {
+  processedDay: string;
+  foodRestriction: ResidenceWellbeingAdjustment;
+  incomeSupplement: ResidenceWellbeingAdjustment & { received: boolean };
+  totalWellbeing: number;
+}
+
 export function calculateResidenceProductWellbeingContributions(
   consumption: readonly ResidenceProductConsumption[],
   dailyDemandByProduct: ReadonlyMap<string, number>,
@@ -130,11 +170,11 @@ export function calculateResidenceProductWellbeingContributions(
   }
 
   for (const basket of WELLBEING_BASKETS) {
-    const donors = basket.flatMap((productId) => {
+    const donors = basket.productIds.flatMap((productId) => {
       const support = supportByProduct.get(productId) ?? 0;
       return support > 0 ? [{ productId, support }] : [];
     });
-    const deficits = basket.flatMap((productId) => {
+    const deficits = basket.productIds.flatMap((productId) => {
       const points = WELLBEING_POINTS_BY_PRODUCT.get(productId);
       const contribution = contributions.get(productId);
       if (points === undefined || !contribution) {
@@ -218,6 +258,154 @@ export function calculateResidenceProductWellbeingContributions(
   return contributions;
 }
 
+export function calculateResidenceWellbeingConsumptionBreakdown(
+  consumption: readonly ResidenceProductConsumption[],
+  dailyDemandByProduct: ReadonlyMap<string, number>,
+): ResidenceWellbeingConsumptionBreakdown {
+  const contributions = calculateResidenceProductWellbeingContributions(
+    consumption,
+    dailyDemandByProduct,
+  );
+  const basketContributions: ResidenceWellbeingBasketContributions = {
+    basic: 0,
+    intermediate: 0,
+    advanced: 0,
+    goods: 0,
+    noble: 0,
+    intermediateGoods: 0,
+    advancedGoods: 0,
+    nobleGoods: 0,
+  };
+  for (const basket of WELLBEING_BASKETS) {
+    basketContributions[basket.id] = basket.productIds.reduce(
+      (total, productId) =>
+        total + (contributions.get(productId)?.totalContribution ?? 0),
+      0,
+    );
+  }
+  return {
+    basketContributions,
+    consumptionWellbeing: Object.values(basketContributions).reduce(
+      (total, contribution) => total + contribution,
+      0,
+    ),
+  };
+}
+
+export function calculateResidenceWellbeingBreakdown(
+  processedDay: string,
+  consumption: readonly ResidenceProductConsumption[],
+  dailyDemandByProduct: ReadonlyMap<string, number>,
+  foodRestrictionActive: boolean,
+  incomeSupplementActive: boolean,
+  receivedIncomeSupplement: boolean,
+): ResidenceWellbeingBreakdown {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(processedDay)) {
+    throw new RangeError('A data de processamento do bem-estar é inválida.');
+  }
+  const consumptionBreakdown = calculateResidenceWellbeingConsumptionBreakdown(
+    consumption,
+    dailyDemandByProduct,
+  );
+  const foodRestrictionAfter = applyMunicipalFoodRestrictionWellbeing(
+    consumptionBreakdown.consumptionWellbeing,
+    foodRestrictionActive,
+  );
+  const incomeSupplementReceived = incomeSupplementActive && receivedIncomeSupplement;
+  const totalWellbeing = applyMunicipalIncomeSupplementWellbeing(
+    foodRestrictionAfter,
+    incomeSupplementActive,
+    incomeSupplementReceived,
+  );
+  return {
+    processedDay,
+    ...consumptionBreakdown,
+    foodRestriction: {
+      active: foodRestrictionActive,
+      before: consumptionBreakdown.consumptionWellbeing,
+      after: foodRestrictionAfter,
+    },
+    incomeSupplement: {
+      active: incomeSupplementActive,
+      received: incomeSupplementReceived,
+      before: foodRestrictionAfter,
+      after: totalWellbeing,
+    },
+    totalWellbeing,
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isWellbeingScore(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+export function parseResidenceWellbeingBreakdown(
+  value: unknown,
+): ResidenceWellbeingBreakdown | null {
+  if (
+    !isRecord(value) ||
+    typeof value.processedDay !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(value.processedDay)
+  ) {
+    return null;
+  }
+  const rawBaskets = value.basketContributions;
+  const foodRestriction = value.foodRestriction;
+  const incomeSupplement = value.incomeSupplement;
+  if (
+    !isRecord(rawBaskets) ||
+    !isRecord(foodRestriction) ||
+    typeof foodRestriction.active !== 'boolean' ||
+    !isWellbeingScore(foodRestriction.before) ||
+    !isWellbeingScore(foodRestriction.after) ||
+    !isRecord(incomeSupplement) ||
+    typeof incomeSupplement.active !== 'boolean' ||
+    typeof incomeSupplement.received !== 'boolean' ||
+    !isWellbeingScore(incomeSupplement.before) ||
+    !isWellbeingScore(incomeSupplement.after) ||
+    !isWellbeingScore(value.consumptionWellbeing) ||
+    !isWellbeingScore(value.totalWellbeing)
+  ) {
+    return null;
+  }
+  const basketContributions: ResidenceWellbeingBasketContributions = {
+    basic: 0,
+    intermediate: 0,
+    advanced: 0,
+    goods: 0,
+    noble: 0,
+    intermediateGoods: 0,
+    advancedGoods: 0,
+    nobleGoods: 0,
+  };
+  for (const basket of WELLBEING_BASKETS) {
+    const contribution = rawBaskets[basket.id];
+    if (!isWellbeingScore(contribution)) return null;
+    basketContributions[basket.id] = contribution;
+  }
+  return {
+    processedDay: value.processedDay,
+    basketContributions,
+    consumptionWellbeing: value.consumptionWellbeing,
+    foodRestriction: {
+      active: foodRestriction.active,
+      before: foodRestriction.before,
+      after: foodRestriction.after,
+    },
+    incomeSupplement: {
+      active: incomeSupplement.active,
+      received: incomeSupplement.received,
+      before: incomeSupplement.before,
+      after: incomeSupplement.after,
+    },
+    totalWellbeing: value.totalWellbeing,
+  };
+}
+
 export function getAverageWellbeing(
   residences: readonly { occupants: number; wellbeing: number }[],
 ): number {
@@ -241,9 +429,10 @@ export function calculateResidenceWellbeing(
   consumption: readonly ResidenceProductConsumption[],
   dailyDemandByProduct: ReadonlyMap<string, number>,
 ): number {
-  return [...calculateResidenceProductWellbeingContributions(consumption, dailyDemandByProduct)
-    .values()]
-    .reduce((total, contribution) => total + contribution.totalContribution, 0);
+  return calculateResidenceWellbeingConsumptionBreakdown(
+    consumption,
+    dailyDemandByProduct,
+  ).consumptionWellbeing;
 }
 
 export function getWorkerTechnique(wellbeing: number): number {

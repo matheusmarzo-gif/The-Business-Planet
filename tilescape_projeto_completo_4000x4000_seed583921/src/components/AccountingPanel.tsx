@@ -930,6 +930,11 @@ export default function AccountingPanel({
                   <small>Empregos atualmente preenchidos</small>
                 </article>
                 <article>
+                  <span>Imigrantes recebidos</span>
+                  <strong>{integer.format(summary?.immigrantsReceived ?? 0)}</strong>
+                  <small>Imigrantes pessoais acomodados em residências próprias · limite: 100</small>
+                </article>
+                <article>
                   <span>Valor estimado da empresa</span>
                   <strong>{formatMoney(weeklySummary.companyValue)}</strong>
                   <small>Custo estimado dos materiais de construção</small>

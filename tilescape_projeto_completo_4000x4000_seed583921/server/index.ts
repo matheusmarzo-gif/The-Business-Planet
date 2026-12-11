@@ -260,8 +260,10 @@ import { GAME_RULES } from '../src/generated/gameConfig.js';
 import { planDailySpoilage, PRODUCTS, type ProductDefinition } from '../src/types/product.js';
 import {
   allocateImmigrants,
+  getPersonalImmigrantArrivals,
   getCityPopulation,
   IMMIGRATION_POPULATION_LIMIT,
+  PERSONAL_IMMIGRATION_LIMIT,
 } from '../src/types/immigration.js';
 import {
   planMonthlyPopulationChange,
@@ -3893,33 +3895,118 @@ async function runDailyImmigration(): Promise<boolean> {
       randomUUID(),
       immigrationCounts,
       async () => {
-    const { rows } = await client.query<ResidentialBuildingRow>(
-      `SELECT ${ALL_BUILDING_COLUMNS} FROM all_buildings WHERE status = 'completed'`,
+    const { rows } = await client.query<ResidentialBuildingRow & { created_by: string }>(
+      `SELECT ${ALL_BUILDING_COLUMNS}, created_by
+       FROM all_buildings WHERE status = 'completed'`,
     );
     Object.assign(immigrationCounts, getPerformanceEntityCounts(rows));
-    const byCity = new Map<string, ResidentialBuilding[]>();
-    for (const building of rows.map(mapResidentialBuilding)) {
+    const immigrationBuildings = rows.map((row) => ({
+      ...mapResidentialBuilding(row),
+      ownerId: row.created_by,
+    }));
+    const byCity = new Map<string, (ResidentialBuilding & { ownerId: string })[]>();
+    for (const building of immigrationBuildings) {
       byCity.set(building.cityId, [...(byCity.get(building.cityId) ?? []), building]);
     }
 
+    const playerOwnerIds = [...new Set(
+      immigrationBuildings.flatMap((building) =>
+        getResidenceDefinition(building.type)?.kind === 'residence' &&
+          !building.ownerId.startsWith('municipality:')
+          ? [building.ownerId]
+          : [],
+      ),
+    )];
+    const { rows: walletRows } = playerOwnerIds.length > 0
+      ? await client.query<{ user_id: string; immigrants_received: number }>(
+          `SELECT user_id, immigrants_received
+           FROM player_wallets
+           WHERE user_id = ANY($1::text[])
+           FOR UPDATE`,
+          [playerOwnerIds],
+        )
+      : { rows: [] };
+    const immigrantsReceivedByOwner = new Map(
+      walletRows.map((row) => [row.user_id, row.immigrants_received]),
+    );
+    const personalImmigrantsByOwner = new Map<string, number>();
+    const buildingsById = new Map(immigrationBuildings.map((building) => [building.id, building]));
     let changed = false;
     const affectedCities = new Set<string>();
-    for (const homes of byCity.values()) {
-      for (let day = 0; day < missedDays; day += 1) {
-        if (getCityPopulation(homes) >= IMMIGRATION_POPULATION_LIMIT) break;
-        const additions = allocateImmigrants(homes);
-        for (const home of homes) {
-          const added = additions.get(home.id);
-          if (!added) continue;
-          home.occupants += added;
-          changed = true;
-          affectedCities.add(home.cityId);
-          await addNewResidentsToResidence(client, home.id, added, 'active');
-          await client.query('UPDATE all_buildings SET occupants = $2 WHERE id = $1', [
-            home.id,
-            home.occupants,
-          ]);
+    const applyAdditions = async (
+      additions: ReadonlyMap<string, number>,
+    ): Promise<number> => {
+      let totalAdded = 0;
+      for (const [homeId, added] of additions) {
+        const home = buildingsById.get(homeId);
+        if (!home) {
+          throw new Error(`Não foi possível localizar a residência imigrante ${homeId}.`);
         }
+        home.occupants += added;
+        totalAdded += added;
+        changed = true;
+        affectedCities.add(home.cityId);
+        await addNewResidentsToResidence(client, home.id, added, 'active');
+        await client.query('UPDATE all_buildings SET occupants = $2 WHERE id = $1', [
+          home.id,
+          home.occupants,
+        ]);
+      }
+      return totalAdded;
+    };
+
+    for (let day = 0; day < missedDays; day += 1) {
+      for (const homes of byCity.values()) {
+        if (getCityPopulation(homes) >= IMMIGRATION_POPULATION_LIMIT) continue;
+        const additions = allocateImmigrants(homes);
+        await applyAdditions(additions);
+      }
+
+      const personalHomesByOwner = new Map<string, (ResidentialBuilding & { ownerId: string })[]>();
+      for (const homes of byCity.values()) {
+        if (getCityPopulation(homes) < IMMIGRATION_POPULATION_LIMIT) continue;
+        for (const home of homes) {
+          if (
+            home.ownerId.startsWith('municipality:') ||
+            getResidenceDefinition(home.type)?.kind !== 'residence'
+          ) continue;
+          const ownerHomes = personalHomesByOwner.get(home.ownerId) ?? [];
+          ownerHomes.push(home);
+          personalHomesByOwner.set(home.ownerId, ownerHomes);
+        }
+      }
+      for (const [ownerId, homes] of personalHomesByOwner) {
+        const received = immigrantsReceivedByOwner.get(ownerId);
+        if (received === undefined) {
+          throw new Error(`A carteira do proprietário ${ownerId} não existe para contabilizar imigração.`);
+        }
+        const arrivals = getPersonalImmigrantArrivals(received);
+        if (arrivals === 0) continue;
+        const additions = allocateImmigrants(homes, arrivals);
+        const added = await applyAdditions(additions);
+        if (added === 0) continue;
+        immigrantsReceivedByOwner.set(ownerId, received + added);
+        personalImmigrantsByOwner.set(
+          ownerId,
+          (personalImmigrantsByOwner.get(ownerId) ?? 0) + added,
+        );
+      }
+    }
+
+    if (personalImmigrantsByOwner.size > 0) {
+      const ownerIds = [...personalImmigrantsByOwner.keys()];
+      const arrivals = [...personalImmigrantsByOwner.values()];
+      const { rows: updatedWallets } = await client.query<{ user_id: string }>(
+        `UPDATE player_wallets AS wallet
+         SET immigrants_received = wallet.immigrants_received + arrivals.immigrant_count
+         FROM UNNEST($1::text[], $2::integer[]) AS arrivals(user_id, immigrant_count)
+         WHERE wallet.user_id = arrivals.user_id
+           AND wallet.immigrants_received + arrivals.immigrant_count <= $3
+         RETURNING wallet.user_id`,
+        [ownerIds, arrivals, PERSONAL_IMMIGRATION_LIMIT],
+      );
+      if (updatedWallets.length !== ownerIds.length) {
+        throw new Error('Não foi possível persistir todas as cotas de imigração pessoal.');
       }
     }
     const founderCities = await ensureInitialExtraordinaryResidents(client);
@@ -6205,6 +6292,7 @@ async function runDailyEmployment(): Promise<boolean> {
         )
         .map((row) => ({
           id: row.id,
+          ownerId: row.created_by,
           cityId: row.city_id,
           type: row.building_type,
           x: row.tile_x,
@@ -6490,6 +6578,7 @@ async function runDailyEmployment(): Promise<boolean> {
           return [{
             id: building.id,
             cityId: building.city_id,
+            ownerId: building.created_by,
             type: building.building_type,
             x: building.tile_x,
             y: building.tile_y,
@@ -8032,8 +8121,8 @@ async function runDailyEmployment(): Promise<boolean> {
         );
         changed = true;
       }
-      const { rows } = await client.query<ResidentialBuildingRow>(
-        `SELECT ${ALL_BUILDING_COLUMNS} FROM all_buildings`,
+      const { rows } = await client.query<ResidentialBuildingRow & { created_by: string }>(
+        `SELECT ${ALL_BUILDING_COLUMNS}, created_by FROM all_buildings`,
       );
       Object.assign(allocationCounts, getPerformanceEntityCounts(rows));
       const rowsById = new Map(rows.map((row) => [row.id, row]));
@@ -8090,7 +8179,10 @@ async function runDailyEmployment(): Promise<boolean> {
       );
       const buildings = rows.map((row) => {
         if (!row.max_work_points_enabled || row.status !== 'completed') {
-          return mapResidentialBuilding(row, wellbeingByCity.get(row.city_id) ?? 0);
+          return {
+            ...mapResidentialBuilding(row, wellbeingByCity.get(row.city_id) ?? 0),
+            ownerId: row.created_by,
+          };
         }
         const warehouseActivity = warehouseActivityById.get(row.id);
         const maxWorkPointsTarget = getMaxWorkPointsTarget(
@@ -8107,14 +8199,17 @@ async function runDailyEmployment(): Promise<boolean> {
           technique,
           getMaxDesiredWorkers(row.building_type, row.status),
         );
-        return mapResidentialBuilding(
-          {
-            ...row,
-            desired_workers: desiredWorkers,
-            max_work_points_target: maxWorkPointsTarget,
-          },
-          wellbeingByCity.get(row.city_id) ?? 0,
-        );
+        return {
+          ...mapResidentialBuilding(
+            {
+              ...row,
+              desired_workers: desiredWorkers,
+              max_work_points_target: maxWorkPointsTarget,
+            },
+            wellbeingByCity.get(row.city_id) ?? 0,
+          ),
+          ownerId: row.created_by,
+        };
       });
       const employmentSettings = buildings.map((building) => ({
         id: building.id,
@@ -8226,6 +8321,7 @@ async function runDailyEmployment(): Promise<boolean> {
           }
           return {
             id: building.id,
+            ownerId: building.ownerId,
             cityId: building.cityId,
             type: building.type,
             x: building.x,
@@ -10518,6 +10614,7 @@ async function start() {
         inventoryInputResult,
         marketPriceResult,
         schoolResult,
+        immigrationResult,
       ] = await Promise.all([
         pool.query<{
           id: string;
@@ -11092,6 +11189,12 @@ async function start() {
            ORDER BY building.building_type, building.building_number`,
           [userId, SCHOOL_TYPES, day, periodDays, cityId],
         ),
+        pool.query<{ immigrants_received: number }>(
+          `SELECT immigrants_received
+           FROM player_wallets
+           WHERE user_id = $1`,
+          [userId],
+        ),
       ]);
 
       const completedResidenceRows = residenceResult.rows.filter(
@@ -11346,6 +11449,7 @@ async function start() {
       response.json({
         periodDays,
         weekOffset,
+        immigrantsReceived: immigrationResult.rows[0]?.immigrants_received ?? 0,
         patrimony: propertySnapshot,
         annualTax: {
           latestSettlement: latestAnnualTax,
@@ -12973,6 +13077,7 @@ async function start() {
 
         const { rows: buildingRows } = await client.query<{
           id: string;
+          created_by: string;
           city_id: string;
           building_type: ResidenceType;
           tile_x: number;
@@ -12985,7 +13090,7 @@ async function start() {
           occupants: number;
           wellbeing: number;
         }>(
-          `SELECT id, city_id, building_type, tile_x, tile_y, status,
+          `SELECT id, created_by, city_id, building_type, tile_x, tile_y, status,
                   price::float8 AS price, stock, wage::float8 AS wage,
                   work_hours_per_day, occupants, wellbeing::float8 AS wellbeing
            FROM all_buildings
@@ -13073,6 +13178,7 @@ async function start() {
             building.id === target.id ? workSettings.workHoursPerDay : building.work_hours_per_day;
           return {
             id: building.id,
+            ownerId: building.created_by,
             cityId: building.city_id,
             productId: definition.stockProductId,
             type: building.building_type,
@@ -13094,6 +13200,7 @@ async function start() {
         });
         const residences: SalesResidence[] = residentialRows.map((building) => ({
           id: building.id,
+          ownerId: building.created_by,
           cityId: building.city_id,
           type: building.building_type,
           x: building.tile_x,
@@ -13795,6 +13902,7 @@ async function start() {
           const workers = workersByShop.get(building.id) ?? 0;
           return [{
             id: building.id,
+            ownerId: building.created_by,
             cityId: building.city_id,
             productId: definition.stockProductId,
             type: building.building_type,
@@ -13818,6 +13926,7 @@ async function start() {
         });
         const residences: CompetitionResidence[] = completedResidences.map((building) => ({
           id: building.id,
+          ownerId: building.created_by,
           cityId: building.city_id,
           type: building.building_type,
           x: building.tile_x,
@@ -14870,7 +14979,10 @@ async function start() {
             throw new Error(`Não foi possível carregar a construção ${request.params.id}.`);
           }
           const buildings = rows.map((row) => {
-            const building = mapResidentialBuilding(row);
+            const building = {
+              ...mapResidentialBuilding(row),
+              ownerId: row.created_by,
+            };
             return building.id === request.params.id
               ? {
                   ...building,
@@ -14943,6 +15055,7 @@ async function start() {
               }
               return {
                 id: building.id,
+                ownerId: building.ownerId,
                 cityId: building.cityId,
                 type: building.type,
                 x: building.x,
@@ -15483,6 +15596,7 @@ async function start() {
               ? [{
                   id: building.id,
                   cityId: building.city_id,
+                  ownerId: building.created_by,
                   type: building.building_type,
                   x: building.tile_x,
                   y: building.tile_y,

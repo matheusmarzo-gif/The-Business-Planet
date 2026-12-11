@@ -63,6 +63,51 @@ test('limits hiring to active residents while preserving the previous default', 
   );
 });
 
+test('multiplies the work benefit by five for the same owner', () => {
+  const residence: EmploymentResidence = {
+    id: 'home',
+    ownerId: 'player',
+    cityId: 'city',
+    type: 'house_poor1',
+    x: 0,
+    y: 0,
+    occupants: 6,
+    availableWorkers: 6,
+    wellbeing: 100,
+    internalAppeal: 10,
+    technique: 10,
+  };
+  const otherWorkplace: EmploymentWorkplace = {
+    id: 'a-other-owner',
+    ownerId: 'other-player',
+    cityId: 'city',
+    type: 'furniture_factory',
+    x: 1,
+    y: 0,
+    wage: 10,
+    workHoursPerDay: 8,
+    desiredWorkers: 10,
+  };
+  const sameOwnerWorkplace: EmploymentWorkplace = {
+    ...otherWorkplace,
+    id: 'z-same-owner',
+    ownerId: 'player',
+  };
+
+  const assignments = allocateWorkers(
+    [residence],
+    [otherWorkplace, sameOwnerWorkplace],
+  );
+
+  assert.deepEqual(
+    assignments.map(({ workplaceId, count }) => ({ workplaceId, count })),
+    [
+      { workplaceId: 'a-other-owner', count: 1 },
+      { workplaceId: 'z-same-owner', count: 5 },
+    ],
+  );
+});
+
 test('respects qualification for individual teachers before allocating household workers', () => {
   const home: EmploymentResidence = {
     id: 'home',

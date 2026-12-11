@@ -17,9 +17,18 @@ ALTER TABLE world_state
 CREATE TABLE IF NOT EXISTS player_wallets (
   user_id TEXT PRIMARY KEY,
   balance NUMERIC(20, 2) NOT NULL,
+  immigrants_received INTEGER NOT NULL DEFAULT 0
+    CHECK (immigrants_received BETWEEN 0 AND 100),
   created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );
 
+ALTER TABLE player_wallets
+  ADD COLUMN IF NOT EXISTS immigrants_received INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE player_wallets
+  DROP CONSTRAINT IF EXISTS player_wallets_immigrants_received_check;
+ALTER TABLE player_wallets
+  ADD CONSTRAINT player_wallets_immigrants_received_check
+  CHECK (immigrants_received BETWEEN 0 AND 100);
 ALTER TABLE player_wallets
   ALTER COLUMN balance TYPE NUMERIC(20, 2) USING balance::numeric(20, 2);
 ALTER TABLE player_wallets

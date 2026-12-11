@@ -122,6 +122,7 @@ export function getInitialShopPrice(
 
 export interface SalesShop {
   id: string;
+  ownerId?: string;
   cityId: string;
   productId: string;
   type: ResidenceType;
@@ -134,6 +135,7 @@ export interface SalesShop {
 
 export interface SalesResidence {
   id: string;
+  ownerId?: string;
   cityId: string;
   type: ResidenceType;
   x: number;
@@ -150,6 +152,7 @@ export interface CompetitionShop extends SalesShop {
 
 export interface CompetitionResidence {
   id: string;
+  ownerId?: string;
   cityId: string;
   type: ResidenceType;
   x: number;
@@ -1388,6 +1391,22 @@ export function getDistanceBetweenBuildings(
   return Math.hypot(dx, dy);
 }
 
+export function applySameOwnerPurchaseBenefit(
+  calculation: PurchaseBenefitCalculation,
+  sameOwner: boolean,
+): PurchaseBenefitCalculation {
+  if (!sameOwner) return calculation;
+  const logAssociatedBenefit = calculation.logAssociatedBenefit + Math.log(1.1);
+  const associatedBenefit = boundedExponential(logAssociatedBenefit);
+  return {
+    ...calculation,
+    associatedBenefit,
+    logAssociatedBenefit,
+    valuesSaturated:
+      calculation.valuesSaturated || associatedBenefit === MAX_DIAGNOSTIC_VALUE,
+  };
+}
+
 export function getProductBasketType(productId: string): BasketType {
   if ((NOBLE_GOODS_BASKET_PRODUCT_IDS as readonly string[]).includes(productId)) return 'goodsNoble';
   if ((ADVANCED_GOODS_BASKET_PRODUCT_IDS as readonly string[]).includes(productId)) return 'goodsAdvanced';
@@ -1546,22 +1565,25 @@ export function calculateShopCompetitionRows(
               };
               costsByCity.set(residence.cityId, costs);
             }
-            const calculation = getPurchaseBenefitCalculation(
-              residence.averageIncome,
-              shop.price,
-              basicNeedPerPerson,
-              costs.referenceBasketCost,
-              distance,
-              {
-                intermediateBasketCost: costs.intermediateBasketCost,
-                advancedBasketCost: costs.advancedBasketCost,
-                goodsBasketCost: costs.goodsBasketCost,
-                nobleBasketCost: costs.nobleBasketCost,
-                goodsIntermediateBasketCost: costs.goodsIntermediateBasketCost,
-                goodsAdvancedBasketCost: costs.goodsAdvancedBasketCost,
-                goodsNobleBasketCost: costs.goodsNobleBasketCost,
-                basketType: getProductBasketType(productId),
-              },
+            const calculation = applySameOwnerPurchaseBenefit(
+              getPurchaseBenefitCalculation(
+                residence.averageIncome,
+                shop.price,
+                basicNeedPerPerson,
+                costs.referenceBasketCost,
+                distance,
+                {
+                  intermediateBasketCost: costs.intermediateBasketCost,
+                  advancedBasketCost: costs.advancedBasketCost,
+                  goodsBasketCost: costs.goodsBasketCost,
+                  nobleBasketCost: costs.nobleBasketCost,
+                  goodsIntermediateBasketCost: costs.goodsIntermediateBasketCost,
+                  goodsAdvancedBasketCost: costs.goodsAdvancedBasketCost,
+                  goodsNobleBasketCost: costs.goodsNobleBasketCost,
+                  basketType: getProductBasketType(productId),
+                },
+              ),
+              residence.ownerId !== undefined && residence.ownerId === shop.ownerId,
             );
             candidates.push({
               shop,
@@ -1721,22 +1743,25 @@ export function planShopSalesDetailed(
         averagePrices.get(getCityProductKey(residence.cityId, productId)) ?? 0;
       const candidates = nearby.map((shop) => {
         const distance = getDistanceBetweenBuildings(shop, residence);
-        const calculation = getPurchaseBenefitCalculation(
-          residence.averageIncome,
-          shop.price,
-          basicNeedPerPerson,
-          referenceBasketCost,
-          distance,
-          {
-            basketType,
-            intermediateBasketCost,
-            advancedBasketCost,
-            goodsBasketCost,
-            nobleBasketCost,
-            goodsIntermediateBasketCost,
-            goodsAdvancedBasketCost,
-            goodsNobleBasketCost,
-          },
+        const calculation = applySameOwnerPurchaseBenefit(
+          getPurchaseBenefitCalculation(
+            residence.averageIncome,
+            shop.price,
+            basicNeedPerPerson,
+            referenceBasketCost,
+            distance,
+            {
+              basketType,
+              intermediateBasketCost,
+              advancedBasketCost,
+              goodsBasketCost,
+              nobleBasketCost,
+              goodsIntermediateBasketCost,
+              goodsAdvancedBasketCost,
+              goodsNobleBasketCost,
+            },
+          ),
+          residence.ownerId !== undefined && residence.ownerId === shop.ownerId,
         );
         const available = Math.min(
           remainingStock.get(shop.id) ?? 0,

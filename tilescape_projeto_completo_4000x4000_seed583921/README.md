@@ -163,6 +163,8 @@ Escolas II, III e IV recebem quem concluiu, respectivamente, as Escolas I, II
 e III. “Sem escolaridade” é o grupo inicial da população, não um nível escolar
 0. A matrícula diária considera qualificação mínima, vagas, custo da diária,
 renda, cesta de consumo, distância e benefício associado.
+Quando a residência e a escola pertencem ao mesmo jogador, o benefício associado
+da matrícula é multiplicado por 5.
 Para cada grupo de alunos, a participação entre escolas é ponderada pelo
 benefício associado multiplicado pelas vagas ainda disponíveis em turmas com
 professor; vagas são recalculadas à medida que novas matrículas são feitas.
@@ -278,8 +280,9 @@ participação é distribuída entre lojas acessíveis do mesmo produto, pondera
 pelo benefício associado e pela oferta efetiva de cada loja; a quantidade
 resultante usa benefício × demanda base, mantém frações e não é limitada pela
 oferta da própria loja. O benefício usa a mesma fórmula das compras,
-considerando renda, preço, cesta e distância. **Ver** centraliza o mapa e abre
-os detalhes daquela loja.
+considerando renda, preço, cesta e distância; nas compras, ele recebe bônus de
+10% quando residência e loja pertencem ao mesmo jogador. **Ver** centraliza o
+mapa e abre os detalhes daquela loja.
 
 6. Adicione o domínio público do app à lista de domínios confiáveis do Neon Auth:
 
@@ -629,9 +632,14 @@ pela média atual dos trabalhadores (ou técnica 10 sem empregados), respeitando
 o salário mínimo municipal. A carga horária continua editável (4 a 14 h). O
 dono também define o aluguel por pessoa (mínimo
 C$ 0,01, com até duas casas decimais) da residência. Todo dia às 00:00 do reino,
-cidades com menos de 1.000 habitantes recebem 40 imigrantes ativos e sem
-escolaridade, que ocupam as residências concluídas mais baratas com vaga
-(empate: maior apreço). A população
+cidades com menos de 1.000 habitantes recebem até 40 imigrantes municipais
+ativos e sem escolaridade, que ocupam as residências concluídas mais baratas com
+vaga (empate: maior apreço). Quando a população atual da cidade chega a 1.000,
+cada jogador com residências concluídas e vagas pode receber até 4 imigrantes
+pessoais por dia de jogo, alocados apenas em suas próprias residências elegíveis.
+O limite é de 100 imigrantes efetivamente acomodados por jogador, global entre
+cidades; a contagem aparece em **Contábil → Resumo** e não se mistura à
+imigração municipal. A população
 da cidade é a soma dos ocupantes das suas residências, e o bem-estar municipal é
 a média do bem-estar das residências ponderada pelo número de moradores. Todo dia às 00:00 do
 relógio do jogo, o aluguel por pessoa é multiplicado pelos moradores e creditado
@@ -880,8 +888,10 @@ em andamento, o dono também pode definir a **Técnica mínima necessária** par
 contratar, de 10 a 80 (padrão 10). Na distribuição diária de empregos, uma
 residência só concorre às vagas se a técnica de seus moradores, calculada a
 partir do bem-estar, alcançar esse mínimo. A simulação de contratação respeita
-o mesmo limite. O painel informa a técnica média dos trabalhadores atualmente
-alocados à construção; sem trabalhadores, exibe “—”.
+o mesmo limite. O benefício associado ao emprego é multiplicado por 5 quando a
+residência e o local de trabalho pertencem ao mesmo jogador. O painel informa a
+técnica média dos trabalhadores atualmente alocados à construção; sem
+trabalhadores, exibe “—”.
 
 ### Pesqueiro e Peixaria
 
@@ -1431,6 +1441,8 @@ O botão **Contábil** na barra inferior tem uma aba **Resumo** e sete abas
 detalhadas. O resumo permite consultar a semana atual ou qualquer uma das quatro
 semanas anteriores. O lucro/prejuízo inclui receitas das lojas, aluguéis e
 vendas de armazéns, menos compras de armazéns, despesas de produtos e salários.
+O **Resumo** também exibe o total global de imigrantes pessoais efetivamente
+recebidos pelo jogador, de uma cota máxima de 100.
 Todas as guias têm o filtro **Filtrar por cidade**; **Geral (todas as cidades)**
 mantém a visão completa do jogador, e selecionar uma cidade restringe os dados
 e totais daquela guia a ela.

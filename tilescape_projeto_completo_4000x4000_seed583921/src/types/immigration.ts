@@ -2,11 +2,27 @@ import { RESIDENCES, type ResidentialBuilding } from './residence.js';
 
 export const IMMIGRANTS_PER_DAY = 40;
 export const IMMIGRATION_POPULATION_LIMIT = 1000;
+export const PERSONAL_IMMIGRANTS_PER_DAY = 4;
+export const PERSONAL_IMMIGRATION_LIMIT = 100;
 
 type ImmigrationCandidate = Pick<ResidentialBuilding, 'id' | 'type' | 'status' | 'rent' | 'occupants'>;
 
 export function getCityPopulation(buildings: Pick<ResidentialBuilding, 'occupants'>[]): number {
   return buildings.reduce((total, building) => total + building.occupants, 0);
+}
+
+export function getPersonalImmigrantArrivals(immigrantsReceived: number): number {
+  if (
+    !Number.isSafeInteger(immigrantsReceived) ||
+    immigrantsReceived < 0 ||
+    immigrantsReceived > PERSONAL_IMMIGRATION_LIMIT
+  ) {
+    throw new RangeError('A quantidade de imigrantes recebidos é inválida.');
+  }
+  return Math.min(
+    PERSONAL_IMMIGRANTS_PER_DAY,
+    PERSONAL_IMMIGRATION_LIMIT - immigrantsReceived,
+  );
 }
 
 // Imigrantes ocupam primeiro as casas mais baratas; empate vai para o maior apreço local.

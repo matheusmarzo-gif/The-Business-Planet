@@ -132,6 +132,7 @@ export interface SchoolBasketCosts {
 
 export interface SchoolBenefitInput {
   type: SchoolType;
+  sameOwner?: boolean;
   teacherQualification: number;
   studentQualification: number;
   classSize: number;
@@ -459,7 +460,9 @@ export function getSchoolAssociatedBenefit(input: SchoolBenefitInput): number {
       1 / 110) ** 3;
   if (idealBenefit === 0) return 0;
   const benefit = schoolAppeal * (errorBenefit / idealBenefit) ** 4;
-  return Number.isFinite(benefit) ? benefit : Number.MAX_SAFE_INTEGER;
+  if (!Number.isFinite(benefit)) return Number.MAX_SAFE_INTEGER;
+  const adjustedBenefit = benefit * (input.sameOwner ? 5 : 1);
+  return Number.isFinite(adjustedBenefit) ? adjustedBenefit : Number.MAX_SAFE_INTEGER;
 }
 
 export function allocateSchoolEnrollmentShares(

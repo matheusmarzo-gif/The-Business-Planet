@@ -27,6 +27,7 @@ import {
 import {
   allocateImmigrants,
   getCityPopulation,
+  getPersonalImmigrantArrivals,
 } from './immigration';
 import {
   capRentForCityPopulation,
@@ -2577,6 +2578,14 @@ describe('immigration', () => {
   it('uses the 128-person capacity of the third simple residence', () => {
     const result = allocateImmigrants([home('large', 'house_poor3', 1)], 150);
     assert.equal(result.get('large'), 128);
+  });
+
+  it('limits personal immigration to four per day and caps the final arrivals at 100', () => {
+    assert.equal(getPersonalImmigrantArrivals(0), 4);
+    assert.equal(getPersonalImmigrantArrivals(96), 4);
+    assert.equal(getPersonalImmigrantArrivals(99), 1);
+    assert.equal(getPersonalImmigrantArrivals(100), 0);
+    assert.throws(() => getPersonalImmigrantArrivals(101), RangeError);
   });
 });
 

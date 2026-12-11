@@ -331,6 +331,7 @@ export function estimateInventoryValue(
 export interface AccountingSummary {
   periodDays: AccountingPeriodDays;
   weekOffset: AccountingWeekOffset;
+  immigrantsReceived: number;
   patrimony: {
     totalPatrimony: number;
     companyValue: number;

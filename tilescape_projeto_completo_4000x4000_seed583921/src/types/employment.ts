@@ -17,6 +17,7 @@ const EXTRAORDINARY_SCHOOL_BENEFIT_MULTIPLIER = 5;
 
 export interface EmploymentResidence {
   id: string;
+  ownerId?: string;
   cityId: string;
   type: ResidenceType;
   x: number;
@@ -33,6 +34,7 @@ export interface EmploymentResidence {
 
 export interface EmploymentWorkplace {
   id: string;
+  ownerId?: string;
   cityId: string;
   type: ResidenceType;
   x: number;
@@ -329,9 +331,10 @@ function allocateWorkersInternal(
         workplaceDefinition.height / 2 -
         (residence.y + residenceDefinition.height / 2);
       const benefitMultiplier =
-        individualCandidates && workplaceDefinition.kind === 'school'
+        (residence.ownerId !== undefined && residence.ownerId === workplace.ownerId ? 5 : 1) *
+        (individualCandidates && workplaceDefinition.kind === 'school'
           ? EXTRAORDINARY_SCHOOL_BENEFIT_MULTIPLIER
-          : 1;
+          : 1);
       return [{
         workplace,
         vacancies,

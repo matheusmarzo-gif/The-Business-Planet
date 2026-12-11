@@ -6,6 +6,7 @@ import {
   getExpectedFinalSchoolQualification,
   getProjectedFinalSchoolQualification,
   getPredictedSchoolGain,
+  getSchoolAssociatedBenefit,
   getSchoolRoomInfluence,
   parseSchoolCycleAction,
   parseSchoolEnrollmentSimulationSettings,
@@ -199,4 +200,29 @@ test('school enrollment shares weight associated benefit by remaining seats', ()
       { schoolId: 'school-a', associatedBenefit: 1.3, students: 25 },
     ],
   );
+});
+
+test('multiplies school enrollment benefit by five for the same owner', () => {
+  const input = {
+    type: 'school_i' as const,
+    teacherQualification: 500,
+    studentQualification: 5,
+    classSize: 40,
+    averageIncome: 100,
+    schoolPrice: 10,
+    distance: 10,
+    basketCosts: {
+      food1: 1,
+      food2: 1,
+      food3: 1,
+      food4: 1,
+      goods1: 1,
+      goods2: 1,
+    },
+  };
+  const regularBenefit = getSchoolAssociatedBenefit(input);
+  const sameOwnerBenefit = getSchoolAssociatedBenefit({ ...input, sameOwner: true });
+
+  assert.ok(regularBenefit > 0);
+  assert.ok(Math.abs(sameOwnerBenefit - regularBenefit * 5) < 1e-8);
 });

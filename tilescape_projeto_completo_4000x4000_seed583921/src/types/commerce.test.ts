@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   DEFAULT_SHOP_PRICE,
+  applySameOwnerPurchaseBenefit,
   calculateShopCompetition,
   calculateShopCompetitionRows,
   getCityProductKey,
@@ -24,6 +25,18 @@ test('uses the city average when the owner has no similar shop', () => {
 
 test('uses the default when no completed similar shop exists', () => {
   assert.equal(getInitialShopPrice(null, null), DEFAULT_SHOP_PRICE);
+});
+
+test('applies a ten percent associated-benefit bonus for the same owner', () => {
+  const calculation = getPurchaseBenefitCalculation(100, 1, 0.05, 10, 0);
+  const adjusted = applySameOwnerPurchaseBenefit(calculation, true);
+
+  assert.ok(calculation.associatedBenefit > 0);
+  assert.ok(Math.abs(adjusted.associatedBenefit - calculation.associatedBenefit * 1.1) < 1e-8);
+  assert.ok(Math.abs(
+    adjusted.logAssociatedBenefit - calculation.logAssociatedBenefit - Math.log(1.1),
+  ) < 1e-12);
+  assert.deepEqual(applySameOwnerPurchaseBenefit(calculation, false), calculation);
 });
 
 test('uses the cumulative basket order and updated benefit constants', () => {

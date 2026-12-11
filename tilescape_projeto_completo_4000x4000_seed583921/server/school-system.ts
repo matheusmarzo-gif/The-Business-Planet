@@ -22,6 +22,7 @@ import {
 export interface SchoolSystemResidence {
   id: string;
   cityId: string;
+  ownerId?: string;
   type: ResidenceType;
   x: number;
   y: number;
@@ -643,6 +644,7 @@ function allocateSchoolEnrollments(
         schoolPrice: school.price,
         distance,
         basketCosts,
+        sameOwner: residence.ownerId !== undefined && residence.ownerId === school.ownerId,
       });
       return associatedBenefit > 0
         ? [{ schoolId: school.id, associatedBenefit }]

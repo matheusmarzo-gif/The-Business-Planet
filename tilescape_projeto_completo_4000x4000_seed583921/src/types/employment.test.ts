@@ -357,6 +357,58 @@ test('multiplies extraordinary candidates benefit by five for school vacancies o
   );
 });
 
+test('does not stack the same-owner patrimony tier with the extraordinary school bonus', () => {
+  const home: EmploymentResidence = {
+    id: 'home',
+    ownerId: 'player',
+    ownerPatrimony: 50_000_000,
+    cityId: 'city',
+    type: 'house_poor1',
+    x: 0,
+    y: 0,
+    occupants: 1,
+    availableWorkers: 1,
+    wellbeing: 100,
+    internalAppeal: 10,
+    technique: 10,
+  };
+  const otherSchool: EmploymentWorkplace = {
+    id: 'a-other-owner-school',
+    ownerId: 'other-player',
+    cityId: 'city',
+    type: 'school_i',
+    x: 1,
+    y: 0,
+    wage: 11,
+    workHoursPerDay: 8,
+    desiredWorkers: 1,
+  };
+  const sameOwnerSchool: EmploymentWorkplace = {
+    ...otherSchool,
+    id: 'z-same-owner-school',
+    ownerId: 'player',
+    wage: 10,
+  };
+  const extraordinary: EmploymentResidence = {
+    ...home,
+    id: 'home:extraordinary',
+    assignmentResidenceId: home.id,
+    workerId: 'extraordinary',
+    qualification: 100,
+  };
+
+  const assignments = allocateWorkersWithIndividualCandidates(
+    [home],
+    [otherSchool, sameOwnerSchool],
+    [extraordinary],
+  ).individualAssignments;
+
+  assert.deepEqual(
+    assignments.map(({ workplaceId }) => workplaceId),
+    ['a-other-owner-school'],
+  );
+});
+
 test('enforces a workplace qualification minimum for individual residents', () => {
   const workplace: EmploymentWorkplace = {
     id: 'school',

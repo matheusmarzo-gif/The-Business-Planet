@@ -931,8 +931,11 @@ o benefício associado ao emprego recebe multiplicador conforme o patrimônio to
 dele: 5× até C$ 1 milhão; 4× acima de C$ 1 milhão até C$ 3 milhões; 3× acima de
 C$ 3 milhões até C$ 9 milhões; 2× acima de C$ 9 milhões até C$ 27 milhões; e 1,2×
 acima de C$ 27 milhões. O tooltip de **Patrimônio total** em **Contábil → Resumo**
-informa a faixa atual e o multiplicador. O painel informa a técnica média dos
-trabalhadores atualmente alocados à construção; sem trabalhadores, exibe “—”.
+informa a faixa atual e o multiplicador. Para moradores extraordinários
+concorrendo a vagas de professor, aplica-se sempre o bônus fixo de 5×, sem
+acumular o bônus da faixa patrimonial, mesmo quando escola e residência têm o
+mesmo dono. O painel informa a técnica média dos trabalhadores atualmente
+alocados à construção; sem trabalhadores, exibe “—”.
 
 ### Pesqueiro e Peixaria
 

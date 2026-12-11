@@ -370,12 +370,11 @@ function allocateWorkersInternal(
         workplaceDefinition.height / 2 -
         (residence.y + residenceDefinition.height / 2);
       const benefitMultiplier =
-        (residence.ownerId !== undefined && residence.ownerId === workplace.ownerId
-          ? sameOwnerBenefitMultiplier
-          : 1) *
-        (individualCandidates && workplaceDefinition.kind === 'school'
+        individualCandidates && workplaceDefinition.kind === 'school'
           ? EXTRAORDINARY_SCHOOL_BENEFIT_MULTIPLIER
-          : 1);
+          : residence.ownerId !== undefined && residence.ownerId === workplace.ownerId
+            ? sameOwnerBenefitMultiplier
+            : 1;
       return [{
         workplace,
         vacancies,

@@ -56,6 +56,7 @@ import {
 
 interface AccountingPanelProps {
   summary: AccountingSummary | null;
+  municipalityCityId: string | null;
   cities: Pick<CityAssembly, 'id' | 'name'>[];
   selectedCityId: string | null;
   onCityChange: (cityId: string | null) => void;
@@ -680,6 +681,7 @@ function getSameOwnerWorkBenefitTooltip(totalPatrimony: number): string {
 
 export default function AccountingPanel({
   summary,
+  municipalityCityId,
   cities,
   selectedCityId,
   onCityChange,
@@ -713,8 +715,9 @@ export default function AccountingPanel({
   const periodLabel = getAccountingPeriodLabel(periodDays);
   const weeklySummary = summary?.weeklySummary;
   const patrimony = summary?.patrimony;
-  const latestTax = summary?.annualTax.latestSettlement ?? null;
-  const taxForecast = summary?.annualTax.forecast ?? null;
+  const municipality = summary?.municipality ?? null;
+  const latestTax = summary?.annualTax?.latestSettlement ?? null;
+  const taxForecast = summary?.annualTax?.forecast ?? null;
   const lastTaxByCity = useMemo(
     () => new Map((latestTax?.cities ?? []).map((city) => [city.cityId, city])),
     [latestTax],
@@ -773,7 +776,9 @@ export default function AccountingPanel({
   return (
     <section className="warehouse-panel accounting-panel" aria-label="Painel contábil">
       <div className="panel-title">
-        <div className="eyebrow">FINANÇAS DO JOGADOR</div>
+        <div className="eyebrow">
+          {municipalityCityId ? 'FINANÇAS DA PREFEITURA' : 'FINANÇAS DO JOGADOR'}
+        </div>
         <h1>Contábil</h1>
         <button type="button" className="panel-close" aria-label="Fechar contábil" onClick={onClose}>
           ×
@@ -806,14 +811,15 @@ export default function AccountingPanel({
         <label className="accounting-period">
           Filtrar por cidade
           <select
-            value={selectedCityId ?? 'all'}
-            disabled={isLoading}
+            value={municipalityCityId ?? selectedCityId ?? 'all'}
+            disabled={isLoading || municipalityCityId !== null}
             onChange={(event) =>
               onCityChange(event.target.value === 'all' ? null : event.target.value)
             }
           >
             <option value="all">Geral (todas as cidades)</option>
             {[...cities]
+              .filter((city) => municipalityCityId === null || city.id === municipalityCityId)
               .sort((first, second) => first.name.localeCompare(second.name, 'pt-BR'))
               .map((city) => (
                 <option key={city.id} value={city.id}>{city.name}</option>
@@ -978,7 +984,9 @@ export default function AccountingPanel({
                         <span role="columnheader">Patrimônio</span>
                         <span role="columnheader">Do total</span>
                         <span role="columnheader">Tiles</span>
-                        <span role="columnheader">Último imposto</span>
+                        <span role="columnheader">
+                          {municipality ? 'Último imposto recebido' : 'Último imposto pago'}
+                        </span>
                       </div>
                       {patrimony.cities.map((city) => (
                         <div className="accounting-property-row" role="row" key={city.cityId}>
@@ -989,9 +997,13 @@ export default function AccountingPanel({
                           </span>
                           <span role="cell">{integer.format(city.ownedTiles)}</span>
                           <span role="cell">
-                            {latestTax
-                              ? formatMoney(lastTaxByCity.get(city.cityId)?.totalTax ?? 0)
-                              : '—'}
+                            {municipality
+                              ? municipality.cityId === city.cityId && municipality.latestTaxReceipts
+                                ? formatMoney(municipality.latestTaxReceipts.totalTax)
+                                : '—'
+                              : latestTax
+                                ? formatMoney(lastTaxByCity.get(city.cityId)?.totalTax ?? 0)
+                                : '—'}
                           </span>
                         </div>
                       ))}
@@ -1003,70 +1015,196 @@ export default function AccountingPanel({
                   ) : (
                     <p className="warehouse-empty">Nenhuma cidade com construções ou estradas próprias.</p>
                   )}
-                  <h2>Impostos anuais</h2>
-                  {taxForecast && (
+                  {municipality ? (
                     <>
-                      <h3>Previsão para a virada de {taxForecast.taxYear}</h3>
+                      <h2>Impostos recebidos</h2>
+                      {municipality.latestTaxReceipts ? (
+                        <>
+                          <h3>Recebimentos de {municipality.latestTaxReceipts.taxYear}</h3>
+                          <div className="accounting-summary-grid">
+                            <article>
+                              <span>Total recebido</span>
+                              <strong>{formatMoney(municipality.latestTaxReceipts.totalTax)}</strong>
+                            </article>
+                            <article>
+                              <span>Imposto sobre capital</span>
+                              <strong>{formatMoney(municipality.latestTaxReceipts.capitalTax)}</strong>
+                            </article>
+                            <article>
+                              <span>Imposto territorial</span>
+                              <strong>{formatMoney(municipality.latestTaxReceipts.territoryTax)}</strong>
+                            </article>
+                            <article>
+                              <span>Imposto sobre lucro</span>
+                              <strong>{formatMoney(municipality.latestTaxReceipts.profitTax)}</strong>
+                            </article>
+                          </div>
+                          <div className="accounting-property-tax-list">
+                            {municipality.latestTaxReceipts.payers.map((payer) => (
+                              <div key={payer.payerId}>
+                                <strong>{payer.payerName}</strong>
+                                <span>{formatMoney(payer.totalTax)}</span>
+                                <small>
+                                  {percent.format(payer.allocationShare * 100)}% do rateio ·
+                                  patrimônio local {formatMoney(payer.patrimony)}
+                                </small>
+                                <small>
+                                  Capital {formatMoney(payer.capitalTax)} · território{' '}
+                                  {formatMoney(payer.territoryTax)} · lucro {formatMoney(payer.profitTax)}
+                                </small>
+                              </div>
+                            ))}
+                          </div>
+                        </>
+                      ) : (
+                        <p className="accounting-history-note">
+                          Nenhum imposto anual foi recebido nesta cidade até o momento.
+                        </p>
+                      )}
+                      <h3>Previsão de arrecadação para {municipality.nextYearTaxForecast.taxYear}</h3>
                       <p className="accounting-history-note">
-                        Estimativa com o saldo e os tiles atuais e o lucro acumulado em{' '}
-                        {taxForecast.taxYear - 1}. O valor pode mudar até a virada do ano.
+                        Projeção pelo patrimônio, carteira e lucro acumulado atuais; considera{' '}
+                        {integer.format(municipality.nextYearTaxForecast.payerCount)} contribuintes
+                        com previsão de recolhimento. O valor pode mudar até a virada do ano.
                       </p>
                       <div className="accounting-summary-grid">
                         <article>
                           <span>Total estimado</span>
-                          <strong>{formatMoney(taxForecast.totalTax)}</strong>
-                          <small>Com base nos dados atuais</small>
+                          <strong>{formatMoney(municipality.nextYearTaxForecast.totalTax)}</strong>
                         </article>
                         <article>
                           <span>Imposto sobre capital</span>
-                          <strong>{formatMoney(taxForecast.capitalTax)}</strong>
-                          <small>Carteira atual: {formatMoney(taxForecast.walletBalance)}</small>
+                          <strong>{formatMoney(municipality.nextYearTaxForecast.capitalTax)}</strong>
                         </article>
                         <article>
                           <span>Imposto territorial</span>
-                          <strong>{formatMoney(taxForecast.territoryTax)}</strong>
-                          <small>{integer.format(taxForecast.ownedTiles)} tiles atuais</small>
+                          <strong>{formatMoney(municipality.nextYearTaxForecast.territoryTax)}</strong>
                         </article>
                         <article>
                           <span>Imposto sobre lucro</span>
-                          <strong>{formatMoney(taxForecast.profitTax)}</strong>
-                          <small>
-                            Lucro acumulado: {formatMoney(taxForecast.previousYearProfit)} · alíquota{' '}
-                            {percent.format(taxForecast.profitTaxRate * 100)}
-                          </small>
+                          <strong>{formatMoney(municipality.nextYearTaxForecast.profitTax)}</strong>
                         </article>
                       </div>
                     </>
-                  )}
-                  {latestTax ? (
-                    <>
-                      <p className="accounting-history-note">
-                        Cobrança de {latestTax.taxYear}: total de {formatMoney(latestTax.totalTax)} —
-                        capital {formatMoney(latestTax.capitalTax)}, território{' '}
-                        {formatMoney(latestTax.territoryTax)} e lucro{' '}
-                        {formatMoney(latestTax.profitTax)} ({percent.format(latestTax.profitTaxRate * 100)}%).
-                        O imposto territorial é progressivo por faixa de tiles, e sua maior
-                        faixa define a alíquota aplicada ao lucro do ano anterior.
-                      </p>
-                      <div className="accounting-property-tax-list">
-                        {latestTax.cities.map((city) => (
-                          <div key={city.cityId}>
-                            <strong>{city.cityName}</strong>
-                            <span>{percent.format(city.allocationShare * 100)}% da cobrança</span>
-                            <span>{formatMoney(city.totalTax)}</span>
-                            <small>
-                              Capital {formatMoney(city.capitalTax)} · território{' '}
-                              {formatMoney(city.territoryTax)} · lucro {formatMoney(city.profitTax)}
-                            </small>
-                          </div>
-                        ))}
-                      </div>
-                    </>
                   ) : (
-                    <p className="accounting-history-note">
-                      Nenhuma cobrança anual foi registrada desde a ativação do sistema.
-                    </p>
+                    <>
+                      <h2>Impostos anuais</h2>
+                      {taxForecast && (
+                        <>
+                          <h3>Previsão para a virada de {taxForecast.taxYear}</h3>
+                          <p className="accounting-history-note">
+                            Estimativa com o saldo e os tiles atuais e o lucro acumulado em{' '}
+                            {taxForecast.taxYear - 1}. O valor pode mudar até a virada do ano.
+                          </p>
+                          <div className="accounting-summary-grid">
+                            <article>
+                              <span>Total estimado</span>
+                              <strong>{formatMoney(taxForecast.totalTax)}</strong>
+                              <small>Com base nos dados atuais</small>
+                            </article>
+                            <article>
+                              <span>Imposto sobre capital</span>
+                              <strong>{formatMoney(taxForecast.capitalTax)}</strong>
+                              <small>Carteira atual: {formatMoney(taxForecast.walletBalance)}</small>
+                            </article>
+                            <article>
+                              <span>Imposto territorial</span>
+                              <strong>{formatMoney(taxForecast.territoryTax)}</strong>
+                              <small>{integer.format(taxForecast.ownedTiles)} tiles atuais</small>
+                            </article>
+                            <article>
+                              <span>Imposto sobre lucro</span>
+                              <strong>{formatMoney(taxForecast.profitTax)}</strong>
+                              <small>
+                                Lucro acumulado: {formatMoney(taxForecast.previousYearProfit)} · alíquota{' '}
+                                {percent.format(taxForecast.profitTaxRate * 100)}
+                              </small>
+                            </article>
+                          </div>
+                        </>
+                      )}
+                      {latestTax ? (
+                        <>
+                          <p className="accounting-history-note">
+                            Cobrança de {latestTax.taxYear}: total de {formatMoney(latestTax.totalTax)} —
+                            capital {formatMoney(latestTax.capitalTax)}, território{' '}
+                            {formatMoney(latestTax.territoryTax)} e lucro{' '}
+                            {formatMoney(latestTax.profitTax)} ({percent.format(latestTax.profitTaxRate * 100)}%).
+                            O imposto territorial é progressivo por faixa de tiles, e sua maior
+                            faixa define a alíquota aplicada ao lucro do ano anterior.
+                          </p>
+                          <div className="accounting-property-tax-list">
+                            {latestTax.cities.map((city) => (
+                              <div key={city.cityId}>
+                                <strong>{city.cityName}</strong>
+                                <span>{percent.format(city.allocationShare * 100)}% da cobrança</span>
+                                <span>{formatMoney(city.totalTax)}</span>
+                                <small>
+                                  Capital {formatMoney(city.capitalTax)} · território{' '}
+                                  {formatMoney(city.territoryTax)} · lucro {formatMoney(city.profitTax)}
+                                </small>
+                              </div>
+                            ))}
+                          </div>
+                        </>
+                      ) : (
+                        <p className="accounting-history-note">
+                          Nenhuma cobrança anual foi registrada desde a ativação do sistema.
+                        </p>
+                      )}
+                    </>
                   )}
+                  </section>
+                )}
+                {municipality && (
+                  <section
+                    className="accounting-property-section"
+                    aria-label="Ganhos e perdas das leis municipais"
+                  >
+                    <h2>Ganhos e perdas das leis</h2>
+                    <p className="accounting-history-note">
+                      Semana do jogo: {formatDay(municipality.lawFinance.startDay)} a{' '}
+                      {formatDay(municipality.lawFinance.endDay)}. Valores efetivamente
+                      movimentados pela prefeitura.
+                    </p>
+                    <div className="accounting-summary-grid">
+                      <article>
+                        <span>Imposto sobre salários recebido</span>
+                        <strong>{formatMoney(municipality.lawFinance.salaryTaxIncome)}</strong>
+                      </article>
+                      <article>
+                        <span>Incentivos à produção pagos</span>
+                        <strong>{formatMoney(municipality.lawFinance.productionIncentiveExpense)}</strong>
+                        <small>Indústria, fazendas e comércio</small>
+                      </article>
+                      <article>
+                        <span>Restrição Alimentar</span>
+                        <strong>{formatMoney(municipality.lawFinance.foodRestrictionExpense)}</strong>
+                        <small>Custo municipal</small>
+                      </article>
+                      <article>
+                        <span>Complementação de Renda</span>
+                        <strong>{formatMoney(municipality.lawFinance.incomeSupplementExpense)}</strong>
+                        <small>Repasses pagos às residências</small>
+                      </article>
+                      <article>
+                        <span>Saldo líquido das leis</span>
+                        <strong
+                          className={
+                            municipality.lawFinance.net < 0 ? 'commerce-loss' : 'commerce-profit'
+                          }
+                        >
+                          {formatMoney(municipality.lawFinance.net)}
+                        </strong>
+                        <small>Imposto recebido menos os custos das leis</small>
+                      </article>
+                    </div>
+                    {!municipality.lawFinance.hasHistory && (
+                      <p className="accounting-history-note">
+                        Não há movimentações registradas neste período. O histórico começa com
+                        esta atualização; períodos anteriores não são reconstruídos.
+                      </p>
+                    )}
                   </section>
                 )}
               </>

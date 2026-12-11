@@ -74,6 +74,19 @@ CREATE TABLE IF NOT EXISTS municipality_accounts (
   created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );
 
+CREATE TABLE IF NOT EXISTS municipal_law_finance_history (
+  city_id UUID NOT NULL REFERENCES city_assemblies (id) ON DELETE CASCADE,
+  day DATE NOT NULL,
+  salary_tax_income NUMERIC(20, 2) NOT NULL DEFAULT 0 CHECK (salary_tax_income >= 0),
+  production_incentive_expense NUMERIC(20, 2) NOT NULL DEFAULT 0
+    CHECK (production_incentive_expense >= 0),
+  food_restriction_expense NUMERIC(20, 2) NOT NULL DEFAULT 0
+    CHECK (food_restriction_expense >= 0),
+  income_supplement_expense NUMERIC(20, 2) NOT NULL DEFAULT 0
+    CHECK (income_supplement_expense >= 0),
+  PRIMARY KEY (city_id, day)
+);
+
 CREATE TABLE IF NOT EXISTS municipal_candidates (
   id UUID PRIMARY KEY,
   registered_order BIGINT GENERATED ALWAYS AS IDENTITY UNIQUE,

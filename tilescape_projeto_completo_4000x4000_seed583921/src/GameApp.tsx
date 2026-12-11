@@ -3530,6 +3530,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
         {isAccountingOpen && (
           <AccountingPanel
             summary={accountingSummary}
+            municipalityCityId={activeMunicipalityId}
             cities={cities}
             selectedCityId={accountingCityId}
             onCityChange={(cityId) => {

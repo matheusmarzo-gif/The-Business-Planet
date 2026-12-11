@@ -131,6 +131,7 @@ import {
   parseAccountingPeriodDays,
   parseAccountingWeekOffset,
   type AccountingAnnualTaxForecast,
+  type AccountingMunicipalSummary,
   type AccountingProductUnitCostBreakdown,
   type ProductUnitCostInput,
   type ProductionUnitCostBreakdown,
@@ -1892,6 +1893,177 @@ async function getLatestAnnualTaxSettlement(
       totalTax: Number(city.total_tax),
       allocationShare: Number(city.allocation_share),
     })),
+  };
+}
+
+async function getMunicipalAccountingSummary(
+  client: PoolClient,
+  cityId: string,
+  startDay: string,
+  endDay: string,
+  currentYear: number,
+): Promise<AccountingMunicipalSummary> {
+  const { rows: cityRows } = await client.query<{ name: string }>(
+    'SELECT name FROM city_assemblies WHERE id = $1',
+    [cityId],
+  );
+  const cityName = cityRows[0]?.name;
+  if (!cityName) throw new Error(`A cidade ${cityId} não foi encontrada para o resumo municipal.`);
+
+  const { rows: financeRows } = await client.query<{
+    record_count: number;
+    salary_tax_income: string;
+    production_incentive_expense: string;
+    food_restriction_expense: string;
+    income_supplement_expense: string;
+  }>(
+    `SELECT COUNT(*)::int AS record_count,
+            COALESCE(SUM(salary_tax_income), 0)::text AS salary_tax_income,
+            COALESCE(SUM(production_incentive_expense), 0)::text
+              AS production_incentive_expense,
+            COALESCE(SUM(food_restriction_expense), 0)::text AS food_restriction_expense,
+            COALESCE(SUM(income_supplement_expense), 0)::text AS income_supplement_expense
+     FROM municipal_law_finance_history
+     WHERE city_id = $1 AND day BETWEEN $2::date AND $3::date`,
+    [cityId, startDay, endDay],
+  );
+  const financeRow = financeRows[0];
+  if (!financeRow) throw new Error(`O histórico financeiro da cidade ${cityId} não foi calculado.`);
+  const lawFinance = {
+    startDay,
+    endDay,
+    hasHistory: financeRow.record_count > 0,
+    salaryTaxIncome: Number(financeRow.salary_tax_income),
+    productionIncentiveExpense: Number(financeRow.production_incentive_expense),
+    foodRestrictionExpense: Number(financeRow.food_restriction_expense),
+    incomeSupplementExpense: Number(financeRow.income_supplement_expense),
+    net: roundCurrency(
+      Number(financeRow.salary_tax_income) -
+        Number(financeRow.production_incentive_expense) -
+        Number(financeRow.food_restriction_expense) -
+        Number(financeRow.income_supplement_expense),
+    ),
+  };
+
+  const { rows: receiptRows } = await client.query<{
+    user_id: string;
+    tax_year: number;
+    patrimony: string;
+    allocation_share: string;
+    capital_tax: string;
+    territory_tax: string;
+    profit_tax: string;
+    total_tax: string;
+  }>(
+    `SELECT user_id, tax_year, patrimony::text, allocation_share::text,
+            capital_tax::text, territory_tax::text, profit_tax::text, total_tax::text
+     FROM city_annual_tax_payments
+     WHERE city_id = $1
+       AND total_tax > 0
+       AND tax_year = (
+         SELECT MAX(tax_year)
+         FROM city_annual_tax_payments
+         WHERE city_id = $1 AND total_tax > 0
+       )
+     ORDER BY total_tax DESC, user_id`,
+    [cityId],
+  );
+  let latestTaxReceipts: AccountingMunicipalSummary['latestTaxReceipts'] = null;
+  if (receiptRows.length > 0) {
+    const payerNames = await getPlayerNames(receiptRows.map((row) => row.user_id));
+    latestTaxReceipts = {
+      taxYear: receiptRows[0].tax_year,
+      capitalTax: roundCurrency(
+        receiptRows.reduce((total, row) => total + Number(row.capital_tax), 0),
+      ),
+      territoryTax: roundCurrency(
+        receiptRows.reduce((total, row) => total + Number(row.territory_tax), 0),
+      ),
+      profitTax: roundCurrency(
+        receiptRows.reduce((total, row) => total + Number(row.profit_tax), 0),
+      ),
+      totalTax: roundCurrency(
+        receiptRows.reduce((total, row) => total + Number(row.total_tax), 0),
+      ),
+      payers: receiptRows.map((row) => {
+        const name = payerNames.get(row.user_id);
+        return {
+          payerId: row.user_id,
+          payerName: name && name !== 'Jogador'
+            ? name
+            : `Jogador ${row.user_id.slice(0, 8)}`,
+          patrimony: Number(row.patrimony),
+          allocationShare: Number(row.allocation_share),
+          capitalTax: Number(row.capital_tax),
+          territoryTax: Number(row.territory_tax),
+          profitTax: Number(row.profit_tax),
+          totalTax: Number(row.total_tax),
+        };
+      }),
+    };
+  }
+
+  const { rows: ownerRows } = await client.query<{ user_id: string }>(
+    `SELECT owner.user_id
+     FROM (
+       SELECT created_by AS user_id FROM all_buildings WHERE city_id = $1
+       UNION
+       SELECT created_by AS user_id FROM road_tiles WHERE city_id = $1
+     ) owner
+     WHERE NOT EXISTS (
+       SELECT 1 FROM municipality_accounts account WHERE account.account_id = owner.user_id
+     )
+     ORDER BY owner.user_id`,
+    [cityId],
+  );
+  const nextYearTaxForecast: AccountingMunicipalSummary['nextYearTaxForecast'] = {
+    taxYear: currentYear + 1,
+    capitalTax: 0,
+    territoryTax: 0,
+    profitTax: 0,
+    totalTax: 0,
+    payerCount: 0,
+  };
+  for (const { user_id: userId } of ownerRows) {
+    const property = await getPlayerPropertySnapshot(client, userId);
+    if (!property.cities.some((city) => city.cityId === cityId)) continue;
+    const taxes = calculateAnnualTaxes({
+      walletBalance: property.walletBalance,
+      ownedTiles: property.ownedTiles,
+      previousYearProfit: await getAnnualProfit(client, userId, currentYear),
+    });
+    const positivePatrimonyExists = property.cities.some((city) => city.patrimony > 0);
+    const allocationTargets = property.cities.map((city) => ({
+      id: city.cityId,
+      weight: positivePatrimonyExists ? Math.max(0, city.patrimony) : city.ownedTiles,
+    }));
+    const totalWeight = allocationTargets.reduce((total, target) => total + target.weight, 0);
+    if (totalWeight <= 0) {
+      throw new Error(`Não há base para prever o rateio de impostos do jogador ${userId}.`);
+    }
+    const capitalTax = allocateCurrencyByWeight(taxes.capitalTax, allocationTargets).get(cityId) ?? 0;
+    const territoryTax =
+      allocateCurrencyByWeight(taxes.territoryTax, allocationTargets).get(cityId) ?? 0;
+    const profitTax = allocateCurrencyByWeight(taxes.profitTax, allocationTargets).get(cityId) ?? 0;
+    nextYearTaxForecast.capitalTax = roundCurrency(nextYearTaxForecast.capitalTax + capitalTax);
+    nextYearTaxForecast.territoryTax = roundCurrency(
+      nextYearTaxForecast.territoryTax + territoryTax,
+    );
+    nextYearTaxForecast.profitTax = roundCurrency(nextYearTaxForecast.profitTax + profitTax);
+    if (capitalTax + territoryTax + profitTax > 0) nextYearTaxForecast.payerCount += 1;
+  }
+  nextYearTaxForecast.totalTax = roundCurrency(
+    nextYearTaxForecast.capitalTax +
+      nextYearTaxForecast.territoryTax +
+      nextYearTaxForecast.profitTax,
+  );
+
+  return {
+    cityId,
+    cityName,
+    lawFinance,
+    latestTaxReceipts,
+    nextYearTaxForecast,
   };
 }
 
@@ -6374,15 +6546,16 @@ async function runDailyEmployment(): Promise<boolean> {
         }
       }
       const salaryTaxByMunicipalAccount = new Map<string, number>();
+      const salaryTaxIncomeByCity = new Map<string, number>();
       for (const [cityId, grossSalary] of grossSalaryByCity) {
         const accountId = municipalAccountByCityId.get(cityId);
         if (!accountId) throw new Error(`A conta municipal da cidade ${cityId} não foi encontrada.`);
-        salaryTaxByMunicipalAccount.set(
-          accountId,
-          roundCurrency(grossSalary * MUNICIPAL_SALARY_TAX_RATE),
-        );
+        const salaryTaxIncome = roundCurrency(grossSalary * MUNICIPAL_SALARY_TAX_RATE);
+        salaryTaxByMunicipalAccount.set(accountId, salaryTaxIncome);
+        salaryTaxIncomeByCity.set(cityId, salaryTaxIncome);
       }
       const incentiveDebitByMunicipalAccount = new Map<string, number>();
+      const productionIncentiveExpenseByCity = new Map<string, number>();
       const incentiveCreditByOwner = new Map<string, number>();
       for (const [cityId, salariesByOwner] of incentiveSalaryByCityAndOwner) {
         const accountId = municipalAccountByCityId.get(cityId);
@@ -6398,6 +6571,7 @@ async function runDailyEmployment(): Promise<boolean> {
         }
         if (cityIncentives > 0) {
           incentiveDebitByMunicipalAccount.set(accountId, cityIncentives);
+          productionIncentiveExpenseByCity.set(cityId, cityIncentives);
         }
       }
       const averageTechniques = mapAverageWorkerTechniques(assignmentRows);
@@ -6417,6 +6591,31 @@ async function runDailyEmployment(): Promise<boolean> {
       await applyWalletBatch(client, salaryTaxByMunicipalAccount, 'credit');
       await applyWalletBatch(client, incentiveDebitByMunicipalAccount, 'debit');
       await applyWalletBatch(client, incentiveCreditByOwner, 'credit');
+      const payrollLawFinanceCityIds = [...new Set([
+        ...salaryTaxIncomeByCity.keys(),
+        ...productionIncentiveExpenseByCity.keys(),
+      ])];
+      if (payrollLawFinanceCityIds.length > 0) {
+        await client.query(
+          `INSERT INTO municipal_law_finance_history
+             (city_id, day, salary_tax_income, production_incentive_expense)
+           SELECT changes.city_id, $4::date, changes.salary_tax_income,
+                  changes.production_incentive_expense
+           FROM UNNEST($1::uuid[], $2::numeric[], $3::numeric[])
+             AS changes(city_id, salary_tax_income, production_incentive_expense)
+           ON CONFLICT (city_id, day) DO UPDATE
+           SET salary_tax_income = EXCLUDED.salary_tax_income,
+               production_incentive_expense = EXCLUDED.production_incentive_expense`,
+          [
+            payrollLawFinanceCityIds,
+            payrollLawFinanceCityIds.map((cityId) => salaryTaxIncomeByCity.get(cityId) ?? 0),
+            payrollLawFinanceCityIds.map(
+              (cityId) => productionIncentiveExpenseByCity.get(cityId) ?? 0,
+            ),
+            state.day,
+          ],
+        );
+      }
       if (salaryTaxByMunicipalAccount.size > 0 || incentiveCreditByOwner.size > 0) {
         changed = true;
       }
@@ -6724,6 +6923,7 @@ async function runDailyEmployment(): Promise<boolean> {
       }
 
       const restrictionCostsByMunicipalAccount = new Map<string, number>();
+      const restrictionCostsByCity = new Map<string, number>();
       const maximumConsumptionPerPersonByCity =
         new Map<string, ReadonlyMap<string, number>>();
       for (const [cityId, laws] of municipalLawsByCityId) {
@@ -6734,7 +6934,10 @@ async function runDailyEmployment(): Promise<boolean> {
           cityAverageIncomeById.get(cityId) ?? 0,
           populationByCity.get(cityId) ?? 0,
         );
-        if (dailyCost > 0) restrictionCostsByMunicipalAccount.set(accountId, dailyCost);
+        if (dailyCost > 0) {
+          restrictionCostsByMunicipalAccount.set(accountId, dailyCost);
+          restrictionCostsByCity.set(cityId, dailyCost);
+        }
         maximumConsumptionPerPersonByCity.set(
           cityId,
           new Map(Object.entries(laws.foodRestriction.maximumConsumptionPerPerson)),
@@ -6770,6 +6973,7 @@ async function runDailyEmployment(): Promise<boolean> {
         supplementRequestsByCity.set(home.city_id, requests);
       }
       const supplementDebitsByMunicipalAccount = new Map<string, number>();
+      const supplementExpenseByCity = new Map<string, number>();
       const supplementCreditsByOwner = new Map<string, number>();
       const supplementByResidence = new Map<string, number>();
       const supplementedResidenceIds = new Set<string>();
@@ -6824,11 +7028,35 @@ async function runDailyEmployment(): Promise<boolean> {
           }
           if (cityPayout > 0) {
             supplementDebitsByMunicipalAccount.set(accountId, cityPayout);
+            supplementExpenseByCity.set(cityId, cityPayout);
           }
         }
       }
       await applyWalletBatch(client, supplementDebitsByMunicipalAccount, 'debit');
       await applyWalletBatch(client, supplementCreditsByOwner, 'credit');
+      const salesLawFinanceCityIds = [...new Set([
+        ...restrictionCostsByCity.keys(),
+        ...supplementExpenseByCity.keys(),
+      ])];
+      if (salesLawFinanceCityIds.length > 0) {
+        await client.query(
+          `INSERT INTO municipal_law_finance_history
+             (city_id, day, food_restriction_expense, income_supplement_expense)
+           SELECT changes.city_id, $4::date, changes.food_restriction_expense,
+                  changes.income_supplement_expense
+           FROM UNNEST($1::uuid[], $2::numeric[], $3::numeric[])
+             AS changes(city_id, food_restriction_expense, income_supplement_expense)
+           ON CONFLICT (city_id, day) DO UPDATE
+           SET food_restriction_expense = EXCLUDED.food_restriction_expense,
+               income_supplement_expense = EXCLUDED.income_supplement_expense`,
+          [
+            salesLawFinanceCityIds,
+            salesLawFinanceCityIds.map((cityId) => restrictionCostsByCity.get(cityId) ?? 0),
+            salesLawFinanceCityIds.map((cityId) => supplementExpenseByCity.get(cityId) ?? 0),
+            state.day,
+          ],
+        );
+      }
       for (const [residenceId, supplement] of supplementByResidence) {
         const consumers = employedResidents.get(residenceId) ?? 0;
         if (consumers === 0) continue;
@@ -11296,17 +11524,23 @@ async function start() {
       return;
     }
     const requestedCity = request.query.city;
-    const cityId =
+    const requestedCityId =
       requestedCity === undefined || requestedCity === 'all'
         ? null
         : typeof requestedCity === 'string' &&
             /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(requestedCity)
           ? requestedCity
           : undefined;
-    if (cityId === undefined) {
+    if (requestedCityId === undefined) {
       response.status(400).json({ error: 'invalid_accounting_city' });
       return;
     }
+    const municipalityCityId = authenticatedMunicipalityCityIds.get(request) ?? null;
+    if (municipalityCityId && requestedCityId && municipalityCityId !== requestedCityId) {
+      response.status(400).json({ error: 'invalid_accounting_city' });
+      return;
+    }
+    const cityId = municipalityCityId ?? requestedCityId;
     void (async () => {
       const { rows: clockRows } = await pool.query<{ day: string; year: number }>(
         `SELECT to_char(world_time AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
@@ -12190,27 +12424,38 @@ async function start() {
       });
       const propertyClient = await pool.connect();
       let propertySnapshot: PlayerPropertySnapshot;
-      let latestAnnualTax: AnnualTaxSettlementView | null;
-      let annualTaxForecast: AccountingAnnualTaxForecast;
+      let latestAnnualTax: AnnualTaxSettlementView | null = null;
+      let annualTaxForecast: AccountingAnnualTaxForecast | null = null;
+      let municipalAccounting: AccountingMunicipalSummary | null = null;
       try {
         propertySnapshot = await getPlayerPropertySnapshot(propertyClient, userId);
-        latestAnnualTax = await getLatestAnnualTaxSettlement(propertyClient, userId);
-        const previousYearProfit = await getAnnualProfit(
-          propertyClient,
-          userId,
-          clockRows[0].year,
-        );
-        annualTaxForecast = {
-          taxYear: clockRows[0].year + 1,
-          walletBalance: propertySnapshot.walletBalance,
-          ownedTiles: propertySnapshot.ownedTiles,
-          previousYearProfit,
-          ...calculateAnnualTaxes({
+        if (municipalityCityId) {
+          municipalAccounting = await getMunicipalAccountingSummary(
+            propertyClient,
+            municipalityCityId,
+            weekRange.startDay,
+            weekRange.endDay,
+            clockRows[0].year,
+          );
+        } else {
+          latestAnnualTax = await getLatestAnnualTaxSettlement(propertyClient, userId);
+          const previousYearProfit = await getAnnualProfit(
+            propertyClient,
+            userId,
+            clockRows[0].year,
+          );
+          annualTaxForecast = {
+            taxYear: clockRows[0].year + 1,
             walletBalance: propertySnapshot.walletBalance,
             ownedTiles: propertySnapshot.ownedTiles,
             previousYearProfit,
-          }),
-        };
+            ...calculateAnnualTaxes({
+            walletBalance: propertySnapshot.walletBalance,
+            ownedTiles: propertySnapshot.ownedTiles,
+            previousYearProfit,
+            }),
+          };
+        }
       } finally {
         propertyClient.release();
       }
@@ -12219,10 +12464,10 @@ async function start() {
         weekOffset,
         immigrantsReceived: immigrationResult.rows[0]?.immigrants_received ?? 0,
         patrimony: propertySnapshot,
-        annualTax: {
-          latestSettlement: latestAnnualTax,
-          forecast: annualTaxForecast,
-        },
+        annualTax: annualTaxForecast
+          ? { latestSettlement: latestAnnualTax, forecast: annualTaxForecast }
+          : null,
+        municipality: municipalAccounting,
         weeklySummary: {
           ...weekRange,
           revenue: roundCurrency(weeklyRevenue),

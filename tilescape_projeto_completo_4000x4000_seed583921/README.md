@@ -1552,8 +1552,12 @@ cobrança é integral mesmo que deixe o saldo negativo; a cobrança mais recente
 e sua divisão por cidade aparecem no resumo. O Resumo também mostra uma
 previsão da próxima virada, calculada com carteira e tiles atuais e o lucro
 acumulado no ano corrente; ela pode mudar até a apuração. A conta Master também
-paga esses impostos quando possui carteira ou tiles tributáveis. Cada
-jogador pode ocupar no máximo 15.000 tiles por cidade e 850.000 no mundo,
+paga esses impostos quando possui carteira ou tiles tributáveis. Para a conta
+da prefeitura, **Contábil → Resumo** mostra os impostos anuais recebidos por
+contribuinte, a previsão de arrecadação do próximo ano e o balanço semanal das
+leis municipais. O histórico financeiro das leis começa a ser acumulado após
+a implantação do registro e não inclui períodos anteriores. Cada jogador pode
+ocupar no máximo 15.000 tiles por cidade e 850.000 no mundo,
 somando construções e estradas próprias. A aba **Lojas comerciais**
 lista todas as lojas do jogador e soma salários pagos, receita e unidades vendidas
 e perdidas no período selecionado (último dia ou últimos 7 ou 30 dias). A receita

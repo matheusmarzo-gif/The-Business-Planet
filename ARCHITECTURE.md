@@ -97,6 +97,11 @@ industriais (exceto lojas e fazendas), agrícolas e comerciais creditam aos
 proprietários 10% dos salários correspondentes e debitam a conta da cidade.
 O imposto salarial retém 10% por categoria selecionada, credita a prefeitura e
 usa a renda líquida ao calcular poder de compra e renda residencial.
+Os movimentos financeiros diários das leis (imposto salarial, incentivos,
+Restrição Alimentar e Complementação de Renda) são persistidos por cidade em
+`municipal_law_finance_history` para exibição no Contábil da prefeitura; o
+histórico começa com a implantação desse registro e não é reconstruído para
+períodos anteriores.
 No dia 7 de cada mês, às 03:00, o servidor primeiro aplica a
 variação populacional e depois redistribui moradores entre residências concluídas
 da mesma cidade pelo benefício associado. Uma alteração de aluguel recalcula
@@ -1526,7 +1531,7 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `GET /api/residential-buildings/:id/school-classes` | Autenticado | Retorna por turma o professor (QA), número e QA média dos alunos, meses decorridos desde o início do ciclo, QA já adquirida e tamanho médio da turma. |
 | `POST /api/residential-buildings/:id/simulate-school-enrollment` | Dono de escola concluída | Simula, sem persistir alterações, a matrícula prevista com tamanho de turma, QA mínima de aluno e diária informados pelo painel; usa professores atualmente contratados, escolas ativas concorrentes e os mesmos critérios de matrícula diária. |
 | `GET /api/wallet` | Autenticado | Cria a carteira sem saldo prévio com C$ 25.000 (idempotente), preserva saldos existentes e retorna `{ balance }`. |
-| `GET /api/accounting?days=1\|7\|30&week=0\|1\|2\|3\|4&city=<uuid>` | Autenticado | Retorna relatórios detalhados no período selecionado e o resumo financeiro da semana indicada (0 = atual, 4 = quatro semanas antes), além de funcionários empregados, estimativas atuais do valor da empresa e do estoque e a contagem global de imigrantes pessoais recebidos. A cota de imigração é persistida em `player_wallets.immigrants_received` e limitada a 100 por jogador. `city` filtra todos os relatórios detalhados; omitido, retorna o geral. O resumo patrimonial permanece global e inclui valor total e distribuição por cidade, percentuais, tiles, a cobrança anual mais recente e a previsão para a próxima virada baseada no saldo e tiles atuais e no lucro acumulado do ano corrente. Lojas e construções produtivas incluem funcionários atuais/desejados, jornada, salário e técnica atual/mínima para edição na interface; lojas incluem o preço atual de venda. A aba comercial calcula receita líquida com custos médios diários persistidos; Residências retorna benefício associado e aluguel atual; Escolas retorna matrículas e professores atuais, QA média de alunos/professores ponderada pelas respectivas populações e salários e diárias recebidos no período; Produto agrega estoque, produção, comércio entre jogadores e consumo residencial/industrial, além do custo unitário estimado e de seus componentes de cálculo: Work Points e custo efetivo por Work Point, insumos avaliados pelo custo anterior e ponderação com compras externas. |
+| `GET /api/accounting?days=1\|7\|30&week=0\|1\|2\|3\|4&city=<uuid>` | Autenticado | Retorna relatórios detalhados no período selecionado e o resumo financeiro da semana indicada (0 = atual, 4 = quatro semanas antes), além de funcionários empregados, estimativas atuais do valor da empresa e do estoque e a contagem global de imigrantes pessoais recebidos. A cota de imigração é persistida em `player_wallets.immigrants_received` e limitada a 100 por jogador. `city` filtra todos os relatórios detalhados; omitido, retorna o geral. O resumo patrimonial permanece global e inclui valor total e distribuição por cidade, percentuais e tiles. Para jogadores, inclui a cobrança anual mais recente e a previsão do imposto devido; para a conta municipal, substitui essa cobrança pelos impostos recebidos por contribuinte, a previsão de arrecadação do próximo ano e o balanço semanal das leis municipais. Lojas e construções produtivas incluem funcionários atuais/desejados, jornada, salário e técnica atual/mínima para edição na interface; lojas incluem o preço atual de venda. A aba comercial calcula receita líquida com custos médios diários persistidos; Residências retorna benefício associado e aluguel atual; Escolas retorna matrículas e professores atuais, QA média de alunos/professores ponderada pelas respectivas populações e salários e diárias recebidos no período; Produto agrega estoque, produção, comércio entre jogadores e consumo residencial/industrial, além do custo unitário estimado e de seus componentes de cálculo: Work Points e custo efetivo por Work Point, insumos avaliados pelo custo anterior e ponderação com compras externas. |
 | `GET /api/rankings?days=30\|365` | Autenticado | Retorna rankings globais com os 30 primeiros e a posição do jogador atual, se estiver fora do top 30: valor estimado da empresa, área total das construções, quantidade de tiles de estrada, vendas/produção por produto, lucro e investimentos no período selecionado. |
 | `PUT /api/residential-buildings/:id/farm-automation` | Dono da fazenda agrícola concluída | Valida e salva meses de replantio e limites de trabalhadores por fase; desativar mantém as preferências e o ciclo atual, mas interrompe novos plantios automáticos. |
 | `PATCH /api/residential-buildings/:id/input-product` | Dono do Moinho concluído | Seleciona trigo, cevada ou milho; descarta o estoque de outro insumo na mesma transação e publica a seleção/estoques. |
@@ -1611,6 +1616,12 @@ de sucesso.
   de cada tributo foi rateado para cada cidade. O endpoint `GET /api/accounting`
   inclui o patrimônio atual por cidade (empresa, estoque, carteira e tiles) e
   a cobrança anual mais recente.
+- `municipal_law_finance_history` guarda por cidade e dia os ganhos do imposto
+  sobre salários e os custos dos incentivos, da Restrição Alimentar e da
+  Complementação de Renda. No Contábil municipal, `GET /api/accounting` agrega
+  esses movimentos para a semana selecionada, lista os últimos pagamentos
+  anuais recebidos por contribuinte e projeta o rateio do próximo ano com os
+  patrimônios, carteiras e lucros atuais.
 - O reset do mundo preserva as contas e os perfis de login no Neon Auth, mas
   limpa cidades, estradas, construções, contadores, históricos, cobranças
   tributárias e dados de classificação do jogo; redefine todas as carteiras para `RESET_BALANCE`

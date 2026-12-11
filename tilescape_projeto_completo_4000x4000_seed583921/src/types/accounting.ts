@@ -343,7 +343,8 @@ export interface AccountingSummary {
   annualTax: {
     latestSettlement: AccountingAnnualTaxSettlement | null;
     forecast: AccountingAnnualTaxForecast;
-  };
+  } | null;
+  municipality: AccountingMunicipalSummary | null;
   weeklySummary: {
     startDay: string;
     endDay: string;
@@ -365,6 +366,54 @@ export interface AccountingSummary {
     buildings: AccountingWarehouse[];
     products: AccountingWarehouseProduct[];
   };
+}
+
+export interface AccountingMunicipalSummary {
+  cityId: string;
+  cityName: string;
+  lawFinance: AccountingMunicipalLawFinance;
+  latestTaxReceipts: AccountingMunicipalTaxReceipts | null;
+  nextYearTaxForecast: AccountingMunicipalTaxForecast;
+}
+
+export interface AccountingMunicipalLawFinance {
+  startDay: string;
+  endDay: string;
+  hasHistory: boolean;
+  salaryTaxIncome: number;
+  productionIncentiveExpense: number;
+  foodRestrictionExpense: number;
+  incomeSupplementExpense: number;
+  net: number;
+}
+
+export interface AccountingMunicipalTaxPayer {
+  payerId: string;
+  payerName: string;
+  patrimony: number;
+  allocationShare: number;
+  capitalTax: number;
+  territoryTax: number;
+  profitTax: number;
+  totalTax: number;
+}
+
+export interface AccountingMunicipalTaxReceipts {
+  taxYear: number;
+  capitalTax: number;
+  territoryTax: number;
+  profitTax: number;
+  totalTax: number;
+  payers: AccountingMunicipalTaxPayer[];
+}
+
+export interface AccountingMunicipalTaxForecast {
+  taxYear: number;
+  capitalTax: number;
+  territoryTax: number;
+  profitTax: number;
+  totalTax: number;
+  payerCount: number;
 }
 
 export interface AccountingAnnualTaxForecast {

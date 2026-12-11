@@ -5,8 +5,14 @@ import {
   canVoteForMayor,
   getMunicipalElectionCycle,
   getMunicipalMandateStartYear,
+  isMunicipalityAccountId,
   selectMunicipalElectionWinner,
 } from './municipality.js';
+
+test('distinguishes municipal account IDs from personal user IDs', () => {
+  assert.equal(isMunicipalityAccountId('municipality:dce0edf9-18db-459b-97dd-961fd9f62326'), true);
+  assert.equal(isMunicipalityAccountId('dce0edf9-18db-459b-97dd-961fd9f62326'), false);
+});
 
 test('synchronizes four-year mandates and election phases to year 1100', () => {
   assert.deepEqual(getMunicipalElectionCycle(1100), {

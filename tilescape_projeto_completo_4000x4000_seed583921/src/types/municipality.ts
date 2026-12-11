@@ -7,6 +7,11 @@ export const MUNICIPAL_ELECTION_EPOCH_YEAR = 1100;
 export const MAYORAL_MANDATE_YEARS = 4;
 export const MIN_CANDIDATE_CITY_PATRIMONY_SHARE = 0.25;
 export const MIN_VOTER_CITY_PATRIMONY_SHARE = 0.1;
+const MUNICIPALITY_ACCOUNT_ID_PREFIX = 'municipality:';
+
+export function isMunicipalityAccountId(userId: string): boolean {
+  return userId.startsWith(MUNICIPALITY_ACCOUNT_ID_PREFIX);
+}
 
 export type MunicipalElectionPhase = 'mandate' | 'candidacy' | 'voting';
 

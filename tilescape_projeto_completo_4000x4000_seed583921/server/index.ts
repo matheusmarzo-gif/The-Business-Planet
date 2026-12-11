@@ -151,6 +151,7 @@ import {
   canVoteForMayor,
   getMunicipalElectionCycle,
   getMunicipalMandateStartYear,
+  isMunicipalityAccountId,
   selectMunicipalElectionWinner,
   type MunicipalResidentDetails,
 } from '../src/types/municipality.js';
@@ -4175,7 +4176,7 @@ async function runDailyImmigration(): Promise<boolean> {
     const playerOwnerIds = [...new Set(
       immigrationBuildings.flatMap((building) =>
         getResidenceDefinition(building.type)?.kind === 'residence' &&
-          !building.ownerId.startsWith('municipality:')
+          !isMunicipalityAccountId(building.ownerId)
           ? [building.ownerId]
           : [],
       ),
@@ -4230,7 +4231,7 @@ async function runDailyImmigration(): Promise<boolean> {
         if (getCityPopulation(homes) < IMMIGRATION_POPULATION_LIMIT) continue;
         for (const home of homes) {
           if (
-            home.ownerId.startsWith('municipality:') ||
+            isMunicipalityAccountId(home.ownerId) ||
             getResidenceDefinition(home.type)?.kind !== 'residence'
           ) continue;
           const ownerHomes = personalHomesByOwner.get(home.ownerId) ?? [];
@@ -9285,6 +9286,8 @@ async function getMunicipalityAccountForMayor(
 }
 
 async function isMasterUser(userId: string): Promise<boolean> {
+  if (isMunicipalityAccountId(userId)) return false;
+
   const masterEmail = process.env.MASTER_EMAIL?.trim().toLowerCase();
   if (!masterEmail) throw new Error('MASTER_EMAIL não foi configurada.');
 

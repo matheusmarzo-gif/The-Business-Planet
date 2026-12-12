@@ -24,6 +24,20 @@ export interface Transfer {
   direction: TransferDirection;
 }
 
+export function getTransferEndpoints(
+  warehouseId: string,
+  buildingId: string,
+  direction: TransferDirection,
+  sourceExtensionId?: string,
+): { sourceId: string; destinationId: string } {
+  if (sourceExtensionId) {
+    return { sourceId: sourceExtensionId, destinationId: buildingId };
+  }
+  return direction === 'out'
+    ? { sourceId: buildingId, destinationId: warehouseId }
+    : { sourceId: warehouseId, destinationId: buildingId };
+}
+
 export interface LogisticsLink {
   buildingId: string;
   type: ResidenceType;

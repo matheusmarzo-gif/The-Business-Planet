@@ -6,6 +6,7 @@ import {
   canLinkToWarehouse,
   getMaxManualTransferQuantity,
   getLogisticsLinkProductStock,
+  getTransferEndpoints,
   getTransportDemand,
   getWarehouseTradeWorkPointBudget,
   planWarehouseStockWrites,
@@ -46,6 +47,13 @@ test('reads Galpão inventory from its separate input stock, not its general sto
       inputStocks: { wood: 113 },
     }, 'stone'),
     0,
+  );
+});
+
+test('Galpão supply audit route ends at the supplied production building', () => {
+  assert.deepEqual(
+    getTransferEndpoints('warehouse', 'factory', 'in', 'galpao'),
+    { sourceId: 'galpao', destinationId: 'factory' },
   );
 });
 

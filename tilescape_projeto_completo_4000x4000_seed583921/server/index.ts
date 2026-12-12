@@ -248,6 +248,7 @@ import {
   canLinkToWarehouse,
   getBuildingDistance,
   getLogisticsLinkProductStock,
+  getTransferEndpoints,
   getTransportDemand,
   getMaxManualTransferQuantity,
   getWarehouseTradeWorkPointBudget,
@@ -8368,12 +8369,12 @@ async function runDailyEmployment(): Promise<boolean> {
           return balance;
         };
         for (const attempt of plan.attempts) {
-          const destinationId =
-            sourceExtensionId ??
-            (attempt.direction === 'out' ? warehouseId : attempt.buildingId);
-          const sourceId =
-            sourceExtensionId ??
-            (attempt.direction === 'out' ? attempt.buildingId : warehouseId);
+          const { sourceId, destinationId } = getTransferEndpoints(
+            warehouseId,
+            attempt.buildingId,
+            attempt.direction,
+            sourceExtensionId,
+          );
           const sourceType = getBuildingType(sourceId);
           const destinationType = getBuildingType(destinationId);
           const sourceStockBefore = getBalance(sourceId, attempt.productId);

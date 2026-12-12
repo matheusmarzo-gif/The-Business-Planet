@@ -178,6 +178,7 @@ import {
   getAverageIncomes,
   getDailyWorkPoints,
   getEmploymentSummary,
+  getFixedResidentWorkplaceIds,
   getInitialDesiredWorkers,
   getMaxDesiredWorkers,
   getTechniqueAdjustedWage,
@@ -9296,11 +9297,7 @@ async function runDailyEmployment(): Promise<boolean> {
         client,
         completedResidences.map((building) => building.ownerId),
       );
-      const fixedResidentWorkplaceIds = new Set(
-        completedResidences
-          .filter((building) => RESIDENCES[building.type].fixedResidentWorkers)
-          .map((building) => building.id),
-      );
+      const fixedResidentWorkplaceIds = getFixedResidentWorkplaceIds(completedResidences);
       const activeResidentsByResidence = await getActiveResidentCounts(client);
       const { rows: extraordinaryWorkers } = await client.query<{
         id: string;
@@ -16412,6 +16409,7 @@ async function start() {
               building.status === 'completed' &&
               getResidenceDefinition(building.type)?.kind === 'residence',
           );
+          const fixedResidentWorkplaceIds = getFixedResidentWorkplaceIds(completedResidences);
           const employmentOffers: ResidenceEmploymentOffer[] = buildings.flatMap((building) => {
             if (
               getResidenceDefinition(building.type)?.kind === 'residence' &&
@@ -16471,7 +16469,9 @@ async function start() {
                 x: building.x,
                 y: building.y,
                 occupants: building.occupants,
-                availableWorkers: activeResidentsByResidence.get(building.id) ?? 0,
+                availableWorkers: fixedResidentWorkplaceIds.has(building.id)
+                  ? 0
+                  : activeResidentsByResidence.get(building.id) ?? 0,
                 ownerPatrimony: getPlayerTotalPatrimony(ownerPatrimonies, building.ownerId),
                 wellbeing: building.wellbeing,
                 internalAppeal: appeal.internalAppeal,
@@ -16498,7 +16498,7 @@ async function start() {
           const residencesById = new Map(residences.map((residence) => [residence.id, residence]));
           const extraordinaryEmploymentResidences = extraordinaryWorkers.flatMap((worker) => {
             const home = residencesById.get(worker.residence_id);
-            return home
+            return home && !fixedResidentWorkplaceIds.has(home.id)
               ? [{
                   ...home,
                   id: `${home.id}:${worker.id}`,

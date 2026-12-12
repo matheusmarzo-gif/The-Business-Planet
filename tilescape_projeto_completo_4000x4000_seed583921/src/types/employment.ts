@@ -68,6 +68,16 @@ export interface EmploymentResidence {
   workerId?: string;
 }
 
+export function getFixedResidentWorkplaceIds(
+  residences: readonly Pick<EmploymentResidence, 'id' | 'type'>[],
+): Set<string> {
+  return new Set(
+    residences
+      .filter(({ type }) => getResidenceDefinition(type)?.fixedResidentWorkers === true)
+      .map(({ id }) => id),
+  );
+}
+
 export interface EmploymentWorkplace {
   id: string;
   ownerId?: string;

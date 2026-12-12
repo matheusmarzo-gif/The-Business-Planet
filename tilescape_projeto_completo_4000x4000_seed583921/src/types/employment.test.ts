@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   allocateWorkers,
   allocateWorkersWithIndividualCandidates,
+  getFixedResidentWorkplaceIds,
   getMaxDesiredWorkers,
   getInitialDesiredWorkers,
   getSameOwnerWorkBenefitTier,
@@ -27,6 +28,16 @@ test('defaults construction offers to ten workers and completed shops to capacit
     getMaxDesiredWorkers('shop_milk', 'completed'),
   );
   assert.equal(getInitialDesiredWorkers('warehouse', 'completed'), 0);
+});
+
+test('identifies residences whose active residents work at home', () => {
+  assert.deepEqual(
+    [...getFixedResidentWorkplaceIds([
+      { id: 'chacara', type: 'chacara' },
+      { id: 'house', type: 'house_poor1' },
+    ])],
+    ['chacara'],
+  );
 });
 
 test('accepts the updated maximum worker technique', () => {

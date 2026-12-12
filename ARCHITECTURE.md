@@ -368,7 +368,7 @@ Os comandos de npm devem ser executados nessa pasta.
 | `src/main.tsx` | Monta o React, envolve o jogo com autenticação e carrega o CSS. |
 | `src/auth/` | Neon Auth, recuperação de senha, confirmação de e-mail e restauração de sessão. |
 | `src/GameApp.tsx` | Tela ativa do mundo, interface, estado de interação, comandos de reset na barra superior e chamadas da API. |
-| `src/game/GameMap.tsx` | Renderização PixiJS, câmera, seleção de tiles, prévias e interação com cidades, estradas e residências. Usa camadas separadas para terreno, estradas, construções e etiquetas; construções fora do viewport não são anexadas à camada visível, sprites são reutilizados por ID e texturas são cacheadas por asset. |
+| `src/game/GameMap.tsx` | Renderização PixiJS, câmera, seleção de tiles, prévias e interação com cidades, estradas e residências. Usa camadas separadas para terreno, estradas, construções e etiquetas; construções fora do viewport não são anexadas à camada visível, sprites são reutilizados por ID e texturas são cacheadas por asset. A etiqueta de obras consulta o relógio e a velocidade sincronizados para atualizar a ETA uma vez por segundo sem redesenhar as demais camadas; etiquetas de alerta usam os estoques locais da construção. |
 | `src/game/worldClient.ts` | Autentica o WebSocket, valida mensagens recebidas e atualiza o estado compartilhado, incluindo estradas e construções da cidade atual. |
 | `src/components/BuildingSummaryPanel.tsx` | Exibe os dados públicos básicos de uma construção que pertence a outro jogador. |
 | `src/components/ConstructionBar.tsx` | Barra inferior de categorias; a seleção abre o catálogo de construções no painel lateral direito. |
@@ -1861,13 +1861,18 @@ Cada construção recebe um número sequencial por dono e tipo, mantido em
 Na inicialização, instalações existentes recebem números por data de criação;
 demolições não reutilizam números. O cliente formata esses números em algarismos
 romanos (`getResidentialBuildingName`) no painel descritivo. O nome do criador é
-obtido de `neon_auth."user"` e aparece no painel de detalhes; a etiqueta sobre
-cada construção do próprio jogador mostra esse nome. A partir do zoom 3 (de
-6), uma segunda etiqueta abaixo identifica o tipo de construção. O servidor
-envia a cada socket apenas um booleano de propriedade para controlar as
-etiquetas; o ID interno do proprietário é removido antes da transmissão ao
-navegador. **Visualizar** no painel contábil centraliza a câmera e seleciona a
-construção pelo ID recebido.
+obtido de `neon_auth."user"` e aparece no painel de detalhes. A etiqueta de uma
+obra do próprio jogador mostra a ETA calculada com os Work Points diários da
+equipe e o tempo restante até os ciclos diários, convertidos pela velocidade
+atual do relógio global; a contagem é atualizada localmente a cada segundo. Sem
+trabalhadores, a etiqueta informa **Sem mão de obra!**. Construções produtivas
+sem estoque local suficiente para os insumos obrigatórios de um lote e lojas
+sem produtos em estoque mostram **ALERTA**. Nos demais casos, a etiqueta mostra
+o nome do jogador. A partir do zoom 3 (de 6), uma segunda etiqueta abaixo
+identifica o tipo de construção. O servidor envia a cada socket apenas um
+booleano de propriedade para controlar as etiquetas; o ID interno do
+proprietário é removido antes da transmissão ao navegador. **Visualizar** no
+painel contábil centraliza a câmera e seleciona a construção pelo ID recebido.
 
 ## Variáveis de ambiente
 

@@ -322,10 +322,15 @@ e o pico é amostrado a cada 10 segundos. Compare os horários UTC do painel com
 o período selecionado no Render e no Neon.
 Cada tipo de construção de um jogador recebe numeração romana individual
 (por exemplo, Loja de Arroz I e Loja de Arroz II). O nome aparece no painel de
-detalhes. A etiqueta sobre a construção mostra o nome do jogador somente para
-ele; a partir do zoom 3 (de 6), uma segunda etiqueta abaixo informa o tipo da
-construção. Na aba **Contábil**, **Visualizar** fecha o painel, centraliza o
-mapa na construção e abre seus detalhes.
+detalhes. No mapa, construções em andamento mostram uma contagem regressiva
+estimada com base no relógio e na velocidade atuais do mundo; sem trabalhadores,
+a etiqueta informa **Sem mão de obra!**. Construções sem insumos locais para um
+lote de produção e lojas sem estoque mostram **ALERTA**. Nos demais casos, a
+etiqueta mostra o nome do jogador somente para ele; a partir do zoom 3 (de 6),
+uma segunda etiqueta abaixo informa o tipo da construção. A velocidade exibida
+no relógio do jogo acompanha a configuração atual do servidor. Na aba
+**Contábil**, **Visualizar** fecha o painel, centraliza o mapa na construção e
+abre seus detalhes.
 
 Cada push para a branch conectada ao Render pode iniciar uma nova publicação.
 O relógio global e sua persistência ficam no PostgreSQL; o Redis gerencia a

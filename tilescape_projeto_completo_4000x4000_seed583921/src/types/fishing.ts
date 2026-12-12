@@ -81,6 +81,25 @@ export interface ProductionStockUsage {
   inputStocksUsed: Record<string, number>;
 }
 
+export function hasInsufficientProductionInputs(
+  rule: ProductionRule,
+  input: ProductionInput,
+): boolean {
+  if (rule.mode !== 'batch') return false;
+  const batchSize = rule.batchSize ?? 1;
+  const result = planProduction(
+    rule,
+    {
+      ...input,
+      progress: 0,
+      workPoints: rule.workPointsPerUnit,
+      freeSpace: batchSize,
+    },
+    () => 1,
+  );
+  return result.units < batchSize;
+}
+
 export function routeProductionStockUsage(
   definition: Pick<ResidenceDefinition, 'inputCapacities'>,
   result: ProductionResult,

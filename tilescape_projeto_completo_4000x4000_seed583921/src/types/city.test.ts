@@ -24,6 +24,7 @@ import {
   planProduction,
   rollToolDemand,
   routeProductionStockUsage,
+  hasInsufficientProductionInputs,
 } from './fishing';
 import {
   allocateImmigrants,
@@ -68,6 +69,7 @@ import {
   getAverageIncomes,
   getEmploymentSummary,
   advanceConstruction,
+  getConstructionEtaMilliseconds,
   getMaxDesiredWorkers,
   getWorkPointWorkerCount,
   getWarehouseMaximumWorkPointsTarget,
@@ -4130,6 +4132,60 @@ describe('obras', () => {
     assert.equal(partial.completed, false);
     const finished = advanceConstruction(5900, 6000, 1, 8, 100, 10);
     assert.deepEqual(finished, { done: 6000, completed: true });
+  });
+
+  it('estimates completion from daily Work Points, the current game day, and time scale', () => {
+    const gameTime = new Date('2026-03-10T12:00:00.000Z');
+    assert.equal(getConstructionEtaMilliseconds(1001, 1000, 15, gameTime), 8_640_000);
+    assert.equal(getConstructionEtaMilliseconds(1001, 1000, 240, gameTime), 540_000);
+    assert.equal(
+      getConstructionEtaMilliseconds(1000, 1000, 15, new Date('2026-03-10T23:59:00Z')),
+      4_000,
+    );
+    assert.equal(getConstructionEtaMilliseconds(0, 1000, 15, gameTime), 0);
+    assert.equal(getConstructionEtaMilliseconds(1, 0, 15, gameTime), null);
+    assert.throws(
+      () => getConstructionEtaMilliseconds(1, 100, 0, gameTime),
+      RangeError,
+    );
+  });
+
+  it('detects missing local inputs for a batch without flagging non-batch production', () => {
+    const rule = {
+      mode: 'batch' as const,
+      workPointsPerUnit: 100,
+      batchInputs: { sugarcane: 80, charcoal: 12 },
+    };
+    assert.equal(
+      hasInsufficientProductionInputs(rule, {
+        inputStocks: { sugarcane: 79, charcoal: 12 },
+        progress: 0,
+        workPoints: 100,
+        penalty: 0,
+        freeSpace: 1,
+      }),
+      true,
+    );
+    assert.equal(
+      hasInsufficientProductionInputs(rule, {
+        inputStocks: { sugarcane: 80, charcoal: 12 },
+        progress: 0,
+        workPoints: 100,
+        penalty: 0,
+        freeSpace: 1,
+      }),
+      false,
+    );
+    assert.equal(
+      hasInsufficientProductionInputs({ mode: 'chance', workPointsPerUnit: 500 }, {
+        inputStocks: {},
+        progress: 0,
+        workPoints: 500,
+        penalty: 0,
+        freeSpace: 1,
+      }),
+      false,
+    );
   });
 
   it('can complete every building type from its own requirement', () => {

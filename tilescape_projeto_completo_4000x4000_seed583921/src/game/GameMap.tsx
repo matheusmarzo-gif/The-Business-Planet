@@ -25,13 +25,21 @@ import {
   getResidencePlacementError,
   isTileInResidenceFootprint,
   RESIDENCES,
+  RESIDENCE_STATS,
   ResidencePlacementError,
   ResidenceType,
   UNDER_CONSTRUCTION_ASSET,
   WorldBuilding,
   WORKER_SEARCH_RADIUS,
+  getProductionRuleForBuilding,
   isResidentialBuildingSummary,
 } from '../types/residence';
+import { hasInsufficientProductionInputs } from '../types/fishing';
+import {
+  getConstructionEtaMilliseconds,
+  getDailyWorkPoints,
+  getWorkPointWorkerCount,
+} from '../types/employment';
 import { isWithinLinkRadius } from '../types/logistics';
 
 const BASE_TILE_SIZE = 24;
@@ -110,13 +118,7 @@ function createCityLabel(name: string, x: number, y: number): PIXI.Container {
   return container;
 }
 
-function createBuildingLabel(
-  ownerName: string,
-  buildingType: string,
-  x: number,
-  y: number,
-): PIXI.Container {
-  const ownerLabel = createCityLabel(ownerName, 0, 0);
+function createBuildingTypeLabel(buildingType: string): [PIXI.Graphics, PIXI.Text] {
   const typeLabel = new PIXI.Text(buildingType, {
     fontFamily: 'Arial, sans-serif',
     fontSize: 10,
@@ -140,6 +142,17 @@ function createBuildingLabel(
     4,
   );
   typeBackground.endFill();
+  return [typeBackground, typeLabel];
+}
+
+function createBuildingLabel(
+  ownerName: string,
+  buildingType: string,
+  x: number,
+  y: number,
+): PIXI.Container {
+  const ownerLabel = createCityLabel(ownerName, 0, 0);
+  const [typeBackground, typeLabel] = createBuildingTypeLabel(buildingType);
 
   const container = new PIXI.Container();
   container.position.set(x, y);
@@ -147,9 +160,120 @@ function createBuildingLabel(
   return container;
 }
 
+interface StatusLabelStyle {
+  background: number;
+  border: number;
+  text: number;
+}
+
+interface StatusLabel {
+  container: PIXI.Container;
+  setText: (value: string) => void;
+}
+
+function createStatusLabel(
+  initialText: string,
+  style: StatusLabelStyle,
+  withClock: boolean,
+): StatusLabel {
+  const container = new PIXI.Container();
+  const background = new PIXI.Graphics();
+  const clock = new PIXI.Graphics();
+  const text = new PIXI.Text(initialText, {
+    fontFamily: 'Arial, sans-serif',
+    fontSize: 12,
+    fontWeight: 'bold',
+    fill: style.text,
+    align: 'center',
+  });
+  text.anchor.set(0.5);
+
+  const setText = (value: string) => {
+    text.text = value;
+    const paddingX = 8;
+    const paddingY = 4;
+    const clockWidth = withClock ? 14 : 0;
+    const gap = withClock ? 5 : 0;
+    const width = text.width + paddingX * 2 + clockWidth + gap;
+    const height = Math.max(text.height, withClock ? 14 : 0) + paddingY * 2;
+    const centerY = -height / 2 - 4;
+    background.clear();
+    background.lineStyle(2, style.border, 1);
+    background.beginFill(style.background, 1);
+    background.drawRoundedRect(-width / 2, -height - 4, width, height, 4);
+    background.endFill();
+    text.position.set(
+      withClock ? clockWidth / 2 + gap / 2 : 0,
+      centerY,
+    );
+    if (withClock) {
+      const clockX = -width / 2 + paddingX + clockWidth / 2;
+      clock.clear();
+      clock.lineStyle(1.5, style.text, 1);
+      clock.beginFill(style.background, 1);
+      clock.drawCircle(clockX, centerY, 5);
+      clock.endFill();
+      clock.moveTo(clockX, centerY - 3);
+      clock.lineTo(clockX, centerY);
+      clock.lineTo(clockX + 2.5, centerY + 1.5);
+    }
+  };
+  setText(initialText);
+  container.addChild(background);
+  if (withClock) container.addChild(clock);
+  container.addChild(text);
+  return { container, setText };
+}
+
+function createBuildingStatusLabel(
+  statusLabel: StatusLabel,
+  buildingType: string,
+  x: number,
+  y: number,
+): PIXI.Container {
+  const [typeBackground, typeLabel] = createBuildingTypeLabel(buildingType);
+
+  const container = new PIXI.Container();
+  container.position.set(x, y);
+  container.addChild(statusLabel.container, typeBackground, typeLabel);
+  return container;
+}
+
+function formatConstructionEta(milliseconds: number): string {
+  const totalSeconds = Math.max(0, Math.ceil(milliseconds / 1000));
+  const days = Math.floor(totalSeconds / 86_400);
+  const hours = Math.floor((totalSeconds % 86_400) / 3_600);
+  const minutes = Math.floor((totalSeconds % 3_600) / 60);
+  const seconds = totalSeconds % 60;
+  return `${days}d ${[hours, minutes, seconds]
+    .map((part) => String(part).padStart(2, '0'))
+    .join(':')}`;
+}
+
+function getProjectedGameTime(
+  snapshot: { worldTime: string | null; serverTime: string | null; timeScale: number },
+  now: number,
+): Date | null {
+  if (
+    !snapshot.worldTime ||
+    !snapshot.serverTime ||
+    !Number.isFinite(snapshot.timeScale) ||
+    snapshot.timeScale <= 0
+  ) {
+    return null;
+  }
+  const worldTimestamp = Date.parse(snapshot.worldTime);
+  const serverTimestamp = Date.parse(snapshot.serverTime);
+  if (!Number.isFinite(worldTimestamp) || !Number.isFinite(serverTimestamp)) return null;
+  return new Date(worldTimestamp + Math.max(0, now - serverTimestamp) * snapshot.timeScale);
+}
+
 interface GameMapProps {
   generator: MapGeneratorInstance;
   camera: { x: number; y: number; zoom: number };
+  worldTime: string | null;
+  serverTime: string | null;
+  timeScale: number;
   onCameraChange: (camera: { x: number; y: number; zoom: number }) => void;
   onTileHover: (tile: TileInfo | null) => void;
   onTileSelect: (tile: TileInfo) => void;
@@ -187,6 +311,9 @@ interface GameMapProps {
 export function GameMap({
   generator,
   camera,
+  worldTime,
+  serverTime,
+  timeScale,
   onCameraChange,
   onTileHover,
   onTileSelect,
@@ -231,6 +358,10 @@ export function GameMap({
   const labelsLayerRef = useRef<PIXI.Container | null>(null);
   const buildingSpritesRef = useRef(new Map<string, PIXI.Sprite>());
   const assemblySpritesRef = useRef(new Map<string, PIXI.Sprite>());
+  const constructionLabelUpdatesRef = useRef(
+    new Map<string, (gameTime: Date | null) => void>(),
+  );
+  const worldClockRef = useRef({ worldTime, serverTime, timeScale });
   const cameraRef = useRef(camera);
   const dragRef = useRef<{ x: number; y: number; cameraX: number; cameraY: number } | null>(null);
   const draggedRef = useRef(false);
@@ -301,6 +432,7 @@ export function GameMap({
       labelsLayerRef.current = null;
       buildingSpritesRef.current.clear();
       assemblySpritesRef.current.clear();
+      constructionLabelUpdatesRef.current.clear();
       appRef.current = null;
       app.destroy(true, { children: true, texture: false, baseTexture: false });
     };
@@ -565,6 +697,25 @@ export function GameMap({
   }, [renderBuildings]);
 
   useEffect(() => {
+    const snapshot = { worldTime, serverTime, timeScale };
+    worldClockRef.current = snapshot;
+    const gameTime = getProjectedGameTime(snapshot, Date.now());
+    for (const updateLabel of constructionLabelUpdatesRef.current.values()) {
+      updateLabel(gameTime);
+    }
+  }, [serverTime, timeScale, worldTime]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const gameTime = getProjectedGameTime(worldClockRef.current, Date.now());
+      for (const updateLabel of constructionLabelUpdatesRef.current.values()) {
+        updateLabel(gameTime);
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
     const app = appRef.current;
     const previewLayer = previewLayerRef.current;
     const labelsLayer = labelsLayerRef.current;
@@ -576,6 +727,7 @@ export function GameMap({
     for (const child of labelsLayer.removeChildren()) {
       child.destroy({ children: true, texture: false, baseTexture: false });
     }
+    constructionLabelUpdatesRef.current.clear();
 
     const tilePixels = BASE_TILE_SIZE * camera.zoom;
     previewLayer.position.set(camera.x, camera.y);
@@ -591,7 +743,7 @@ export function GameMap({
       );
     }
     for (const building of residentialBuildings) {
-      if (!building.isOwnedByCurrentUser || !building.ownerName) continue;
+      if (!building.isOwnedByCurrentUser) continue;
       const definition = RESIDENCES[building.type];
       if (
         viewport &&
@@ -604,6 +756,95 @@ export function GameMap({
       }
       const labelX = camera.x + (building.x + definition.width / 2) * tilePixels;
       const labelY = camera.y + (building.y - 0.35) * tilePixels;
+      const isSummary = isResidentialBuildingSummary(building);
+      const isConstruction = building.status === 'under_construction';
+      const productionRule = !isSummary && !isConstruction
+        ? getProductionRuleForBuilding(building.type, building.selectedOutputProductId)
+        : undefined;
+      const hasNoInputsOrStock = !isSummary &&
+        !isConstruction &&
+        (definition.kind === 'shop'
+          ? building.stock <= 0
+          : productionRule !== undefined &&
+            hasInsufficientProductionInputs(productionRule, {
+              inputStocks: building.inputStocks,
+              wood: building.woodStock,
+              iron: building.ironStock,
+              charcoal: building.charcoalStock,
+              tools: building.toolStock,
+              progress: 0,
+              workPoints: productionRule.workPointsPerUnit,
+              penalty: 0,
+              freeSpace: productionRule.batchSize ?? 1,
+            }));
+
+      if (isConstruction || hasNoInputsOrStock) {
+        const statusStyle = isConstruction
+          ? { background: 0x4ade80, border: 0xfacc15, text: 0x111111 }
+          : { background: 0xffd83d, border: 0xc084fc, text: 0xc11f32 };
+        let initialText = 'ALERTA';
+        let withClock = false;
+        if (isConstruction) {
+          initialText = 'Calculando...';
+          if (!isSummary) {
+            const workers = getWorkPointWorkerCount(
+              building.status,
+              building.employed,
+              definition.fixedResidentWorkers === true,
+              building.occupants,
+            );
+            if (workers === 0) {
+              initialText = 'Sem mão de obra!';
+            } else {
+              withClock = true;
+              initialText = 'Sincronizando relógio...';
+            }
+          }
+        }
+        const statusLabel = createStatusLabel(initialText, statusStyle, withClock);
+        if (isConstruction && !isSummary && withClock) {
+          const workers = getWorkPointWorkerCount(
+            building.status,
+            building.employed,
+            definition.fixedResidentWorkers === true,
+            building.occupants,
+          );
+          const dailyWorkPoints = workers * getDailyWorkPoints(
+            building.workHoursPerDay,
+            RESIDENCE_STATS.health,
+            building.averageWorkerTechnique ?? 10,
+          );
+          const remainingWorkPoints = Math.max(
+            0,
+            definition.workPoints - building.workPointsDone,
+          );
+          const updateLabel = (gameTime: Date | null) => {
+            if (!gameTime) {
+              statusLabel.setText('Sincronizando relógio...');
+              return;
+            }
+            const eta = getConstructionEtaMilliseconds(
+              remainingWorkPoints,
+              dailyWorkPoints,
+              worldClockRef.current.timeScale,
+              gameTime,
+            );
+            statusLabel.setText(
+              eta === null ? 'Sem produção' : formatConstructionEta(eta),
+            );
+          };
+          constructionLabelUpdatesRef.current.set(building.id, updateLabel);
+          updateLabel(getProjectedGameTime({ worldTime, serverTime, timeScale }, Date.now()));
+        }
+        labelsLayer.addChild(
+          camera.zoom >= BUILDING_TYPE_LABEL_MIN_ZOOM
+            ? createBuildingStatusLabel(statusLabel, definition.name, labelX, labelY)
+            : statusLabel.container,
+        );
+        continue;
+      }
+
+      if (!building.ownerName) continue;
       labelsLayer.addChild(
         camera.zoom >= BUILDING_TYPE_LABEL_MIN_ZOOM
           ? createBuildingLabel(building.ownerName, definition.name, labelX, labelY)
@@ -753,6 +994,9 @@ export function GameMap({
     movePreview,
     residencePlacementType,
     residentialBuildings,
+    serverTime,
+    timeScale,
+    worldTime,
     zoneEditorCityId,
     zoneDrawingType,
     zonePreview,

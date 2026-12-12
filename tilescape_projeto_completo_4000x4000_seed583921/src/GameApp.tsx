@@ -3281,6 +3281,9 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
         <GameMap
           generator={generator}
           camera={camera}
+          worldTime={snapshot?.worldTime ?? null}
+          serverTime={snapshot?.serverTime ?? null}
+          timeScale={snapshot?.timeScale ?? 15}
           cities={visibleCities}
           roads={visibleRoads}
           placementMode={isPlacingCity}
@@ -3329,7 +3332,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
           <div className="time-copy">
             <span>HORA DO REINO <i className={isOnline ? 'live-dot' : ''} /></span>
             <strong>{gameTime ? formatter.format(gameTime).replace(' às ', ' · ') : 'Sincronizando…'}</strong>
-            <small>1 minuto real <b>·</b> 15 minutos no jogo</small>
+            <small>1 minuto real <b>·</b> {snapshot?.timeScale ?? 15} minutos no jogo</small>
           </div>
         </div>
 

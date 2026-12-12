@@ -560,6 +560,39 @@ export function advanceConstruction(
   return { done: Math.min(total, needed), completed: total >= needed };
 }
 
+export function getConstructionEtaMilliseconds(
+  remainingWorkPoints: number,
+  workPointsPerDay: number,
+  timeScale: number,
+  gameTime: Date,
+): number | null {
+  if (
+    !Number.isFinite(remainingWorkPoints) ||
+    remainingWorkPoints < 0 ||
+    !Number.isFinite(workPointsPerDay) ||
+    workPointsPerDay < 0 ||
+    !Number.isFinite(timeScale) ||
+    timeScale <= 0 ||
+    !Number.isFinite(gameTime.getTime())
+  ) {
+    throw new RangeError('Os dados usados para estimar a conclusão da obra são inválidos.');
+  }
+  if (remainingWorkPoints === 0) return 0;
+  if (workPointsPerDay === 0) return null;
+
+  const gameDayMilliseconds = 24 * 60 * 60 * 1000;
+  const daysUntilCompletion = Math.ceil(remainingWorkPoints / workPointsPerDay);
+  const elapsedGameDayMilliseconds =
+    gameTime.getUTCHours() * 60 * 60 * 1000 +
+    gameTime.getUTCMinutes() * 60 * 1000 +
+    gameTime.getUTCSeconds() * 1000 +
+    gameTime.getUTCMilliseconds();
+  return Math.max(
+    0,
+    daysUntilCompletion * gameDayMilliseconds - elapsedGameDayMilliseconds,
+  ) / timeScale;
+}
+
 export function getWorkPointWorkerCount(
   status: ResidentialBuildingStatus,
   assignedWorkers: number,

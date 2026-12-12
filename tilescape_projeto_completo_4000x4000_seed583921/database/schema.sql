@@ -936,6 +936,15 @@ CREATE TABLE IF NOT EXISTS warehouse_transport_log (
   wanted INTEGER NOT NULL CHECK (wanted >= 0),
   moved INTEGER NOT NULL CHECK (moved >= 0),
   work_points DOUBLE PRECISION CHECK (work_points IS NULL OR work_points >= 0),
+  phase TEXT,
+  source_id UUID,
+  source_type TEXT,
+  destination_id UUID,
+  destination_type TEXT,
+  source_stock_before INTEGER,
+  source_stock_after INTEGER,
+  destination_stock_before INTEGER,
+  destination_stock_after INTEGER,
   reason TEXT,
   error_detail TEXT
 );
@@ -943,7 +952,16 @@ CREATE TABLE IF NOT EXISTS warehouse_transport_log (
 ALTER TABLE warehouse_transport_log
   ADD COLUMN IF NOT EXISTS error_detail TEXT,
   ADD COLUMN IF NOT EXISTS work_points DOUBLE PRECISION
-    CHECK (work_points IS NULL OR work_points >= 0);
+    CHECK (work_points IS NULL OR work_points >= 0),
+  ADD COLUMN IF NOT EXISTS phase TEXT,
+  ADD COLUMN IF NOT EXISTS source_id UUID,
+  ADD COLUMN IF NOT EXISTS source_type TEXT,
+  ADD COLUMN IF NOT EXISTS destination_id UUID,
+  ADD COLUMN IF NOT EXISTS destination_type TEXT,
+  ADD COLUMN IF NOT EXISTS source_stock_before INTEGER,
+  ADD COLUMN IF NOT EXISTS source_stock_after INTEGER,
+  ADD COLUMN IF NOT EXISTS destination_stock_before INTEGER,
+  ADD COLUMN IF NOT EXISTS destination_stock_after INTEGER;
 
 CREATE INDEX IF NOT EXISTS warehouse_transport_log_idx ON warehouse_transport_log (warehouse_id, day DESC);
 CREATE INDEX IF NOT EXISTS warehouse_transport_log_linked_day_idx

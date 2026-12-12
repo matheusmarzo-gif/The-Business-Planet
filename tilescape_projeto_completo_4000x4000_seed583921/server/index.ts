@@ -247,6 +247,7 @@ import {
   applyTransferToLinkedBuilding,
   canLinkToWarehouse,
   getBuildingDistance,
+  getLogisticsLinkProductStock,
   getTransportDemand,
   getMaxManualTransferQuantity,
   getWarehouseTradeWorkPointBudget,
@@ -8286,6 +8287,15 @@ async function runDailyEmployment(): Promise<boolean> {
         wanted: number;
         moved: number;
         workPoints: number;
+        phase: string;
+        sourceId: string | null;
+        sourceType: string | null;
+        destinationId: string | null;
+        destinationType: string | null;
+        sourceStockBefore: number | null;
+        sourceStockAfter: number | null;
+        destinationStockBefore: number | null;
+        destinationStockAfter: number | null;
         reason: string | null;
         errorDetail: string | null;
       }[] = [];
@@ -8325,16 +8335,92 @@ async function runDailyEmployment(): Promise<boolean> {
         workingStock?: Map<string, number>,
         sourceExtensionId?: string,
       ) => {
+        const warehouse = warehouseById.get(warehouseId);
+        const inventory = inventoryByWarehouse.get(warehouseId);
+        if (!warehouse || !inventory) {
+          throw new Error(`Não foi possível registrar o transporte do armazém ${warehouseId}.`);
+        }
+        const warehouseBalances = new Map(workingStock ?? inventory.stock);
+        if (!workingStock) {
+          for (const [productId, delta] of warehouseStockDeltas.get(warehouseId) ?? []) {
+            warehouseBalances.set(
+              productId,
+              (warehouseBalances.get(productId) ?? 0) + delta,
+            );
+          }
+        }
+        const buildingBalances = new Map<string, number>();
+        const getBuildingType = (buildingId: string) =>
+          linkedStateById.get(buildingId)?.building_type ??
+          activeBuildingById.get(buildingId)?.building_type ??
+          warehouseById.get(buildingId)?.building_type ??
+          null;
+        const getBalance = (buildingId: string, productId: string): number | null => {
+          const key = `${buildingId}:${productId}`;
+          if (buildingBalances.has(key)) return buildingBalances.get(key) ?? 0;
+          if (buildingId === warehouseId) {
+            return warehouseBalances.get(productId) ?? 0;
+          }
+          const building = linkedStateById.get(buildingId);
+          if (!building) return null;
+          const balance = getLogisticsLinkProductStock(toLogisticsLink(building), productId);
+          buildingBalances.set(key, balance);
+          return balance;
+        };
         for (const attempt of plan.attempts) {
+          const destinationId =
+            sourceExtensionId ??
+            (attempt.direction === 'out' ? warehouseId : attempt.buildingId);
+          const sourceId =
+            sourceExtensionId ??
+            (attempt.direction === 'out' ? attempt.buildingId : warehouseId);
+          const sourceType = getBuildingType(sourceId);
+          const destinationType = getBuildingType(destinationId);
+          const sourceStockBefore = getBalance(sourceId, attempt.productId);
+          const destinationStockBefore = getBalance(destinationId, attempt.productId);
+          const sourceStockAfter =
+            sourceStockBefore === null ? null : sourceStockBefore - attempt.moved;
+          const destinationStockAfter =
+            destinationStockBefore === null
+              ? null
+              : destinationStockBefore + attempt.moved;
+          if (sourceStockAfter !== null) {
+            buildingBalances.set(`${sourceId}:${attempt.productId}`, sourceStockAfter);
+            if (sourceId === warehouseId) {
+              warehouseBalances.set(attempt.productId, sourceStockAfter);
+            }
+          }
+          if (destinationStockAfter !== null) {
+            buildingBalances.set(`${destinationId}:${attempt.productId}`, destinationStockAfter);
+            if (destinationId === warehouseId) {
+              warehouseBalances.set(attempt.productId, destinationStockAfter);
+            }
+          }
+          const phase = sourceExtensionId
+            ? 'galpao_to_production'
+            : destinationType === 'galpao'
+              ? 'warehouse_to_galpao'
+              : attempt.direction === 'out'
+                ? 'production_to_warehouse'
+                : 'warehouse_to_linked_building';
           transportLogRows.push({
             warehouseId,
             buildingId: attempt.buildingId,
-            buildingType: linkedStateById.get(attempt.buildingId)?.building_type ?? '',
+            buildingType: getBuildingType(attempt.buildingId) ?? '',
             productId: attempt.productId,
             direction: attempt.direction,
             wanted: attempt.wanted,
             moved: attempt.moved,
             workPoints: getTransportDemand(attempt.productId, attempt.moved),
+            phase,
+            sourceId,
+            sourceType,
+            destinationId,
+            destinationType,
+            sourceStockBefore,
+            sourceStockAfter,
+            destinationStockBefore,
+            destinationStockAfter,
             reason: attempt.reason,
             errorDetail: null,
           });
@@ -8480,6 +8566,15 @@ async function runDailyEmployment(): Promise<boolean> {
           wanted: 0,
           moved: 0,
           workPoints: 0,
+          phase: 'internal_error',
+          sourceId: null,
+          sourceType: null,
+          destinationId: null,
+          destinationType: null,
+          sourceStockBefore: null,
+          sourceStockAfter: null,
+          destinationStockBefore: null,
+          destinationStockAfter: null,
           reason: 'error',
           errorDetail,
         });
@@ -8670,10 +8765,48 @@ async function runDailyEmployment(): Promise<boolean> {
         galpaoId: string,
         plan: ReturnType<typeof planWarehouseExtensionCollection>,
       ) => {
+        const balances = new Map<string, number>();
+        const getBuildingType = (buildingId: string) =>
+          linkedStateById.get(buildingId)?.building_type ??
+          warehouseById.get(buildingId)?.building_type ??
+          activeBuildingById.get(buildingId)?.building_type ??
+          null;
+        const getBalance = (buildingId: string, productId: string): number | null => {
+          const key = `${buildingId}:${productId}`;
+          if (balances.has(key)) return balances.get(key) ?? 0;
+          const sourceWarehouse = warehouseById.get(buildingId);
+          if (sourceWarehouse) {
+            const current =
+              workingStockByWarehouse.get(buildingId)?.get(productId) ??
+              inventoryByWarehouse.get(buildingId)?.stock.get(productId) ??
+              0;
+            balances.set(key, current);
+            return current;
+          }
+          const building = linkedStateById.get(buildingId);
+          if (!building) return null;
+          const balance = getLogisticsLinkProductStock(toLogisticsLink(building), productId);
+          balances.set(key, balance);
+          return balance;
+        };
         for (const attempt of plan.attempts) {
           const attemptedBuilding = linkedStateById.get(attempt.buildingId);
           const attemptedWarehouse = warehouseById.get(attempt.buildingId);
           const attemptedActiveBuilding = activeBuildingById.get(attempt.buildingId);
+          const sourceStockBefore = getBalance(attempt.buildingId, attempt.productId);
+          const destinationStockBefore = getBalance(galpaoId, attempt.productId);
+          const sourceStockAfter =
+            sourceStockBefore === null ? null : sourceStockBefore - attempt.moved;
+          const destinationStockAfter =
+            destinationStockBefore === null
+              ? null
+              : destinationStockBefore + attempt.moved;
+          if (sourceStockAfter !== null) {
+            balances.set(`${attempt.buildingId}:${attempt.productId}`, sourceStockAfter);
+          }
+          if (destinationStockAfter !== null) {
+            balances.set(`${galpaoId}:${attempt.productId}`, destinationStockAfter);
+          }
           transportLogRows.push({
             warehouseId,
             buildingId: attempt.buildingId,
@@ -8687,6 +8820,15 @@ async function runDailyEmployment(): Promise<boolean> {
             wanted: attempt.wanted,
             moved: attempt.moved,
             workPoints: getTransportDemand(attempt.productId, attempt.moved),
+            phase: 'galpao_collection',
+            sourceId: attempt.buildingId,
+            sourceType: getBuildingType(attempt.buildingId),
+            destinationId: galpaoId,
+            destinationType: 'galpao',
+            sourceStockBefore,
+            sourceStockAfter,
+            destinationStockBefore,
+            destinationStockAfter,
             reason: attempt.reason,
             errorDetail: null,
           });
@@ -8919,16 +9061,27 @@ async function runDailyEmployment(): Promise<boolean> {
       if (transportLogRows.length > 0) {
         await client.query(
           `INSERT INTO warehouse_transport_log
-             (warehouse_id, day, linked_id, linked_type, product_id, direction, wanted, moved, work_points, reason, error_detail)
+             (warehouse_id, day, linked_id, linked_type, product_id, direction, wanted, moved, work_points,
+              phase, source_id, source_type, destination_id, destination_type,
+              source_stock_before, source_stock_after, destination_stock_before, destination_stock_after,
+              reason, error_detail)
            SELECT batch.warehouse_id, $1::date, batch.building_id, batch.building_type,
                   batch.product_id, batch.direction, batch.wanted, batch.moved, batch.work_points,
+                  batch.phase, batch.source_id, batch.source_type, batch.destination_id,
+                  batch.destination_type, batch.source_stock_before, batch.source_stock_after,
+                  batch.destination_stock_before, batch.destination_stock_after,
                   batch.reason, batch.error_detail
            FROM UNNEST(
              $2::uuid[], $3::uuid[], $4::text[], $5::text[], $6::text[],
-             $7::integer[], $8::integer[], $9::double precision[], $10::text[], $11::text[]
+             $7::integer[], $8::integer[], $9::double precision[], $10::text[],
+             $11::uuid[], $12::text[], $13::uuid[], $14::text[],
+             $15::integer[], $16::integer[], $17::integer[], $18::integer[],
+             $19::text[], $20::text[]
            ) AS batch(
              warehouse_id, building_id, building_type, product_id, direction,
-             wanted, moved, work_points, reason, error_detail
+             wanted, moved, work_points, phase, source_id, source_type,
+             destination_id, destination_type, source_stock_before, source_stock_after,
+             destination_stock_before, destination_stock_after, reason, error_detail
            )`,
           [
             state.day,
@@ -8940,6 +9093,15 @@ async function runDailyEmployment(): Promise<boolean> {
             transportLogRows.map((row) => row.wanted),
             transportLogRows.map((row) => row.moved),
             transportLogRows.map((row) => row.workPoints),
+            transportLogRows.map((row) => row.phase),
+            transportLogRows.map((row) => row.sourceId),
+            transportLogRows.map((row) => row.sourceType),
+            transportLogRows.map((row) => row.destinationId),
+            transportLogRows.map((row) => row.destinationType),
+            transportLogRows.map((row) => row.sourceStockBefore),
+            transportLogRows.map((row) => row.sourceStockAfter),
+            transportLogRows.map((row) => row.destinationStockBefore),
+            transportLogRows.map((row) => row.destinationStockAfter),
             transportLogRows.map((row) => row.reason),
             transportLogRows.map((row) => row.errorDetail),
           ],
@@ -14266,11 +14428,22 @@ async function start() {
         wanted: number;
         moved: number;
         work_points: number | null;
+        phase: string | null;
+        source_id: string | null;
+        source_type: string | null;
+        destination_id: string | null;
+        destination_type: string | null;
+        source_stock_before: number | null;
+        source_stock_after: number | null;
+        destination_stock_before: number | null;
+        destination_stock_after: number | null;
         reason: string | null;
         error_detail: string | null;
       }>(
         `SELECT to_char(day, 'YYYY-MM-DD') AS day, linked_type, product_id, direction,
-                wanted, moved, work_points, reason, error_detail
+                wanted, moved, work_points, phase, source_id, source_type,
+                destination_id, destination_type, source_stock_before, source_stock_after,
+                destination_stock_before, destination_stock_after, reason, error_detail
          FROM warehouse_transport_log
          WHERE warehouse_id = $1
          ORDER BY day DESC, id ASC
@@ -14301,6 +14474,15 @@ async function start() {
             wanted: row.wanted,
             moved: row.moved,
             workPoints,
+            phase: row.phase,
+            sourceId: row.source_id,
+            sourceType: row.source_type,
+            destinationId: row.destination_id,
+            destinationType: row.destination_type,
+            sourceStockBefore: row.source_stock_before,
+            sourceStockAfter: row.source_stock_after,
+            destinationStockBefore: row.destination_stock_before,
+            destinationStockAfter: row.destination_stock_after,
             reason: row.reason,
             errorDetail: row.error_detail,
           };
@@ -15617,10 +15799,17 @@ async function start() {
         }
         failureStage = 'recording_transfer_history';
         const workPoints = getTransportDemand(productId, quantity as number);
+        const sourceStockBefore =
+          result.quote.sourceWarehouseStock +
+          result.quote.sourceGalpaoStocks.reduce((total, item) => total + item.quantity, 0);
         await client.query(
           `INSERT INTO warehouse_transport_log
-             (warehouse_id, day, linked_id, linked_type, product_id, direction, wanted, moved, work_points, reason)
-           VALUES ($1, $2::date, $3, $4, $5, 'in', $6, $6, $7, NULL)`,
+             (warehouse_id, day, linked_id, linked_type, product_id, direction, wanted, moved,
+              work_points, phase, source_type, destination_id, destination_type,
+              source_stock_before, source_stock_after, destination_stock_before,
+              destination_stock_after, reason)
+           VALUES ($1, $2::date, $3, $4, $5, 'in', $6, $6, $7, 'manual_transfer',
+                   'warehouse_and_galpaos', $3, $4, $8, $9, $10, $10 + $6, NULL)`,
           [
             request.params.id,
             result.quote.day,
@@ -15629,6 +15818,9 @@ async function start() {
             productId,
             quantity,
             workPoints,
+            sourceStockBefore,
+            sourceStockBefore - (quantity as number),
+            result.quote.destinationStock,
           ],
         );
         failureStage = 'registering_transport_work_points';

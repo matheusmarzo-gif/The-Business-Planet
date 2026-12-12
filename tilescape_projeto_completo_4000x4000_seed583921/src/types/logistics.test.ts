@@ -5,6 +5,7 @@ import {
   applyTransferToLinkedBuilding,
   canLinkToWarehouse,
   getMaxManualTransferQuantity,
+  getLogisticsLinkProductStock,
   getTransportDemand,
   getWarehouseTradeWorkPointBudget,
   planWarehouseStockWrites,
@@ -25,6 +26,27 @@ test('rural residences that produce goods can link to warehouses', () => {
   assert.equal(canLinkToWarehouse('carvoaria_rural'), true);
   assert.equal(canLinkToWarehouse('ferramentaria_rural'), true);
   assert.equal(canLinkToWarehouse('house_poor1'), false);
+});
+
+test('reads Galpão inventory from its separate input stock, not its general stock', () => {
+  assert.equal(
+    getLogisticsLinkProductStock({
+      buildingId: 'galpao',
+      type: 'galpao',
+      stock: 0,
+      inputStocks: { wood: 113 },
+    }, 'wood'),
+    113,
+  );
+  assert.equal(
+    getLogisticsLinkProductStock({
+      buildingId: 'galpao',
+      type: 'galpao',
+      stock: 0,
+      inputStocks: { wood: 113 },
+    }, 'stone'),
+    0,
+  );
 });
 
 test('warehouse collection handles selectable and fixed rural residence products', () => {

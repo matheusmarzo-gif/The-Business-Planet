@@ -40,6 +40,39 @@ export interface LogisticsLink {
   selectedOutputProductId?: string | null;
 }
 
+export function getLogisticsLinkProductStock(
+  building: LogisticsLink,
+  productId: string,
+): number {
+  const definition = getResidenceDefinition(building.type);
+  if (isWarehouseExtension(building.type)) {
+    return building.inputStocks?.[productId] ?? 0;
+  }
+  if (
+    definition?.inputCapacities?.[productId] !== undefined &&
+    (!definition.selectableInputProductIds ||
+      building.selectedInputProductId === productId)
+  ) {
+    return building.inputStocks?.[productId] ?? 0;
+  }
+  if (productId === 'tools' && (definition?.toolCapacity ?? 0) > 0) {
+    return building.toolStock ?? 0;
+  }
+  if (productId === 'wood' && (definition?.woodCapacity ?? 0) > 0) {
+    return building.woodStock ?? 0;
+  }
+  if (productId === 'iron' && (definition?.ironCapacity ?? 0) > 0) {
+    return building.ironStock ?? 0;
+  }
+  if (productId === 'charcoal' && (definition?.charcoalCapacity ?? 0) > 0) {
+    return building.charcoalStock ?? 0;
+  }
+  if (productId === 'sugarcane' && (definition?.sugarcaneCapacity ?? 0) > 0) {
+    return building.sugarcaneStock ?? 0;
+  }
+  return building.stock;
+}
+
 export function applyTransferToLinkedBuilding(
   building: LogisticsLink,
   transfer: Transfer,

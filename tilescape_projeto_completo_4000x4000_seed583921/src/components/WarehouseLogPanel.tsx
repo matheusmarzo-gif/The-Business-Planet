@@ -9,6 +9,15 @@ export interface WarehouseLogEvent {
   wanted: number;
   moved: number;
   workPoints: number;
+  phase?: string | null;
+  sourceId?: string | null;
+  sourceType?: string | null;
+  destinationId?: string | null;
+  destinationType?: string | null;
+  sourceStockBefore?: number | null;
+  sourceStockAfter?: number | null;
+  destinationStockBefore?: number | null;
+  destinationStockAfter?: number | null;
   reason: string | null;
   errorDetail?: string | null;
 }
@@ -35,9 +44,25 @@ const REASONS: Record<string, string> = {
   error: 'Erro interno ao processar o transporte deste armazém',
 };
 
+const PHASES: Record<string, string> = {
+  production_to_warehouse: 'Coleta de produção',
+  warehouse_to_linked_building: 'Abastecimento',
+  warehouse_to_galpao: 'Reposição do Galpão',
+  galpao_to_production: 'Abastecimento pelo Galpão',
+  galpao_collection: 'Coleta ativa do Galpão',
+  manual_transfer: 'Transferência manual',
+  internal_error: 'Falha interna',
+};
+
 const integer = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
 const workPointNumber = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 3 });
 const formatDay = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}/${day.slice(0, 4)}`;
+const getBuildingName = (type: string) =>
+  type === 'warehouse_and_galpaos'
+    ? 'Armazém + Galpões'
+    : RESIDENCES[type as ResidenceType]?.name ?? type;
+const getBuildingLabel = (type: string, id: string | null | undefined) =>
+  `${getBuildingName(type)}${id ? ` #${id.slice(0, 8)}` : ''}`;
 
 export default function WarehouseLogPanel({ days, events, isLoading, error, onClose }: WarehouseLogPanelProps) {
   const pointsByDay = new Map(days.map((item) => [item.day, item.workPoints]));
@@ -72,6 +97,7 @@ export default function WarehouseLogPanel({ days, events, isLoading, error, onCl
                 <span>Produto</span>
                 <span>Quantidade</span>
                 <span>WP gastos</span>
+                <span>Rota e saldos antes → depois</span>
                 <span>Resultado</span>
               </div>
             )}
@@ -81,18 +107,58 @@ export default function WarehouseLogPanel({ days, events, isLoading, error, onCl
                 const product = PRODUCTS.find((entry) => entry.id === item.productId);
                 const isError = item.reason === 'error';
                 const building = RESIDENCES[item.buildingType as ResidenceType]?.name ?? item.buildingType;
+                const route =
+                  item.sourceType && item.destinationType
+                    ? {
+                        sourceType: item.sourceType,
+                        sourceId: item.sourceId,
+                        destinationType: item.destinationType,
+                        destinationId: item.destinationId,
+                      }
+                    : null;
+                const balances =
+                  typeof item.sourceStockBefore === 'number' &&
+                  typeof item.sourceStockAfter === 'number' &&
+                  typeof item.destinationStockBefore === 'number' &&
+                  typeof item.destinationStockAfter === 'number'
+                    ? {
+                        sourceBefore: item.sourceStockBefore,
+                        sourceAfter: item.sourceStockAfter,
+                        destinationBefore: item.destinationStockBefore,
+                        destinationAfter: item.destinationStockAfter,
+                      }
+                    : null;
                 return (
                   <div className="log-row" key={`${day}-${index}`}>
                     <span>
-                      {isError
-                        ? 'Falha na rotina de transporte'
-                        : item.direction === 'out'
-                          ? `${building} → Armazém`
-                          : `Armazém → ${building}`}
+                      <strong>
+                        {route
+                          ? `${getBuildingName(route.sourceType)} → ${getBuildingName(route.destinationType)}`
+                          : isError
+                            ? 'Falha na rotina de transporte'
+                            : item.direction === 'out'
+                              ? `${building} → Armazém`
+                              : `Armazém → ${building}`}
+                      </strong>
+                      {route && (
+                        <small className="log-route-ids">
+                          {getBuildingLabel(route.sourceType, route.sourceId)} →{' '}
+                          {getBuildingLabel(route.destinationType, route.destinationId)}
+                        </small>
+                      )}
+                      {item.phase && <small className="log-phase">{PHASES[item.phase] ?? item.phase}</small>}
                     </span>
                     <span>{isError ? '—' : product?.name ?? item.productId}</span>
                     <span>{isError ? '—' : `${integer.format(item.moved)} de ${integer.format(item.wanted)}`}</span>
                     <span>{isError ? '—' : `${workPointNumber.format(item.workPoints)} WP`}</span>
+                    <span className="log-balances">
+                      {balances && route
+                        ? <>
+                            <span>{getBuildingLabel(route.sourceType, route.sourceId)}: {integer.format(balances.sourceBefore)} → {integer.format(balances.sourceAfter)}</span>
+                            <span>{getBuildingLabel(route.destinationType, route.destinationId)}: {integer.format(balances.destinationBefore)} → {integer.format(balances.destinationAfter)}</span>
+                          </>
+                        : 'Saldos não registrados'}
+                    </span>
                     <span>
                       {isError
                         ? item.errorDetail ?? REASONS.error

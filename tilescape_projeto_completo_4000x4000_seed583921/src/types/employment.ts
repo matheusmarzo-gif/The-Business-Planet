@@ -157,8 +157,8 @@ export function getWorkersForWorkPoints(
     !Number.isInteger(maximumWorkers) ||
     maximumWorkers < 0 ||
     !Number.isFinite(technique) ||
-    technique < 10 ||
-    technique > 80
+    technique < MIN_WORKER_TECHNIQUE ||
+    technique > MAX_WORKER_TECHNIQUE
   ) {
     throw new RangeError('A meta de Work Points ou a produtividade é inválida.');
   }
@@ -216,8 +216,8 @@ export function getTechniqueAdjustedWage(
     !Number.isFinite(rate) ||
     rate < 0 ||
     !Number.isFinite(technique) ||
-    technique < 10 ||
-    technique > 80 ||
+    technique < MIN_WORKER_TECHNIQUE ||
+    technique > MAX_WORKER_TECHNIQUE ||
     !Number.isFinite(minimumWage) ||
     minimumWage < 0
   ) {

@@ -11,7 +11,7 @@ import { BUILDING_CONFIGS, GAME_RULES } from '../generated/gameConfig.js';
 import type { StockLevels } from './stockCapacity.js';
 
 export const MIN_WORKER_TECHNIQUE = 10;
-export const MAX_WORKER_TECHNIQUE = 80;
+export const MAX_WORKER_TECHNIQUE = 90;
 export const DEFAULT_MIN_WORKER_TECHNIQUE = MIN_WORKER_TECHNIQUE;
 export const MAX_WORK_POINTS_TARGET = 1_000_000_000;
 

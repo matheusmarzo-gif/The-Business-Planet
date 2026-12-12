@@ -17,6 +17,12 @@ test('calculates the workforce needed for a daily Work Points target', () => {
   assert.equal(getWorkersForWorkPoints(0, 8, 15, 30), 0);
 });
 
+test('accepts the updated maximum worker technique', () => {
+  assert.equal(getWorkersForWorkPoints(900, 8, 90, 1), 1);
+  assert.equal(getTechniqueAdjustedWage(1, 90, 0), 90);
+  assert.throws(() => getTechniqueAdjustedWage(1, 91, 0), RangeError);
+});
+
 test('converts city wellbeing into a minimum-technique wage fallback', () => {
   const technique = getWorkerTechnique(0);
   assert.equal(technique, 10);

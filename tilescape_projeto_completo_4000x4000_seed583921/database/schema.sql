@@ -340,7 +340,7 @@ ALTER TABLE all_buildings
   DROP CONSTRAINT IF EXISTS all_buildings_minimum_worker_technique_check,
   DROP CONSTRAINT IF EXISTS residential_buildings_minimum_worker_technique_check,
   ADD CONSTRAINT all_buildings_minimum_worker_technique_check
-    CHECK (minimum_worker_technique BETWEEN 10 AND 80);
+    CHECK (minimum_worker_technique BETWEEN 10 AND 90);
 
 ALTER TABLE all_buildings
   ADD COLUMN IF NOT EXISTS work_points_done DOUBLE PRECISION NOT NULL DEFAULT 0 CHECK (work_points_done >= 0);

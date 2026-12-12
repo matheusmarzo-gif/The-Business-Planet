@@ -226,14 +226,15 @@ test('scores the maximum of 200 and does not award points without consumers', ()
 
 test('maps residence wellbeing to worker technique across every formula boundary', () => {
   assert.equal(getWorkerTechnique(0), 10);
-  assert.equal(getWorkerTechnique(100), 15);
-  assert.equal(getWorkerTechnique(125), 20);
-  assert.equal(getWorkerTechnique(150), 30);
-  assert.equal(getWorkerTechnique(162), 40);
-  assert.equal(getWorkerTechnique(177), 50);
-  assert.equal(getWorkerTechnique(189), 60);
-  assert.equal(getWorkerTechnique(197), 70);
-  assert.ok(Math.abs(getWorkerTechnique(180) - 52.5) < 1e-12);
+  assert.equal(getWorkerTechnique(50), 15);
+  assert.equal(getWorkerTechnique(100), 20);
+  assert.equal(getWorkerTechnique(125), 30);
+  assert.equal(getWorkerTechnique(150), 40);
+  assert.equal(getWorkerTechnique(162), 50);
+  assert.equal(getWorkerTechnique(177), 60);
+  assert.equal(getWorkerTechnique(189), 70);
+  assert.equal(getWorkerTechnique(197), 80);
+  assert.ok(Math.abs(getWorkerTechnique(180) - 62.5) < 1e-12);
   assert.equal(getWorkerTechnique(-1), 10);
-  assert.equal(getWorkerTechnique(200), 80);
+  assert.equal(getWorkerTechnique(200), 90);
 });

@@ -198,7 +198,7 @@ O apreço é calculado com as rendas médias residenciais e a média salarial
 municipal ponderada pelos moradores, incluindo todas as residências concluídas
 da cidade e considerando as residências desocupadas na média regional de 10
 tiles. Cada construção com trabalhadores (inclusive uma obra) persiste o nível
-mínimo de técnica exigido (10–80; padrão 10). Na alocação diária, cada residência
+mínimo de técnica exigido (10–90; padrão 10). Na alocação diária, cada residência
 só pode oferecer trabalhadores quando sua técnica, derivada do bem-estar, atinge
 o mínimo configurado pela construção. Tanto a distribuição diária quanto a prévia
 de contratação exigem que residência e local de trabalho pertençam à mesma
@@ -1168,8 +1168,8 @@ mapeamento e verificar todas as curvas.
   cálculo e os efeitos efetivamente aplicados pelas leis de Restrição Alimentar
   e Complementação de Renda. O painel residencial usa esses dados no tooltip de
   bem-estar para distinguir a lei ativa do repasse realmente recebido. A técnica
-  residencial vai de 10 a 80; Bn 100, 125, 150, 162, 177, 189, 197 e 200
-  correspondem, respectivamente, às técnicas 15, 20, 30, 40, 50, 60, 70 e 80,
+  residencial vai de 10 a 90; Bn 100, 125, 150, 162, 177, 189, 197 e 200
+  correspondem, respectivamente, às técnicas 20, 30, 40, 50, 60, 70, 80 e 90,
   com interpolação linear entre eles. Os limites de técnica mínima e o SQL que
   calcula a média dos trabalhadores usam a mesma escala.
   Para cada loja concluída, o job registra em `commerce_history` o salário dos
@@ -1565,7 +1565,7 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `POST /api/residential-buildings/:id/complete` | Master | Conclui uma residência instantaneamente. |
 | `DELETE /api/residential-buildings/:id` | Criador da residência | Demole a residência sem confirmação; moradores são transferidos para outras casas concluídas com espaço. Sem capacidade livre, retorna `409 residence_occupied`. |
 | `GET /api/residential-buildings/:id/ownership` | Autenticado | Informa se o usuário é o criador da construção. |
-| `PATCH /api/residential-buildings/:id/work-settings` | Criador; obras e construções não residenciais concluídas | Valida o número fixo de funcionários (0–100 em obras ou 0–máximo após concluídas) ou a meta de Work Points/dia, salário fixo ou C$ por ponto de técnica, jornada (4–14 h) e técnica mínima (10–80); estima a equipe com técnica média atual ou técnica municipal na ausência de empregados e reduz empregados excedentes. Pode ativar a meta automática máxima para produções artesanais/industriais e armazéns/silos; o servidor atualiza a meta na alocação diária a partir dos insumos ou da demanda de transporte do dia anterior. Para escolas, força jornada de 8 horas e modo de equipe/salário fixos; durante um ciclo ativo, rejeita alteração do número desejado de professores, mas permite ajustar o salário ofertado. |
+| `PATCH /api/residential-buildings/:id/work-settings` | Criador; obras e construções não residenciais concluídas | Valida o número fixo de funcionários (0–100 em obras ou 0–máximo após concluídas) ou a meta de Work Points/dia, salário fixo ou C$ por ponto de técnica, jornada (4–14 h) e técnica mínima (10–90); estima a equipe com técnica média atual ou técnica municipal na ausência de empregados e reduz empregados excedentes. Pode ativar a meta automática máxima para produções artesanais/industriais e armazéns/silos; o servidor atualiza a meta na alocação diária a partir dos insumos ou da demanda de transporte do dia anterior. Para escolas, força jornada de 8 horas e modo de equipe/salário fixos; durante um ciclo ativo, rejeita alteração do número desejado de professores, mas permite ajustar o salário ofertado. |
 | `PATCH /api/residential-buildings/:id/school-settings` | Dono da escola | Salva tamanho de turma e QA mínima de alunos/professores; bloqueia mudanças no tamanho enquanto o ciclo estiver ativo, mas permite ajustar a QA mínima dos alunos. |
 | `PATCH /api/residential-buildings/:id/school-cycle` | Dono da escola concluída | Inicia ou interrompe o ciclo. Interromper desativa-o e apaga coortes/progresso em andamento e alocações de QA das turmas. |
 | `PATCH /api/residential-buildings/:id/price` | Dono de loja ou escola | Atualiza preço de venda ou custo da diária escolar, inclusive durante um ciclo ativo. |

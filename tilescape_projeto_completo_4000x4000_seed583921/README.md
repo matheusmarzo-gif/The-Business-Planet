@@ -954,7 +954,7 @@ da cidade sem enviar ao navegador informações privadas de outras construções
 
 Nas construções artesanais, comerciais, fazendas, recursos, indústrias e obras
 em andamento, o dono também pode definir a **Técnica mínima necessária** para
-contratar, de 10 a 80 (padrão 10). Na distribuição diária de empregos, uma
+contratar, de 10 a 90 (padrão 10). Na distribuição diária de empregos, uma
 residência só concorre às vagas se a técnica de seus moradores, calculada a
 partir do bem-estar, alcançar esse mínimo. A simulação de contratação respeita
 o mesmo limite. Quando residência e local de trabalho pertencem ao mesmo jogador,
@@ -1324,11 +1324,11 @@ Os pesos são 12,5 pontos para cada produto básico, 6,25 para cada produto
 intermediário e para cada bem básico, e 3 para cada produto avançado e da cesta
 nobre. Os bens intermediários valem 5 pontos cada, os bens avançados 4 e os
 bens nobres 3, totalizando até 200 pontos. O painel da residência mostra o
-bem-estar e a técnica média dos trabalhadores: 10 × (1 + Bn/200) até Bn 100; 10 ×
-(1,5 + (Bn−100)/50) até 125; 10 × (2 + (Bn−125)/25) até 150; 10 ×
-(3 + (Bn−150)/12) até 162; 10 × (4 + (Bn−162)/15) até 177; 10 ×
-(5 + (Bn−177)/12) até 189; 10 × (6 + (Bn−189)/8) até 197; e 10 ×
-(7 + (Bn−197)/3) até 200. A técnica máxima é 80.
+bem-estar e a técnica média dos trabalhadores: 10 × (1 + Bn/100) até Bn 100; 10 ×
+(2 + (Bn−100)/25) até 125; 10 × (3 + (Bn−125)/25) até 150; 10 ×
+(4 + (Bn−150)/12) até 162; 10 × (5 + (Bn−162)/15) até 177; 10 ×
+(6 + (Bn−177)/12) até 189; 10 × (7 + (Bn−189)/8) até 197; e 10 ×
+(8 + (Bn−197)/3) até 200. A técnica máxima é 90.
 
 A loja vende somente o estoque que tiver (começa em 0; pode ser abastecida por
 um armazém ligado). No histórico do comércio, **Ver cálculo** mostra `RR` e

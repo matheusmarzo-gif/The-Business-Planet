@@ -21,6 +21,7 @@ test('calculates the workforce needed for a daily Work Points target', () => {
 
 test('defaults construction offers to ten workers and completed shops to capacity', () => {
   assert.equal(getInitialDesiredWorkers('shop_milk', 'under_construction'), 10);
+  assert.equal(getInitialDesiredWorkers('chacara', 'under_construction'), 10);
   assert.equal(
     getInitialDesiredWorkers('shop_milk', 'completed'),
     getMaxDesiredWorkers('shop_milk', 'completed'),

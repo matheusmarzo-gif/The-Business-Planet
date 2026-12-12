@@ -6857,7 +6857,10 @@ async function runDailyEmployment(): Promise<boolean> {
                  ELSE building.desired_workers
                END,
                fixed_desired_workers = CASE
-                 WHEN progress.completed THEN LEAST(building.fixed_desired_workers, progress.maximum_workers)
+                 WHEN progress.completed THEN COALESCE(
+                   shop_defaults.desired_workers,
+                   LEAST(building.fixed_desired_workers, progress.maximum_workers)
+                 )
                  ELSE building.fixed_desired_workers
                END,
                wage = CASE
@@ -10781,10 +10784,10 @@ async function createResidentialBuilding(
       `INSERT INTO all_buildings
          (id, building_type, building_number, tile_x, tile_y, city_id, status, completed_at, created_by,
           selected_input_product_id, selected_stock_product_id, wage, work_hours_per_day,
-          desired_workers, price, rent)
+          desired_workers, fixed_desired_workers, price, rent)
        VALUES ($1, $2, $3, $4, $5, $6, $7,
                CASE WHEN $7 = 'completed' THEN clock_timestamp() ELSE NULL END,
-               $8, $9, $10, $11, 8, $12, $13, $14)
+               $8, $9, $10, $11, 8, $12, $12, $13, $14)
        RETURNING ${ALL_BUILDING_COLUMNS}`,
       [
         buildingId,
@@ -10883,7 +10886,7 @@ async function completeResidentialBuilding(
        SET status = 'completed',
            completed_at = clock_timestamp(),
            desired_workers = COALESCE($3, LEAST(desired_workers, $2)),
-           fixed_desired_workers = LEAST(fixed_desired_workers, $2),
+           fixed_desired_workers = COALESCE($3, LEAST(fixed_desired_workers, $2)),
            price = COALESCE($4, price),
            wage = COALESCE($5, wage)
        WHERE id = $1 AND status = 'under_construction'

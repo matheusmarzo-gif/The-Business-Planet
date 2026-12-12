@@ -836,11 +836,14 @@ export function GameMap({
           constructionLabelUpdatesRef.current.set(building.id, updateLabel);
           updateLabel(getProjectedGameTime({ worldTime, serverTime, timeScale }, Date.now()));
         }
-        labelsLayer.addChild(
-          camera.zoom >= BUILDING_TYPE_LABEL_MIN_ZOOM
-            ? createBuildingStatusLabel(statusLabel, definition.name, labelX, labelY)
-            : statusLabel.container,
-        );
+        if (camera.zoom >= BUILDING_TYPE_LABEL_MIN_ZOOM) {
+          labelsLayer.addChild(
+            createBuildingStatusLabel(statusLabel, definition.name, labelX, labelY),
+          );
+        } else {
+          statusLabel.container.position.set(labelX, labelY);
+          labelsLayer.addChild(statusLabel.container);
+        }
         continue;
       }
 

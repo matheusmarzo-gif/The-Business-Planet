@@ -55,8 +55,10 @@ municipal ponderado pelos empregados alocados (com fallback ao salário mínimo
 municipal) e jornada de 8 horas. Ao concluir uma loja, as vagas desejadas passam
 ao limite do catálogo, o salário volta à média municipal atual e o preço inicial
 usa a média anunciada do mesmo produto num raio de 60 tiles, com fallback à
-média municipal e depois ao preço padrão do catálogo. O jogo também possui um
-catálogo de produtos, estoques
+média municipal e depois ao preço padrão do catálogo. A quantidade desejada é
+persistida também como meta fixa para que o processamento diário preserve as
+vagas iniciais mesmo quando ainda não há trabalhadores contratados. O jogo
+também possui um catálogo de produtos, estoques
 persistentes e produção para as construções habilitadas; estoques perecíveis
 sofrem deterioração diária conforme a validade, calculada apenas sobre o estoque
 que já existia antes da produção e das entradas do mesmo dia. Armazéns e silos

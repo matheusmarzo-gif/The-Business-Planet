@@ -8,6 +8,7 @@ export interface WarehouseLogEvent {
   direction: 'in' | 'out';
   wanted: number;
   moved: number;
+  workPoints: number;
   reason: string | null;
   errorDetail?: string | null;
 }
@@ -35,6 +36,7 @@ const REASONS: Record<string, string> = {
 };
 
 const integer = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
+const workPointNumber = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 3 });
 const formatDay = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}/${day.slice(0, 4)}`;
 
 export default function WarehouseLogPanel({ days, events, isLoading, error, onClose }: WarehouseLogPanelProps) {
@@ -64,6 +66,15 @@ export default function WarehouseLogPanel({ days, events, isLoading, error, onCl
             <h2 className="master-heading">
               {formatDay(day)} · Work Points gerados: {integer.format(pointsByDay.get(day) ?? 0)}
             </h2>
+            {events.some((item) => item.day === day) && (
+              <div className="log-row log-header">
+                <span>Atividade</span>
+                <span>Produto</span>
+                <span>Quantidade</span>
+                <span>WP gastos</span>
+                <span>Resultado</span>
+              </div>
+            )}
             {events
               .filter((item) => item.day === day)
               .map((item, index) => {
@@ -81,6 +92,7 @@ export default function WarehouseLogPanel({ days, events, isLoading, error, onCl
                     </span>
                     <span>{isError ? '—' : product?.name ?? item.productId}</span>
                     <span>{isError ? '—' : `${integer.format(item.moved)} de ${integer.format(item.wanted)}`}</span>
+                    <span>{isError ? '—' : `${workPointNumber.format(item.workPoints)} WP`}</span>
                     <span>
                       {isError
                         ? item.errorDetail ?? REASONS.error

@@ -935,12 +935,15 @@ CREATE TABLE IF NOT EXISTS warehouse_transport_log (
   direction TEXT NOT NULL CHECK (direction IN ('in', 'out')),
   wanted INTEGER NOT NULL CHECK (wanted >= 0),
   moved INTEGER NOT NULL CHECK (moved >= 0),
+  work_points DOUBLE PRECISION CHECK (work_points IS NULL OR work_points >= 0),
   reason TEXT,
   error_detail TEXT
 );
 
 ALTER TABLE warehouse_transport_log
-  ADD COLUMN IF NOT EXISTS error_detail TEXT;
+  ADD COLUMN IF NOT EXISTS error_detail TEXT,
+  ADD COLUMN IF NOT EXISTS work_points DOUBLE PRECISION
+    CHECK (work_points IS NULL OR work_points >= 0);
 
 CREATE INDEX IF NOT EXISTS warehouse_transport_log_idx ON warehouse_transport_log (warehouse_id, day DESC);
 CREATE INDEX IF NOT EXISTS warehouse_transport_log_linked_day_idx

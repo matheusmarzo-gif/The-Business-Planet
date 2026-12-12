@@ -8285,6 +8285,7 @@ async function runDailyEmployment(): Promise<boolean> {
         direction: 'in' | 'out';
         wanted: number;
         moved: number;
+        workPoints: number;
         reason: string | null;
         errorDetail: string | null;
       }[] = [];
@@ -8333,6 +8334,7 @@ async function runDailyEmployment(): Promise<boolean> {
             direction: attempt.direction,
             wanted: attempt.wanted,
             moved: attempt.moved,
+            workPoints: getTransportDemand(attempt.productId, attempt.moved),
             reason: attempt.reason,
             errorDetail: null,
           });
@@ -8477,6 +8479,7 @@ async function runDailyEmployment(): Promise<boolean> {
           direction: 'out',
           wanted: 0,
           moved: 0,
+          workPoints: 0,
           reason: 'error',
           errorDetail,
         });
@@ -8683,6 +8686,7 @@ async function runDailyEmployment(): Promise<boolean> {
             direction: attempt.direction,
             wanted: attempt.wanted,
             moved: attempt.moved,
+            workPoints: getTransportDemand(attempt.productId, attempt.moved),
             reason: attempt.reason,
             errorDetail: null,
           });
@@ -8915,16 +8919,16 @@ async function runDailyEmployment(): Promise<boolean> {
       if (transportLogRows.length > 0) {
         await client.query(
           `INSERT INTO warehouse_transport_log
-             (warehouse_id, day, linked_id, linked_type, product_id, direction, wanted, moved, reason, error_detail)
+             (warehouse_id, day, linked_id, linked_type, product_id, direction, wanted, moved, work_points, reason, error_detail)
            SELECT batch.warehouse_id, $1::date, batch.building_id, batch.building_type,
-                  batch.product_id, batch.direction, batch.wanted, batch.moved,
+                  batch.product_id, batch.direction, batch.wanted, batch.moved, batch.work_points,
                   batch.reason, batch.error_detail
            FROM UNNEST(
              $2::uuid[], $3::uuid[], $4::text[], $5::text[], $6::text[],
-             $7::integer[], $8::integer[], $9::text[], $10::text[]
+             $7::integer[], $8::integer[], $9::double precision[], $10::text[], $11::text[]
            ) AS batch(
              warehouse_id, building_id, building_type, product_id, direction,
-             wanted, moved, reason, error_detail
+             wanted, moved, work_points, reason, error_detail
            )`,
           [
             state.day,
@@ -8935,6 +8939,7 @@ async function runDailyEmployment(): Promise<boolean> {
             transportLogRows.map((row) => row.direction),
             transportLogRows.map((row) => row.wanted),
             transportLogRows.map((row) => row.moved),
+            transportLogRows.map((row) => row.workPoints),
             transportLogRows.map((row) => row.reason),
             transportLogRows.map((row) => row.errorDetail),
           ],
@@ -14260,10 +14265,12 @@ async function start() {
         direction: string;
         wanted: number;
         moved: number;
+        work_points: number | null;
         reason: string | null;
         error_detail: string | null;
       }>(
-        `SELECT to_char(day, 'YYYY-MM-DD') AS day, linked_type, product_id, direction, wanted, moved, reason, error_detail
+        `SELECT to_char(day, 'YYYY-MM-DD') AS day, linked_type, product_id, direction,
+                wanted, moved, work_points, reason, error_detail
          FROM warehouse_transport_log
          WHERE warehouse_id = $1
          ORDER BY day DESC, id ASC
@@ -14277,16 +14284,27 @@ async function start() {
       );
       response.json({
         days: days.map((row) => ({ day: row.day, workPoints: row.work_points })),
-        events: events.map((row) => ({
-          day: row.day,
-          buildingType: row.linked_type,
-          productId: row.product_id,
-          direction: row.direction,
-          wanted: row.wanted,
-          moved: row.moved,
-          reason: row.reason,
-          errorDetail: row.error_detail,
-        })),
+        events: events.map((row) => {
+          const workPoints =
+            row.work_points ??
+            (row.moved > 0 ? getTransportDemand(row.product_id, row.moved) : 0);
+          if (!Number.isFinite(workPoints)) {
+            throw new Error(
+              `Não foi possível calcular Work Points para o produto ${row.product_id} no histórico do armazém.`,
+            );
+          }
+          return {
+            day: row.day,
+            buildingType: row.linked_type,
+            productId: row.product_id,
+            direction: row.direction,
+            wanted: row.wanted,
+            moved: row.moved,
+            workPoints,
+            reason: row.reason,
+            errorDetail: row.error_detail,
+          };
+        }),
       });
     })().catch((error: unknown) => {
       console.error('Não foi possível consultar o histórico do armazém:', error);
@@ -15598,10 +15616,11 @@ async function start() {
           );
         }
         failureStage = 'recording_transfer_history';
+        const workPoints = getTransportDemand(productId, quantity as number);
         await client.query(
           `INSERT INTO warehouse_transport_log
-             (warehouse_id, day, linked_id, linked_type, product_id, direction, wanted, moved, reason)
-           VALUES ($1, $2::date, $3, $4, $5, 'in', $6, $6, NULL)`,
+             (warehouse_id, day, linked_id, linked_type, product_id, direction, wanted, moved, work_points, reason)
+           VALUES ($1, $2::date, $3, $4, $5, 'in', $6, $6, $7, NULL)`,
           [
             request.params.id,
             result.quote.day,
@@ -15609,10 +15628,10 @@ async function start() {
             result.quote.destinationType,
             productId,
             quantity,
+            workPoints,
           ],
         );
         failureStage = 'registering_transport_work_points';
-        const workPoints = getTransportDemand(productId, quantity as number);
         await logWarehouseDemand(client, request.params.id, result.quote.day, workPoints);
         failureStage = 'committing_transaction';
         await client.query('COMMIT');

@@ -14423,6 +14423,7 @@ async function start() {
       }
       const { rows: events } = await pool.query<{
         day: string;
+        linked_id: string;
         linked_type: string;
         product_id: string;
         direction: string;
@@ -14441,7 +14442,7 @@ async function start() {
         reason: string | null;
         error_detail: string | null;
       }>(
-        `SELECT to_char(day, 'YYYY-MM-DD') AS day, linked_type, product_id, direction,
+        `SELECT to_char(day, 'YYYY-MM-DD') AS day, linked_id, linked_type, product_id, direction,
                 wanted, moved, work_points, phase, source_id, source_type,
                 destination_id, destination_type, source_stock_before, source_stock_after,
                 destination_stock_before, destination_stock_after, reason, error_detail
@@ -14469,6 +14470,7 @@ async function start() {
           }
           return {
             day: row.day,
+            linkedId: row.linked_id,
             buildingType: row.linked_type,
             productId: row.product_id,
             direction: row.direction,

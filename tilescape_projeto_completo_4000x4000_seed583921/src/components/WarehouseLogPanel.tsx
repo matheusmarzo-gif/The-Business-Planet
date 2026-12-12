@@ -3,6 +3,7 @@ import { RESIDENCES, type ResidenceType } from '../types/residence';
 
 export interface WarehouseLogEvent {
   day: string;
+  linkedId?: string | null;
   buildingType: string;
   productId: string;
   direction: 'in' | 'out';
@@ -107,8 +108,19 @@ export default function WarehouseLogPanel({ days, events, isLoading, error, onCl
                 const product = PRODUCTS.find((entry) => entry.id === item.productId);
                 const isError = item.reason === 'error';
                 const building = RESIDENCES[item.buildingType as ResidenceType]?.name ?? item.buildingType;
+                const isLegacyGalpaoSupply =
+                  item.phase === 'galpao_to_production' &&
+                  Boolean(item.linkedId) &&
+                  item.sourceId === item.destinationId;
                 const route =
-                  item.sourceType && item.destinationType
+                  item.phase === 'galpao_to_production' && item.linkedId
+                    ? {
+                        sourceType: item.sourceType ?? 'galpao',
+                        sourceId: item.sourceId,
+                        destinationType: item.buildingType,
+                        destinationId: item.linkedId,
+                      }
+                    : item.sourceType && item.destinationType
                     ? {
                         sourceType: item.sourceType,
                         sourceId: item.sourceId,
@@ -116,14 +128,19 @@ export default function WarehouseLogPanel({ days, events, isLoading, error, onCl
                         destinationId: item.destinationId,
                       }
                     : null;
+                const sourceStockBefore =
+                  typeof item.sourceStockBefore === 'number' ? item.sourceStockBefore : null;
+                const sourceStockAfter =
+                  typeof item.sourceStockAfter === 'number' ? item.sourceStockAfter : null;
+                const hasSourceBalance = sourceStockBefore !== null && sourceStockAfter !== null;
                 const balances =
-                  typeof item.sourceStockBefore === 'number' &&
-                  typeof item.sourceStockAfter === 'number' &&
+                  !isLegacyGalpaoSupply &&
+                  hasSourceBalance &&
                   typeof item.destinationStockBefore === 'number' &&
                   typeof item.destinationStockAfter === 'number'
                     ? {
-                        sourceBefore: item.sourceStockBefore,
-                        sourceAfter: item.sourceStockAfter,
+                        sourceBefore: sourceStockBefore,
+                        sourceAfter: sourceStockAfter,
                         destinationBefore: item.destinationStockBefore,
                         destinationAfter: item.destinationStockAfter,
                       }
@@ -152,7 +169,15 @@ export default function WarehouseLogPanel({ days, events, isLoading, error, onCl
                     <span>{isError ? '—' : `${integer.format(item.moved)} de ${integer.format(item.wanted)}`}</span>
                     <span>{isError ? '—' : `${workPointNumber.format(item.workPoints)} WP`}</span>
                     <span className="log-balances">
-                      {balances && route
+                      {isLegacyGalpaoSupply &&
+                      route &&
+                      sourceStockBefore !== null &&
+                      sourceStockAfter !== null
+                        ? <>
+                            <span>{getBuildingLabel(route.sourceType, route.sourceId)}: {integer.format(sourceStockBefore)} → {integer.format(sourceStockAfter)}</span>
+                            <span>Saldo de destino incorreto no registro original</span>
+                          </>
+                        : balances && route
                         ? <>
                             <span>{getBuildingLabel(route.sourceType, route.sourceId)}: {integer.format(balances.sourceBefore)} → {integer.format(balances.sourceAfter)}</span>
                             <span>{getBuildingLabel(route.destinationType, route.destinationId)}: {integer.format(balances.destinationBefore)} → {integer.format(balances.destinationAfter)}</span>

@@ -22,6 +22,7 @@ import {
   getMaxWorkPointsMode,
   getResidentialBuildingName,
   isWarehouseExtension,
+  supportsProductionHistory,
   type ResidentialBuilding,
   type ResidenceType,
 } from '../types/residence';
@@ -1128,8 +1129,7 @@ export default function ResidencePanel({
             Ver concorrência
           </button>
         )}
-      {( ['farm', 'resource', 'fishery', 'workshop', 'industry'].includes(definition.kind) ||
-          Boolean(definition.selectableOutputProducts)) &&
+      {supportsProductionHistory(building.type) &&
         !isWarehouseExtension(building.type) &&
         building.status === 'completed' && (
         <button type="button" className="warehouse-open" onClick={onOpenProductionHistory}>

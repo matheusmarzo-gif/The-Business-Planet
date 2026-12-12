@@ -15,6 +15,7 @@ import {
   planConstructionMaterialWithdrawals,
   RESIDENCES,
   SHOP_TYPES,
+  supportsProductionHistory,
   supportsLocalDemand,
 } from './residence.js';
 import { getStockCapacity } from './stockCapacity.js';
@@ -42,6 +43,15 @@ test('allows local demand only for artisanal, commercial, resource, and industri
     [false, false],
   );
   assert.equal(supportsLocalDemand('industry', 'galpao'), false);
+});
+
+test('supports production history for rural fixed-output residences', () => {
+  assert.deepEqual(
+    ['chacara', 'casa_rural', 'carvoaria_rural', 'ferramentaria_rural']
+      .map(supportsProductionHistory),
+    [true, true, true, true],
+  );
+  assert.equal(supportsProductionHistory('shop_rice'), false);
 });
 
 test('allows every catalog construction in the database building type constraint', async () => {

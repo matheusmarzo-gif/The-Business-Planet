@@ -1513,7 +1513,7 @@ Jogadores que não são Master têm o botão **Resetar conta** na barra superior
 
 ## Histórico de produção
 
-Fazendas, recursos e construções artesanais concluídas têm o botão **Histórico de produção**, com os últimos 30 dias: Work Points gerados, unidades produzidas, unidades enviadas ao armazém e eficiência (penalidade de Ferramentas ou, nas fazendas, a relação entre os Work Points do dia e os 1.000 necessários).
+Fazendas, recursos, construções artesanais e residências produtivas concluídas — Chácara, Casa Rural, Carvoaria Rural e Ferramentaria Rural — têm o botão **Histórico de produção**, com os últimos 30 dias: Work Points gerados, unidades produzidas, unidades enviadas ao armazém e eficiência (penalidade de Ferramentas ou, nas fazendas, a relação entre os Work Points do dia e os 1.000 necessários).
 
 ## Histórico do comércio
 

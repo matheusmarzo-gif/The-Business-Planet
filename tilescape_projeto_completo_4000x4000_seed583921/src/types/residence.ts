@@ -677,6 +677,24 @@ export function getResidenceDefinition(type: string): ResidenceDefinition | null
   return Object.prototype.hasOwnProperty.call(RESIDENCES, type) ? RESIDENCES[type as ResidenceType] : null;
 }
 
+const PRODUCTION_HISTORY_KINDS: readonly BuildingKind[] = [
+  'farm',
+  'resource',
+  'fishery',
+  'workshop',
+  'industry',
+];
+
+export function supportsProductionHistory(type: string): boolean {
+  const definition = getResidenceDefinition(type);
+  return Boolean(
+    definition &&
+      (PRODUCTION_HISTORY_KINDS.includes(definition.kind) ||
+        definition.selectableOutputProducts ||
+        (definition.production && definition.stockProductId)),
+  );
+}
+
 export function isStorageBuilding(type: string): boolean {
   return getResidenceDefinition(type)?.kind === 'warehouse';
 }

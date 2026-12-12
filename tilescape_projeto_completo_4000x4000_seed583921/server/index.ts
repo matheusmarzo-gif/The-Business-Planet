@@ -61,6 +61,7 @@ import {
   parseWorkSettings,
   getMaxWorkPointsMode,
   getResidentialBuildingName,
+  supportsProductionHistory,
   RESIDENCES,
   RESIDENCE_STATS,
   MAX_RENT,
@@ -8081,14 +8082,8 @@ async function runDailyEmployment(): Promise<boolean> {
         ...galpaoRows.map((galpao) => galpao.warehouse_id),
       ])];
       const activeTransportBuildingTypes = Object.entries(RESIDENCES)
-        .filter(([, definition]) =>
-          definition.kind === 'farm' ||
-          definition.kind === 'fishery' ||
-          definition.kind === 'resource' ||
-          definition.kind === 'workshop' ||
-          definition.kind === 'industry' ||
-          definition.kind === 'shop' ||
-          Boolean(definition.selectableOutputProducts),
+        .filter(([type, definition]) =>
+          definition.kind === 'shop' || supportsProductionHistory(type),
         )
         .map(([type]) => type);
       type ActiveBuildingRow = {

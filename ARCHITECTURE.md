@@ -1447,7 +1447,8 @@ mapeamento e verificar todas as curvas.
   serem processados, o sistema executa primeiro os coletores ativos e depois os
   fornecedores ativos. Cada automação considera construções concluídas do mesmo
   dono cujo centro esteja no raio de 60 tiles, inclusive as que não têm vínculo
-  com aquele depósito; atualiza o estado em memória compartilhada entre
+  com aquele depósito, incluindo residências com produção e produto de estoque
+  fixo; atualiza o estado em memória compartilhada entre
   depósitos para evitar recolhas ou abastecimentos duplicados. O coletor
   reutiliza as regras de envio da produção principal e as restrições de produto
   do silo. O fornecedor existe apenas no armazém e reutiliza as regras de

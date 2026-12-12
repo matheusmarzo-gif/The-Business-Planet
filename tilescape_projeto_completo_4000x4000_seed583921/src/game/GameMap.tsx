@@ -758,6 +758,10 @@ export function GameMap({
       const labelY = camera.y + (building.y - 0.35) * tilePixels;
       const isSummary = isResidentialBuildingSummary(building);
       const isConstruction = building.status === 'under_construction';
+      const hasNoShopEmployees = !isSummary &&
+        !isConstruction &&
+        definition.kind === 'shop' &&
+        building.employed === 0;
       const productionRule = !isSummary && !isConstruction
         ? getProductionRuleForBuilding(building.type, building.selectedOutputProductId)
         : undefined;
@@ -778,14 +782,14 @@ export function GameMap({
               freeSpace: productionRule.batchSize ?? 1,
             }));
 
-      if (isConstruction || hasNoInputsOrStock) {
-        const statusStyle = isConstruction
+      if (isConstruction || hasNoShopEmployees || hasNoInputsOrStock) {
+        const statusStyle = isConstruction || hasNoShopEmployees
           ? { background: 0x4ade80, border: 0xfacc15, text: 0x111111 }
           : { background: 0xffd83d, border: 0xc084fc, text: 0xc11f32 };
         let initialText = 'ALERTA';
         let withClock = false;
-        if (isConstruction) {
-          initialText = 'Calculando...';
+        if (isConstruction || hasNoShopEmployees) {
+          initialText = hasNoShopEmployees ? 'Sem mão de obra!' : 'Calculando...';
           if (!isSummary) {
             const workers = getWorkPointWorkerCount(
               building.status,
@@ -793,9 +797,9 @@ export function GameMap({
               definition.fixedResidentWorkers === true,
               building.occupants,
             );
-            if (workers === 0) {
+            if (isConstruction && workers === 0) {
               initialText = 'Sem mão de obra!';
-            } else {
+            } else if (isConstruction) {
               withClock = true;
               initialText = 'Sincronizando relógio...';
             }

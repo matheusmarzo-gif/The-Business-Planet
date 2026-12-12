@@ -1434,12 +1434,21 @@ export function calculateShopCompetition(
   const anchorShop = shops.find((shop) => shop.id === anchorShopId);
   if (!anchorShop) throw new Error(`A loja ${anchorShopId} não está disponível para concorrência.`);
   const radius = GAME_RULES.consumption.distance.radiusTiles;
-  const competingShops = shops.filter(
-    (shop) =>
-      shop.cityId === anchorShop.cityId &&
-      shop.productId === anchorShop.productId &&
-      getDistanceBetweenBuildings(anchorShop, shop) <= radius,
-  );
+  const competingShops = shops
+    .filter(
+      (shop) =>
+        shop.cityId === anchorShop.cityId &&
+        shop.productId === anchorShop.productId &&
+        getDistanceBetweenBuildings(anchorShop, shop) <= radius,
+    )
+    .sort((first, second) => {
+      const firstIsAnchor = first.id === anchorShopId;
+      const secondIsAnchor = second.id === anchorShopId;
+      if (firstIsAnchor !== secondIsAnchor) return firstIsAnchor ? -1 : 1;
+      return getDistanceBetweenBuildings(anchorShop, first) -
+        getDistanceBetweenBuildings(anchorShop, second) ||
+        first.id.localeCompare(second.id);
+    });
   const rowsByShop = calculateShopCompetitionRows(
     new Set(competingShops.map((shop) => shop.id)),
     shops,

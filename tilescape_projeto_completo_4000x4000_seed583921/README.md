@@ -276,6 +276,8 @@ concluídas da mesma cidade que vendem o mesmo produto e estão a até 60 tiles 
 loja selecionada. **Oferta** é o menor valor entre o estoque atual e a
 capacidade diária de venda calculada pelos funcionários e Work Points.
 **Dono** mostra o nome do jogador proprietário de cada loja.
+As lojas aparecem por distância crescente da loja selecionada, que fica sempre
+em primeiro lugar.
 **Benefício médio** é a média ponderada pelo número de empregados de cada
 residência no raio de cada loja. **Demanda potencial** usa os consumidores
 empregados e a demanda base diária por pessoa. Em cada residência, a
@@ -324,8 +326,9 @@ Cada tipo de construção de um jogador recebe numeração romana individual
 (por exemplo, Loja de Arroz I e Loja de Arroz II). O nome aparece no painel de
 detalhes. No mapa, construções em andamento mostram uma contagem regressiva
 estimada com base no relógio e na velocidade atuais do mundo; sem trabalhadores,
-a etiqueta informa **Sem mão de obra!**. Construções sem insumos locais para um
-lote de produção e lojas sem estoque mostram **ALERTA**. Nos demais casos, a
+a etiqueta informa **Sem mão de obra!**. Lojas sem funcionários usam a mesma
+etiqueta. Construções sem insumos locais para um lote de produção e lojas sem
+estoque mostram **ALERTA** quando têm mão de obra. Nos demais casos, a
 etiqueta mostra o nome do jogador somente para ele; a partir do zoom 3 (de 6),
 uma segunda etiqueta abaixo informa o tipo da construção. A velocidade exibida
 no relógio do jogo acompanha a configuração atual do servidor. Na aba

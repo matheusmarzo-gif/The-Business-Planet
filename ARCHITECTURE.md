@@ -260,6 +260,8 @@ em **Ver concorrência**. A Oferta total soma a oferta efetiva de cada loja
 (mínimo entre estoque e capacidade de venda). O preço ponderado usa, para cada
 loja, o mínimo entre sua oferta e demanda potencial como peso. A resposta contém
 somente totais agregados e não exige que o jogador seja dono da construção.
+Na tabela **Ver concorrência**, a loja consultada aparece primeiro e as demais
+são ordenadas por distância crescente entre os centros das construções.
 **Bem-estar médio** usa a contribuição total do produto calculada pelo mesmo
 helper de consumo residencial, incluindo substituições entre itens da cesta, a
 partir do consumo dos últimos 30 dias. O valor é ponderado pelo número de
@@ -1873,11 +1875,13 @@ obtido de `neon_auth."user"` e aparece no painel de detalhes. A etiqueta de uma
 obra do próprio jogador mostra a ETA calculada com os Work Points diários da
 equipe e o tempo restante até os ciclos diários, convertidos pela velocidade
 atual do relógio global; a contagem é atualizada localmente a cada segundo. Sem
-trabalhadores, a etiqueta informa **Sem mão de obra!**. Construções produtivas
-sem estoque local suficiente para os insumos obrigatórios de um lote e lojas
-sem produtos em estoque mostram **ALERTA**. Nos demais casos, a etiqueta mostra
-o nome do jogador. A partir do zoom 3 (de 6), uma segunda etiqueta abaixo
-identifica o tipo de construção. O servidor envia a cada socket apenas um
+trabalhadores, a etiqueta informa **Sem mão de obra!**. Lojas sem funcionários
+mostram a mesma etiqueta e formatação. Construções produtivas sem estoque local
+suficiente para os insumos obrigatórios de um lote e lojas sem produtos em
+estoque mostram **ALERTA**; nas lojas, essa etiqueta é usada quando há mão de
+obra. Nos demais casos, a etiqueta mostra o nome do jogador. A partir do zoom 3
+(de 6), uma segunda etiqueta abaixo identifica o tipo de construção. O servidor
+envia a cada socket apenas um
 booleano de propriedade para controlar as etiquetas; o ID interno do
 proprietário é removido antes da transmissão ao navegador. **Visualizar** no
 painel contábil centraliza a câmera e seleciona a construção pelo ID recebido.

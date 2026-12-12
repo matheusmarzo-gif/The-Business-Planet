@@ -349,3 +349,59 @@ test('calculates weighted benefits and uncapped potential demand from fractional
     ) < 1e-10,
   );
 });
+
+test('orders competing shops by distance and keeps the selected shop first', () => {
+  const shops = [
+    {
+      id: 'farther',
+      cityId: 'city-a',
+      productId: 'rice',
+      type: 'shop_rice' as const,
+      buildingNumber: 3,
+      ownerName: 'Jogador Três',
+      x: 30,
+      y: 10,
+      price: 1,
+      stock: 5,
+      capacity: 5,
+    },
+    {
+      id: 'selected',
+      cityId: 'city-a',
+      productId: 'rice',
+      type: 'shop_rice' as const,
+      buildingNumber: 1,
+      ownerName: 'Jogador Um',
+      x: 10,
+      y: 10,
+      price: 1,
+      stock: 5,
+      capacity: 5,
+    },
+    {
+      id: 'nearer',
+      cityId: 'city-a',
+      productId: 'rice',
+      type: 'shop_rice' as const,
+      buildingNumber: 2,
+      ownerName: 'Jogador Dois',
+      x: 14,
+      y: 10,
+      price: 1,
+      stock: 5,
+      capacity: 5,
+    },
+  ];
+  const summary = calculateShopCompetition(
+    'selected',
+    shops,
+    [],
+    new Map([['rice', 0.03]]),
+    new Map(CONSUMPTION_PRODUCT_IDS.map((productId) => [
+      getCityProductKey('city-a', productId),
+      1,
+    ])),
+  );
+
+  assert.deepEqual(summary.shops.map((shop) => shop.id), ['selected', 'nearer', 'farther']);
+});

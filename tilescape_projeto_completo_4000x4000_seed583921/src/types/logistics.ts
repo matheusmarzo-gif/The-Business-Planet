@@ -716,6 +716,9 @@ export function planWarehouseExtensionSupply(
   if (!definition || !isWarehouseExtension(extension.type)) {
     throw new RangeError('O abastecimento exige uma extensão de armazém.');
   }
+  const supplyDestinations = destinations.filter(
+    (destination) => !isWarehouseExtension(destination.type),
+  );
   return planTransfersDetailed(
     {
       stock: new Map(Object.entries(extension.inputStocks ?? {})),
@@ -725,7 +728,7 @@ export function planWarehouseExtensionSupply(
       workPoints: Math.max(0, workPoints),
       allowedProductIds: definition.allowedStorageProductIds,
     },
-    destinations,
+    supplyDestinations,
     { collectProduction: false, supplyDemand: true },
   );
 }

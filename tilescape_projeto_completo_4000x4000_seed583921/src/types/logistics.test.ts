@@ -448,6 +448,34 @@ test('a linked Galpão supplies nearby production demand while active collection
   assert.equal(galpao.galpaoCollectActive, true);
 });
 
+test('Galpão supply excludes itself and other storage extensions as destinations', () => {
+  const sourceGalpao = {
+    buildingId: 'source-galpao',
+    type: 'galpao' as const,
+    stock: 0,
+    inputStocks: { wood: 113 },
+  };
+  const factory = {
+    buildingId: 'factory',
+    type: 'furniture_factory' as const,
+    stock: 0,
+    inputStocks: { wood: 0 },
+    stockLevels: { 'input:wood': 4 },
+  };
+  const plan = planWarehouseExtensionSupply(
+    sourceGalpao,
+    [
+      sourceGalpao,
+      { buildingId: 'other-galpao', type: 'galpao', stock: 0, inputStocks: { wood: 0 } },
+      factory,
+    ],
+    100_000,
+  );
+
+  assert.ok(plan.transfers.some((transfer) => transfer.buildingId === 'factory'));
+  assert.ok(plan.attempts.every((attempt) => attempt.buildingId === 'factory'));
+});
+
 test('active Galpão collection is limited by its capacity, accepted materials, and warehouse Work Points', () => {
   const plan = planWarehouseExtensionCollection(
     {

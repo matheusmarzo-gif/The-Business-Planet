@@ -806,7 +806,9 @@ mapeamento e verificar todas as curvas.
   sobretaxa por distância. O estoque fica disponível para construções dentro do
   raio do armazém vinculado: antes da coleta ativa, esse armazém também pode
   usar os materiais guardados no Galpão para abastecer as demandas das
-  construções produtivas próximas, debitando seus próprios Work Points. Isso
+  construções produtivas próximas, debitando seus próprios Work Points. O
+  abastecimento exclui todos os Galpões para não tentar transferir estoque para
+  si mesmo ou para outra extensão de armazenamento. Isso
   independe da opção de coleta ativa. O Galpão não é um armazém comercial; seu
   estoque é oferecido e vendido pelas configurações do armazém vinculado. A
   demolição do armazém ligado é bloqueada até

@@ -3,6 +3,8 @@ import test from 'node:test';
 import {
   allocateWorkers,
   allocateWorkersWithIndividualCandidates,
+  getMaxDesiredWorkers,
+  getInitialDesiredWorkers,
   getSameOwnerWorkBenefitTier,
   getTechniqueAdjustedWage,
   getWorkersForWorkPoints,
@@ -15,6 +17,15 @@ test('calculates the workforce needed for a daily Work Points target', () => {
   assert.equal(getWorkersForWorkPoints(1000, 8, 15, 30), 7);
   assert.equal(getWorkersForWorkPoints(1000, 8, 15, 5), 5);
   assert.equal(getWorkersForWorkPoints(0, 8, 15, 30), 0);
+});
+
+test('defaults construction offers to ten workers and completed shops to capacity', () => {
+  assert.equal(getInitialDesiredWorkers('shop_milk', 'under_construction'), 10);
+  assert.equal(
+    getInitialDesiredWorkers('shop_milk', 'completed'),
+    getMaxDesiredWorkers('shop_milk', 'completed'),
+  );
+  assert.equal(getInitialDesiredWorkers('warehouse', 'completed'), 0);
 });
 
 test('accepts the updated maximum worker technique', () => {

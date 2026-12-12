@@ -110,14 +110,19 @@ function getCumulativeBasketCosts(
 }
 
 export function getInitialShopPrice(
-  ownerAverage: number | null,
+  nearbyAverage: number | null,
   cityAverage: number | null,
 ): number {
-  const referencePrice = ownerAverage ?? cityAverage ?? DEFAULT_SHOP_PRICE;
-  if (!Number.isFinite(referencePrice) || referencePrice < MIN_SHOP_PRICE) {
-    return DEFAULT_SHOP_PRICE;
+  for (const referencePrice of [nearbyAverage, cityAverage]) {
+    if (
+      referencePrice !== null &&
+      Number.isFinite(referencePrice) &&
+      referencePrice >= MIN_SHOP_PRICE
+    ) {
+      return roundCurrency(referencePrice);
+    }
   }
-  return roundCurrency(referencePrice);
+  return DEFAULT_SHOP_PRICE;
 }
 
 export interface SalesShop {

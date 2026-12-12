@@ -281,6 +281,16 @@ export function getMaxDesiredWorkers(
   return getResidenceDefinition(type)?.maxWorkers ?? 0;
 }
 
+export function getInitialDesiredWorkers(
+  type: ResidenceType,
+  status: ResidentialBuildingStatus,
+): number {
+  const definition = getResidenceDefinition(type);
+  if (!definition) throw new RangeError(`Tipo de construção inválido: ${type}`);
+  if (status === 'under_construction') return 10;
+  return definition.kind === 'shop' ? definition.maxWorkers : 0;
+}
+
 export function getEmploymentSummary(workplaces: EmploymentSummaryWorkplace[]): EmploymentSummary {
   let employed = 0;
   let jobOffers = 0;

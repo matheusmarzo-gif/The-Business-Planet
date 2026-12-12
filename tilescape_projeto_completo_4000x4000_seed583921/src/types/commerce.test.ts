@@ -16,12 +16,16 @@ import {
   NOBLE_BASKET_PRODUCT_IDS,
 } from './commerceDemand.js';
 
-test('prefers the owner average when initializing a shop price', () => {
+test('prefers the nearby market average when initializing a shop price', () => {
   assert.equal(getInitialShopPrice(27.456, 13), 27.46);
 });
 
-test('uses the city average when the owner has no similar shop', () => {
+test('uses the city average when the nearby market has no matching shop', () => {
   assert.equal(getInitialShopPrice(null, 13.456), 13.46);
+});
+
+test('uses the city average when the nearby average is invalid', () => {
+  assert.equal(getInitialShopPrice(0, 13.456), 13.46);
 });
 
 test('uses the default when no completed similar shop exists', () => {

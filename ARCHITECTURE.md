@@ -50,7 +50,13 @@ Todos os jogadores autenticados podem iniciar as construções do catálogo nas
 respectivas zonas e ao lado de estradas; o primeiro armazém de cada jogador é
 gratuito e instantâneo,
 e as obras regulares progridem por Work Points. A conta master pode concluí-las
-instantaneamente. O jogo também possui um catálogo de produtos, estoques
+instantaneamente. Uma obra nova oferece inicialmente 10 vagas, salário médio
+municipal ponderado pelos empregados alocados (com fallback ao salário mínimo
+municipal) e jornada de 8 horas. Ao concluir uma loja, as vagas desejadas passam
+ao limite do catálogo, o salário volta à média municipal atual e o preço inicial
+usa a média anunciada do mesmo produto num raio de 60 tiles, com fallback à
+média municipal e depois ao preço padrão do catálogo. O jogo também possui um
+catálogo de produtos, estoques
 persistentes e produção para as construções habilitadas; estoques perecíveis
 sofrem deterioração diária conforme a validade, calculada apenas sobre o estoque
 que já existia antes da produção e das entradas do mesmo dia. Armazéns e silos

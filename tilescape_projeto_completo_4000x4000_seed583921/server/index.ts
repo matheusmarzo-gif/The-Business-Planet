@@ -178,6 +178,7 @@ import {
   getAverageIncomes,
   getDailyWorkPoints,
   getEmploymentSummary,
+  getInitialDesiredWorkers,
   getMaxDesiredWorkers,
   getTechniqueAdjustedWage,
   getWorkPointWorkerCount,
@@ -2441,6 +2442,93 @@ async function recordPlayerInvestment(
   );
 }
 
+async function getCityAverageWage(client: PoolClient, cityId: string): Promise<number> {
+  const { rows } = await client.query<{ average_wage: number }>(
+    `SELECT COALESCE(
+              (SELECT SUM(assignment.count * workplace.wage)
+                        / NULLIF(SUM(assignment.count), 0)
+               FROM job_assignments assignment
+               JOIN all_buildings workplace ON workplace.id = assignment.workplace_id
+               WHERE workplace.city_id = city.id),
+              city.minimum_wage
+            )::float8 AS average_wage
+     FROM city_assemblies city
+     WHERE city.id = $1`,
+    [cityId],
+  );
+  if (!rows[0]) throw new Error(`A cidade ${cityId} não foi encontrada.`);
+  return rows[0].average_wage;
+}
+
+async function getShopCompletionDefaults(
+  client: PoolClient,
+  building: {
+    id: string;
+    type: ResidenceType;
+    cityId: string;
+    tileX: number;
+    tileY: number;
+    selectedStockProductId: string | null;
+  },
+): Promise<{ desiredWorkers: number; wage: number; price: number }> {
+  const definition = getResidenceDefinition(building.type);
+  if (!definition || definition.kind !== 'shop') {
+    throw new Error(`A construção ${building.id} não é uma loja válida.`);
+  }
+  const productId = getSelectedOutputProductId(
+    definition.type,
+    building.selectedStockProductId,
+  );
+  if (!productId) {
+    throw new Error(`A loja ${building.id} não possui um produto de saída configurado.`);
+  }
+
+  const comparableShopTypes = SHOP_TYPES.filter(
+    (shopType) => getSelectedOutputProductId(shopType, null) === productId,
+  );
+  const comparableShops = comparableShopTypes.map((shopType) => RESIDENCES[shopType]);
+  const centerX = building.tileX + definition.width / 2;
+  const centerY = building.tileY + definition.height / 2;
+  const { rows } = await client.query<{
+    nearby_average: number | null;
+    city_average: number | null;
+  }>(
+    `SELECT
+       (SELECT AVG(shop.price)::float8
+        FROM all_buildings shop
+        JOIN UNNEST($1::text[], $2::float8[], $3::float8[])
+          AS comparable(building_type, width, height)
+          ON comparable.building_type = shop.building_type
+        WHERE shop.status = 'completed'
+          AND POWER(shop.tile_x + comparable.width / 2 - $4::float8, 2)
+            + POWER(shop.tile_y + comparable.height / 2 - $5::float8, 2) <= $6::float8
+       ) AS nearby_average,
+       (SELECT AVG(shop.price)::float8
+        FROM all_buildings shop
+        WHERE shop.status = 'completed'
+          AND shop.city_id = $7
+          AND shop.building_type = ANY($1::text[])
+       ) AS city_average`,
+    [
+      comparableShopTypes,
+      comparableShops.map((shop) => shop.width),
+      comparableShops.map((shop) => shop.height),
+      centerX,
+      centerY,
+      WORKER_SEARCH_RADIUS * WORKER_SEARCH_RADIUS,
+      building.cityId,
+    ],
+  );
+  return {
+    desiredWorkers: getInitialDesiredWorkers(definition.type, 'completed'),
+    wage: await getCityAverageWage(client, building.cityId),
+    price: getInitialShopPrice(
+      rows[0]?.nearby_average ?? null,
+      rows[0]?.city_average ?? null,
+    ),
+  };
+}
+
 async function getStockCapacityUpgradeQuotes(
   client: PoolClient,
   building: ResidentialBuildingRow,
@@ -2449,24 +2537,11 @@ async function getStockCapacityUpgradeQuotes(
   const definition = getResidenceDefinition(building.building_type);
   if (!definition) throw new Error(`Tipo de construção inválido: ${building.building_type}`);
   const productUnitCosts = await getEstimatedMaterialUnitCosts(client, userId);
-  const { rows: salaryRows } = await client.query<{ average_salary: number }>(
-    `SELECT COALESCE(
-              (SELECT SUM(assignment.count * workplace.wage)
-                        / NULLIF(SUM(assignment.count), 0)
-               FROM job_assignments assignment
-               JOIN all_buildings workplace ON workplace.id = assignment.workplace_id
-               WHERE workplace.city_id = city.id),
-              city.minimum_wage
-            )::float8 AS average_salary
-     FROM city_assemblies city
-     WHERE city.id = $1`,
-    [building.city_id],
-  );
-  if (!salaryRows[0]) throw new Error(`A cidade ${building.city_id} não foi encontrada.`);
+  const averageWage = await getCityAverageWage(client, building.city_id);
   const expectedConstructionCost = getExpectedConstructionCost(
     definition,
     productUnitCosts,
-    salaryRows[0].average_salary,
+    averageWage,
   );
   return getStockCapacitySlots(
     definition,
@@ -6742,6 +6817,29 @@ async function runDailyEmployment(): Promise<boolean> {
         });
         changed = true;
       }
+      const completedSites = constructionUpdates.filter((update) => update.completed);
+      const shopCompletionDefaults: Array<{
+        id: string;
+        desiredWorkers: number;
+        wage: number;
+        price: number;
+      }> = [];
+      for (const update of completedSites) {
+        const site = workplacesById.get(update.id);
+        if (!site) {
+          throw new Error(`A obra ${update.id} não foi encontrada no processamento diário.`);
+        }
+        if (RESIDENCES[site.building_type].kind !== 'shop') continue;
+        const defaults = await getShopCompletionDefaults(client, {
+          id: site.id,
+          type: site.building_type,
+          cityId: site.city_id,
+          tileX: site.tile_x,
+          tileY: site.tile_y,
+          selectedStockProductId: site.selected_stock_product_id,
+        });
+        shopCompletionDefaults.push({ id: site.id, ...defaults });
+      }
       if (constructionUpdates.length > 0) {
         await client.query(
           `UPDATE all_buildings building
@@ -6752,26 +6850,47 @@ async function runDailyEmployment(): Promise<boolean> {
                  ELSE building.completed_at
                END,
                desired_workers = CASE
-                 WHEN progress.completed THEN LEAST(building.desired_workers, progress.maximum_workers)
+                 WHEN progress.completed THEN COALESCE(
+                   shop_defaults.desired_workers,
+                   LEAST(building.desired_workers, progress.maximum_workers)
+                 )
                  ELSE building.desired_workers
                END,
                fixed_desired_workers = CASE
                  WHEN progress.completed THEN LEAST(building.fixed_desired_workers, progress.maximum_workers)
                  ELSE building.fixed_desired_workers
+               END,
+               wage = CASE
+                 WHEN progress.completed THEN COALESCE(shop_defaults.wage, building.wage)
+                 ELSE building.wage
+               END,
+               price = CASE
+                 WHEN progress.completed THEN COALESCE(shop_defaults.price, building.price)
+                 ELSE building.price
                END
            FROM UNNEST(
              $1::uuid[], $2::double precision[], $3::boolean[], $4::integer[]
            ) AS progress(id, work_points_done, completed, maximum_workers)
+           LEFT JOIN LATERAL (
+             SELECT defaults.desired_workers, defaults.wage, defaults.price
+             FROM UNNEST(
+               $5::uuid[], $6::integer[], $7::float8[], $8::float8[]
+             ) AS defaults(id, desired_workers, wage, price)
+             WHERE defaults.id = progress.id
+           ) AS shop_defaults ON TRUE
            WHERE building.id = progress.id`,
           [
             constructionUpdates.map((update) => update.id),
             constructionUpdates.map((update) => update.done),
             constructionUpdates.map((update) => update.completed),
             constructionUpdates.map((update) => update.maximumWorkers),
+            shopCompletionDefaults.map((defaults) => defaults.id),
+            shopCompletionDefaults.map((defaults) => defaults.desiredWorkers),
+            shopCompletionDefaults.map((defaults) => defaults.wage),
+            shopCompletionDefaults.map((defaults) => defaults.price),
           ],
         );
       }
-      const completedSites = constructionUpdates.filter((update) => update.completed);
       if (completedSites.length > 0) {
         const remainingByWorkplace = new Map(
           completedSites.map((update) => [update.id, update.maximumWorkers]),
@@ -10543,6 +10662,9 @@ async function createResidentialBuilding(
       extensionWarehouseId = nearbyWarehouses[0].id;
     }
 
+    const initialStatus = isFirstWarehouse ? 'completed' : 'under_construction';
+    const averageCityWage = await getCityAverageWage(client, city.id);
+    const initialDesiredWorkers = getInitialDesiredWorkers(type, initialStatus);
     const constructionUnitCosts = await getEstimatedMaterialUnitCosts(client, userId);
     const constructionInvestment = estimateConstructionMaterialValue(
       definition.cost,
@@ -10658,8 +10780,11 @@ async function createResidentialBuilding(
     const { rows } = await client.query<ResidentialBuildingRow>(
       `INSERT INTO all_buildings
          (id, building_type, building_number, tile_x, tile_y, city_id, status, completed_at, created_by,
-          selected_input_product_id, selected_stock_product_id, wage, price, rent)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $7 = 'completed' THEN clock_timestamp() ELSE NULL END, $8, $9, $10, GREATEST(10, $11), $12, $13)
+          selected_input_product_id, selected_stock_product_id, wage, work_hours_per_day,
+          desired_workers, price, rent)
+       VALUES ($1, $2, $3, $4, $5, $6, $7,
+               CASE WHEN $7 = 'completed' THEN clock_timestamp() ELSE NULL END,
+               $8, $9, $10, $11, 8, $12, $13, $14)
        RETURNING ${ALL_BUILDING_COLUMNS}`,
       [
         buildingId,
@@ -10668,11 +10793,12 @@ async function createResidentialBuilding(
         position.x,
         position.y,
         city.id,
-        isFirstWarehouse ? 'completed' : 'under_construction',
+        initialStatus,
         userId,
         definition.defaultInputProductId ?? null,
         definition.defaultOutputProductId ?? null,
-        city.minimumWage,
+        averageCityWage,
+        initialDesiredWorkers,
         definition.defaultPrice ?? 10,
         definition.chargesRent === false ? 0 : 10,
       ],
@@ -10723,9 +10849,13 @@ async function completeResidentialBuilding(
       building_type: string;
       status: ResidentialBuilding['status'];
       city_id: string;
-      created_by: string;
+      tile_x: number;
+      tile_y: number;
+      selected_stock_product_id: string | null;
     }>(
-      'SELECT building_type, status, city_id, created_by FROM all_buildings WHERE id = $1 FOR UPDATE',
+      `SELECT building_type, status, city_id, tile_x, tile_y,
+              selected_stock_product_id
+       FROM all_buildings WHERE id = $1 FOR UPDATE`,
       [id],
     );
     if (!existingRows[0]) {
@@ -10738,45 +10868,33 @@ async function completeResidentialBuilding(
     }
     const definition = getResidenceDefinition(existingRows[0].building_type);
     if (!definition) throw new Error(`Tipo de construção inválido: ${existingRows[0].building_type}`);
-    let initialShopPrice: number | null = null;
-    if (definition.kind === 'shop') {
-      const { rows: priceRows } = await client.query<{
-        owner_average: number | null;
-        city_average: number | null;
-      }>(
-        `SELECT
-           (SELECT AVG(price)::float8
-            FROM all_buildings
-            WHERE created_by = $1
-              AND building_type = $2
-              AND status = 'completed') AS owner_average,
-           (SELECT AVG(price)::float8
-            FROM all_buildings
-            WHERE city_id = $3
-              AND building_type = $2
-              AND status = 'completed') AS city_average`,
-        [
-          existingRows[0].created_by,
-          existingRows[0].building_type,
-          existingRows[0].city_id,
-        ],
-      );
-      const reference = priceRows[0];
-      initialShopPrice = getInitialShopPrice(
-        reference?.owner_average ?? null,
-        reference?.city_average ?? null,
-      );
-    }
+    const shopDefaults = definition.kind === 'shop'
+      ? await getShopCompletionDefaults(client, {
+          id,
+          type: definition.type,
+          cityId: existingRows[0].city_id,
+          tileX: existingRows[0].tile_x,
+          tileY: existingRows[0].tile_y,
+          selectedStockProductId: existingRows[0].selected_stock_product_id,
+        })
+      : null;
     const { rows } = await client.query<ResidentialBuildingRow>(
       `UPDATE all_buildings
        SET status = 'completed',
            completed_at = clock_timestamp(),
-           desired_workers = LEAST(desired_workers, $2),
+           desired_workers = COALESCE($3, LEAST(desired_workers, $2)),
            fixed_desired_workers = LEAST(fixed_desired_workers, $2),
-           price = COALESCE($3, price)
+           price = COALESCE($4, price),
+           wage = COALESCE($5, wage)
        WHERE id = $1 AND status = 'under_construction'
        RETURNING ${ALL_BUILDING_COLUMNS}`,
-      [id, definition.maxWorkers, initialShopPrice],
+      [
+        id,
+        definition.maxWorkers,
+        shopDefaults?.desiredWorkers ?? null,
+        shopDefaults?.price ?? null,
+        shopDefaults?.wage ?? null,
+      ],
     );
     if (!rows[0]) throw new Error(`A obra ${id} mudou durante a conclusão.`);
     await limitJobAssignments(client, id, definition.maxWorkers);

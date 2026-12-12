@@ -1243,10 +1243,18 @@ configurável (4 a 14 h). Essas opções também podem ser editadas em **Contáb
 Nas fazendas automatizadas, as metas de Work Points são configuradas à parte
 para crescimento/criação e colheita/abate.
 
-Durante a obra é possível definir até 100 funcionários, independentemente do limite final do
-edifício; ao concluir, o número desejado e os empregados são reduzidos ao máximo
-definitivo da construção (por exemplo, 1 na Leitaria). Em construções
-concluídas vale o limite do catálogo. Todo dia às 12:00 (horário do mundo), cada
+Uma obra nova começa oferecendo 10 vagas, com salário igual à média salarial
+municipal dos empregados alocados (ou ao salário mínimo municipal se ainda não
+houver empregados) e jornada de 8 horas. Ao concluir uma loja, ela passa a
+oferecer o máximo de vagas do catálogo, com o salário médio atual da cidade. O
+preço inicial do produto usa a média anunciada por lojas do mesmo produto num
+raio de 60 tiles; se não houver concorrentes próximos, usa a média municipal
+e, se a cidade também não tiver preço, o padrão do catálogo.
+
+Durante a obra é possível definir até 100 funcionários, independentemente do
+limite final do edifício; ao concluir, o número desejado e os empregados são
+reduzidos ao máximo definitivo da construção (por exemplo, 1 na Leitaria). Em
+construções concluídas vale o limite do catálogo. Todo dia às 12:00 (horário do mundo), cada
 residência considera ofertas com vagas a até 60 tiles na mesma cidade. O benefício de
 cada oferta é `vagas × bônus × F_H² × (salário diário ÷ horas) × fator_distância`, com
 `F_H = 1 − 0,5·(|H−8|/6)²` e `fator_distância = 60 / (60 + d)`, onde `d` é a

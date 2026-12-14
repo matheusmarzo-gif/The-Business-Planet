@@ -447,8 +447,9 @@ export function getRuralResidenceProductionUnitPrice(
     default:
       throw new RangeError(`Produto sem preço-base rural: ${productId}`);
   }
-  if (lowestWarehousePurchasePrice !== null) return lowestWarehousePurchasePrice;
-  return (wageMultiplier * cityAverageWage) / 10;
+  const basePrice = roundCurrency((wageMultiplier * cityAverageWage) / 10);
+  const maximumPrice = roundCurrency((wageMultiplier * 3 * cityAverageWage) / 10);
+  return Math.min(lowestWarehousePurchasePrice ?? basePrice, maximumPrice);
 }
 
 export function getResidenceProductionDailyPerCapitaIncome(

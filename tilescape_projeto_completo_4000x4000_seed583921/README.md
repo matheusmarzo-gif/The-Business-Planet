@@ -676,11 +676,13 @@ a renda e não altera as unidades produzidas nem o estoque.
 Na Chácara, o preço continua sendo a média local, com fallback para metade da
 renda média da cidade (ou C$ 5). Na Casa Rural, Carvoaria Rural e Ferramentaria
 Rural, usa-se o menor preço de compra configurado nos armazéns e silos concluídos
-da cidade para o produto produzido. Se não houver ordem de compra, o preço-base
-é calculado pelo salário médio diário da cidade: Madeira = `100 × salário ÷ 10`,
-Pedra = `300 × salário ÷ 10`, Ferramentas = `5,2 × salário ÷ 10` e
-Carvão = `25 × salário ÷ 10`. Sem empregados, o cálculo usa o salário mínimo
-municipal como salário médio.
+da cidade para o produto produzido, limitado ao teto salarial. Os tetos são:
+Madeira = `300 × salário médio ÷ 10`, Pedra = `900 × salário médio ÷ 10`,
+Ferramentas = `15,6 × salário médio ÷ 10` e Carvão = `75 × salário médio ÷ 10`.
+Sem ordem de compra, usa-se o preço-base: Madeira = `100 × salário médio ÷ 10`,
+Pedra = `300 × salário médio ÷ 10`, Ferramentas = `5,2 × salário médio ÷ 10` e
+Carvão = `25 × salário médio ÷ 10`. Sem empregados, o cálculo usa o salário
+mínimo municipal como salário médio.
 
 Durante as obras dessas três construções, os Work Points vêm dos funcionários
 alocados. Depois de concluídas, elas não cobram aluguel; seus moradores ativos

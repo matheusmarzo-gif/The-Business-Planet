@@ -404,9 +404,14 @@ test('calculates fixed-production residence income with the specified price fall
 
 test('uses warehouse purchase prices or wage-based rural product fallbacks', () => {
   assert.equal(getRuralResidenceProductionUnitPrice('wood', 42, 10), 42);
+  assert.equal(getRuralResidenceProductionUnitPrice('wood', 200, 10), 200);
+  assert.equal(getRuralResidenceProductionUnitPrice('wood', 500, 10), 300);
   assert.equal(getRuralResidenceProductionUnitPrice('wood', null, 10), 100);
+  assert.equal(getRuralResidenceProductionUnitPrice('stone', 1_000, 10), 900);
   assert.equal(getRuralResidenceProductionUnitPrice('stone', null, 10), 300);
+  assert.equal(getRuralResidenceProductionUnitPrice('tools', 20, 10), 15.6);
   assert.equal(getRuralResidenceProductionUnitPrice('tools', null, 10), 5.2);
+  assert.equal(getRuralResidenceProductionUnitPrice('charcoal', 100, 10), 75);
   assert.equal(getRuralResidenceProductionUnitPrice('charcoal', null, 10), 25);
   assert.throws(
     () => getRuralResidenceProductionUnitPrice('rice', null, 10),

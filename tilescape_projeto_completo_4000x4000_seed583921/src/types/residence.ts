@@ -389,6 +389,27 @@ export function getProductionRuleForBuilding(
   return product ? { ...rule, workPointsPerUnit: product.workPointsPerUnit } : rule;
 }
 
+export function getTheoreticalResidenceProductionUnits(
+  type: ResidenceType,
+  selectedProductId: string | null | undefined,
+  workPoints: number,
+): number {
+  const definition = RESIDENCES[type];
+  const rule = getProductionRuleForBuilding(type, selectedProductId);
+  if (
+    definition.kind !== 'residence' ||
+    !definition.fixedResidentWorkers ||
+    !rule ||
+    !Number.isFinite(workPoints) ||
+    workPoints < 0 ||
+    !Number.isFinite(rule.workPointsPerUnit) ||
+    rule.workPointsPerUnit <= 0
+  ) {
+    throw new RangeError('A produção teórica da residência é inválida.');
+  }
+  return workPoints / rule.workPointsPerUnit;
+}
+
 export function getResidenceProductionDailyPerCapitaIncome(
   produced: number,
   averageMarketPrice: number | null,

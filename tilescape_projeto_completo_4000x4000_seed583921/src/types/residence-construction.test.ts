@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
   getResidenceProductionDailyPerCapitaIncome,
+  getTheoreticalResidenceProductionUnits,
   getConstructionMenuDefinitions,
   canStoreProduct,
   getMaxWorkPointsMode,
@@ -398,6 +399,23 @@ test('calculates fixed-production residence income with the specified price fall
   assert.equal(getResidenceProductionDailyPerCapitaIncome(10, null, 20, 4), 7.5);
   assert.equal(getResidenceProductionDailyPerCapitaIncome(10, null, null, 3), 5);
   assert.equal(getResidenceProductionDailyPerCapitaIncome(10, 4, 20, 0), 0);
+});
+
+test('calculates rural residence income quantity from generated Work Points, not chance output', () => {
+  assert.equal(getTheoreticalResidenceProductionUnits('casa_rural', 'wood', 400), 0.2);
+  assert.equal(getTheoreticalResidenceProductionUnits('casa_rural', 'stone', 400), 400 / 6000);
+  assert.equal(getTheoreticalResidenceProductionUnits('carvoaria_rural', null, 400), 0.8);
+  assert.equal(getTheoreticalResidenceProductionUnits('ferramentaria_rural', null, 400), 400 / 105);
+  assert.equal(getTheoreticalResidenceProductionUnits('chacara', 'milk', 400), 40);
+  assert.equal(
+    getResidenceProductionDailyPerCapitaIncome(
+      getTheoreticalResidenceProductionUnits('casa_rural', 'wood', 400),
+      10,
+      null,
+      4,
+    ),
+    0.15,
+  );
 });
 
 test('configures rural residences as fixed-worker, non-renting homes with product stock', () => {

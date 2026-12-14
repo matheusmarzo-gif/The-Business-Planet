@@ -743,8 +743,11 @@ mapeamento e verificar todas as curvas.
   zona exigida, mesmo quando a categoria Residências normalmente destaca a área
   urbana. `fixedResidentWorkers` atribui moradores ativos como funcionários
   fixos; dependentes não estudam. A produção diária usa todos os ocupantes para
-  calcular Work Points. A renda por morador usa 30% do valor produzido, o preço
-  médio local e fallback pela metade da renda média da cidade (ou 5), persistida
+  calcular Work Points. A renda por morador usa 30% do valor produzido
+  teoricamente (`Work Points gerados ÷ Work Points por unidade`), não as unidades
+  efetivamente obtidas por chance; isso estabiliza a renda sem alterar produção,
+  estoque ou histórico. Mantém o preço médio local e fallback pela metade da
+  renda média da cidade (ou 5), persistida
   em `residence_production_daily_income` (migrada da antiga coluna
   `chacara_daily_income`). A Casa Rural seleciona Madeira ou Pedra e persiste a
   escolha em `selected_stock_product_id`; Carvoaria Rural produz Carvão e

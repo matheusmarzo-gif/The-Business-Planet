@@ -51,6 +51,7 @@ import {
   isWarehouseExtension,
   canStoreProduct,
   getResidenceProductionDailyPerCapitaIncome,
+  getTheoreticalResidenceProductionUnits,
   getProductionRuleForBuilding,
   getSelectedOutputProductId,
   isPlayerBuildableConstructionType,
@@ -7750,7 +7751,11 @@ async function runDailyEmployment(): Promise<boolean> {
           residenceProductionIncomeUpdates.push({
             id: site.id,
             income: getResidenceProductionDailyPerCapitaIncome(
-              result.units,
+              getTheoreticalResidenceProductionUnits(
+                site.building_type,
+                current.selected_stock_product_id,
+                generatedPoints,
+              ),
               marketAveragePrices.get(getCityProductKey(site.city_id, outputProductId)) ?? null,
               averageCityIncomeByCityId.get(site.city_id) ?? null,
               site.occupants,

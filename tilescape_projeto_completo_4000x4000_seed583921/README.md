@@ -669,6 +669,11 @@ Ferramentaria Rural ocupa 4 × 4. Todas têm capacidade para 4 moradores, apreç
 | Carvoaria Rural | Carvão | 500 | 10 |
 | Ferramentaria Rural | Ferramentas | 105 | 25 |
 
+Para calcular a renda diária per capita dessas quatro residências produtivas,
+usa-se a produção teórica (`Work Points gerados ÷ Work Points por unidade`), não
+a quantidade efetivamente obtida pela produção probabilística. Isso estabiliza
+a renda e não altera as unidades produzidas nem o estoque.
+
 Durante as obras dessas três construções, os Work Points vêm dos funcionários
 alocados. Depois de concluídas, elas não cobram aluguel; seus moradores ativos
 são funcionários fixos e todos os moradores, inclusive dependentes, contribuem

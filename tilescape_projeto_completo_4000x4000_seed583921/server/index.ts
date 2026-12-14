@@ -6572,7 +6572,8 @@ async function runDailyEmployment(): Promise<boolean> {
         account_id: string | null;
         minimum_wage: number;
       }>(
-        `SELECT city.id AS city_id, city.municipal_laws, account.account_id, city.minimum_wage
+        `SELECT city.id AS city_id, city.municipal_laws, account.account_id,
+                city.minimum_wage::float8 AS minimum_wage
          FROM city_assemblies city
          LEFT JOIN municipality_accounts account ON account.city_id = city.id`,
       );

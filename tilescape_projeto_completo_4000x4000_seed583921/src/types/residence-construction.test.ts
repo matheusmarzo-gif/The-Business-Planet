@@ -285,6 +285,10 @@ test('orders construction menus and applies the requested costs', () => {
   assert.equal(canStoreProduct('galpao', 'rice'), false);
 
   const costs: Partial<Record<keyof typeof RESIDENCES, { wood: number; stone: number; iron?: number; steel?: number; workPoints: number }>> = {
+    chacara: { wood: 10, stone: 5, workPoints: 1000 },
+    casa_rural: { wood: 10, stone: 5, workPoints: 1000 },
+    carvoaria_rural: { wood: 10, stone: 5, workPoints: 1000 },
+    ferramentaria_rural: { wood: 10, stone: 5, workPoints: 1000 },
     house_poor1: { wood: 60, stone: 10, workPoints: 10000 },
     house_poor2: { wood: 300, stone: 250, workPoints: 150000 },
     house_poor3: { wood: 1500, stone: 1000, iron: 200, workPoints: 3300000 },
@@ -379,7 +383,7 @@ test('configures Chácara as a rural residence with selectable output limits', (
   assert.equal(definition.height, 5);
   assert.equal(definition.capacity, 4);
   assert.equal(definition.workPoints, 1_000);
-  assert.deepEqual(definition.cost, { wood: 30, stone: 20 });
+  assert.deepEqual(definition.cost, { wood: 10, stone: 5 });
   assert.equal(getSelectedOutputProductId('chacara', null), 'rice');
   assert.equal(parseOutputProductSelection('chacara', { productId: 'milk' }), 'milk');
   assert.equal(parseOutputProductSelection('chacara', { productId: 'not-a-product' }), null);
@@ -418,7 +422,7 @@ test('configures rural residences as fixed-worker, non-renting homes with produc
     assert.equal(definition.stockProductId, building.productId);
     assert.equal(definition.stockCapacity, building.capacity);
     assert.equal(getProductionRuleForBuilding(building.type, null)?.workPointsPerUnit, building.workPoints);
-    assert.deepEqual(definition.cost, { wood: 30, stone: 20 });
+    assert.deepEqual(definition.cost, { wood: 10, stone: 5 });
     assert.equal(definition.workPoints, 1_000);
     assert.equal(definition.maxWorkers, 0);
   }

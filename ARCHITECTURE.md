@@ -738,7 +738,7 @@ mapeamento e verificar todas as curvas.
 - `chacara`, `casa_rural`, `carvoaria_rural` e `ferramentaria_rural` (categoria
   Residências, área rural) são residências produtivas: Chácara, Casa Rural e
   Carvoaria Rural ocupam 5 × 5 tiles; Ferramentaria Rural ocupa 4 × 4. Todas têm
-  capacidade quatro, apreço 20, custo 30 madeiras/20 pedras/1.000 Work Points e
+  capacidade quatro, apreço 20, custo 10 madeiras/5 pedras/1.000 Work Points e
   não cobram aluguel. Ao selecionar uma construção, a máscara do mapa segue sua
   zona exigida, mesmo quando a categoria Residências normalmente destaca a área
   urbana. `fixedResidentWorkers` atribui moradores ativos como funcionários

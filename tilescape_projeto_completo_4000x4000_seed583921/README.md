@@ -646,7 +646,7 @@ e ao lado de uma estrada. Clique para iniciar a obra:
 
 A **Chácara** também aparece nessa categoria, mas ocupa área rural e exige
 estrada: mede 5 × 5 tiles, abriga até 4 moradores, tem apreço 20 e custa
-30 madeiras, 20 pedras e 1.000 Work Points. Durante a obra, os Work Points vêm
+10 madeiras, 5 pedras e 1.000 Work Points. Durante a obra, os Work Points vêm
 dos funcionários alocados. No painel, escolha arroz, trigo, cevada, milho,
 batata, peixe, carne vermelha ou leite. Depois de concluída, os moradores ativos
 trabalham exclusivamente na Chácara, inclusive para gerar Work Points; os
@@ -661,7 +661,7 @@ vender sua produção.
 
 Casa Rural e Carvoaria Rural também são residências rurais de 5 × 5 tiles;
 Ferramentaria Rural ocupa 4 × 4. Todas têm capacidade para 4 moradores, apreço
-20, custo de 30 madeiras, 20 pedras e 1.000 Work Points:
+20, custo de 10 madeiras, 5 pedras e 1.000 Work Points:
 
 | Residência | Produto | Work Points por unidade | Estoque máximo |
 | --- | --- | ---: | ---: |

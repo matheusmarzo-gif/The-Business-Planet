@@ -16,6 +16,12 @@ export const DEFAULT_MIN_WORKER_TECHNIQUE = MIN_WORKER_TECHNIQUE;
 export const MAX_WORK_POINTS_TARGET = 1_000_000_000;
 
 export type ResidenceType = keyof typeof BUILDING_CONFIGS;
+export const RURAL_RESIDENCE_INCOME_PRODUCT_IDS = [
+  'wood',
+  'stone',
+  'tools',
+  'charcoal',
+] as const;
 
 export const SHOP_TYPES = [
   'shop_rice',
@@ -408,6 +414,41 @@ export function getTheoreticalResidenceProductionUnits(
     throw new RangeError('A produção teórica da residência é inválida.');
   }
   return workPoints / rule.workPointsPerUnit;
+}
+
+export function getRuralResidenceProductionUnitPrice(
+  productId: string,
+  lowestWarehousePurchasePrice: number | null,
+  cityAverageWage: number,
+): number {
+  if (
+    (lowestWarehousePurchasePrice !== null &&
+      (!Number.isFinite(lowestWarehousePurchasePrice) || lowestWarehousePurchasePrice < 0)) ||
+    !Number.isFinite(cityAverageWage) ||
+    cityAverageWage < 0
+  ) {
+    throw new RangeError('O preço ou o salário médio da residência rural é inválido.');
+  }
+
+  let wageMultiplier: number;
+  switch (productId) {
+    case 'wood':
+      wageMultiplier = 100;
+      break;
+    case 'stone':
+      wageMultiplier = 300;
+      break;
+    case 'tools':
+      wageMultiplier = 5.2;
+      break;
+    case 'charcoal':
+      wageMultiplier = 25;
+      break;
+    default:
+      throw new RangeError(`Produto sem preço-base rural: ${productId}`);
+  }
+  if (lowestWarehousePurchasePrice !== null) return lowestWarehousePurchasePrice;
+  return (wageMultiplier * cityAverageWage) / 10;
 }
 
 export function getResidenceProductionDailyPerCapitaIncome(

@@ -50,6 +50,8 @@ import {
   isStorageBuilding,
   isWarehouseExtension,
   canStoreProduct,
+  RURAL_RESIDENCE_INCOME_PRODUCT_IDS,
+  getRuralResidenceProductionUnitPrice,
   getResidenceProductionDailyPerCapitaIncome,
   getTheoreticalResidenceProductionUnits,
   getProductionRuleForBuilding,
@@ -6511,6 +6513,7 @@ async function runDailyEmployment(): Promise<boolean> {
         averageTechniques,
         municipalLawsByCityId,
         municipalAccountByCityId,
+        minimumWageByCityId,
         wageAfterTaxByWorkplace,
       } = await measurePerformanceStage(
         'folha e aluguel',
@@ -6567,13 +6570,15 @@ async function runDailyEmployment(): Promise<boolean> {
         city_id: string;
         municipal_laws: unknown;
         account_id: string | null;
+        minimum_wage: number;
       }>(
-        `SELECT city.id AS city_id, city.municipal_laws, account.account_id
+        `SELECT city.id AS city_id, city.municipal_laws, account.account_id, city.minimum_wage
          FROM city_assemblies city
          LEFT JOIN municipality_accounts account ON account.city_id = city.id`,
       );
       const municipalLawsByCityId = new Map<string, MunicipalLaws>();
       const municipalAccountByCityId = new Map<string, string>();
+      const minimumWageByCityId = new Map<string, number>();
       for (const row of municipalPolicyRows) {
         const laws = parseMunicipalLaws(row.municipal_laws, demandBasicByProduct);
         if (!laws || !row.account_id) {
@@ -6581,6 +6586,7 @@ async function runDailyEmployment(): Promise<boolean> {
         }
         municipalLawsByCityId.set(row.city_id, laws);
         municipalAccountByCityId.set(row.city_id, row.account_id);
+        minimumWageByCityId.set(row.city_id, row.minimum_wage);
       }
       const grossWageByWorkplace = new Map<string, number>();
       const wageAfterTaxByWorkplace = new Map<string, number>();
@@ -6959,6 +6965,7 @@ async function runDailyEmployment(): Promise<boolean> {
         averageTechniques,
         municipalLawsByCityId,
         municipalAccountByCityId,
+        minimumWageByCityId,
         wageAfterTaxByWorkplace,
       };
         },
@@ -6985,6 +6992,8 @@ async function runDailyEmployment(): Promise<boolean> {
       try {
       const marketAveragePrices = new Map<string, number>();
       const averageCityIncomeByCityId = new Map<string, number>();
+      const averageCitySalaryByCityId = new Map<string, number>();
+      const lowestWarehousePurchasePrices = new Map<string, number>();
       await runStage('vendas', async () => {
       // Vendas da Cesta Básica: capacidade diária vem dos Work Points das lojas.
       const wageOf = new Map(
@@ -6998,6 +7007,36 @@ async function runDailyEmployment(): Promise<boolean> {
         employedResidents.set(
           assignment.residence_id,
           (employedResidents.get(assignment.residence_id) ?? 0) + assignment.count,
+        );
+      }
+      const employeesByWorkplace = new Map<string, number>();
+      for (const assignment of assignmentRows) {
+        employeesByWorkplace.set(
+          assignment.workplace_id,
+          (employeesByWorkplace.get(assignment.workplace_id) ?? 0) + assignment.count,
+        );
+      }
+      const salaryWorkplacesByCityId = new Map<string, EmploymentSummaryWorkplace[]>();
+      for (const workplace of workplaces) {
+        const cityWorkplaces = salaryWorkplacesByCityId.get(workplace.city_id) ?? [];
+        cityWorkplaces.push({
+          type: workplace.building_type,
+          wage: workplace.wage,
+          desiredWorkers: workplace.desired_workers,
+          status: workplace.status,
+          employed: employeesByWorkplace.get(workplace.id) ?? 0,
+        });
+        salaryWorkplacesByCityId.set(workplace.city_id, cityWorkplaces);
+      }
+      for (const [cityId, cityWorkplaces] of salaryWorkplacesByCityId) {
+        const employment = getEmploymentSummary(cityWorkplaces);
+        const minimumWage = minimumWageByCityId.get(cityId);
+        if (minimumWage === undefined) {
+          throw new Error(`O salário mínimo da cidade ${cityId} não foi encontrado.`);
+        }
+        averageCitySalaryByCityId.set(
+          cityId,
+          employment.employed > 0 ? employment.averageWage : minimumWage,
         );
       }
       const incomeByEmployedResident = getAverageIncomes(
@@ -7481,6 +7520,43 @@ async function runDailyEmployment(): Promise<boolean> {
           Number(row.average_unit_cost),
         ]),
       );
+      const ruralIncomeCityIds = [
+        ...new Set(
+          workplaces
+            .filter(
+              (building) =>
+                building.building_type !== 'chacara' &&
+                isFixedProductionResidence(building.building_type),
+            )
+            .map((building) => building.city_id),
+        ),
+      ];
+      const { rows: warehousePurchasePriceRows } = ruralIncomeCityIds.length > 0
+        ? await client.query<{
+            city_id: string;
+            product_id: string;
+            minimum_purchase_price: number;
+          }>(
+            `SELECT warehouse.city_id, setting.product_id,
+                    MIN(setting.price)::float8 AS minimum_purchase_price
+             FROM all_buildings warehouse
+             JOIN warehouse_product_settings setting
+               ON setting.building_id = warehouse.id
+             WHERE warehouse.city_id = ANY($1::uuid[])
+               AND warehouse.building_type IN ('warehouse', 'silo')
+               AND warehouse.status = 'completed'
+               AND setting.mode = 'buy'
+               AND setting.product_id = ANY($2::text[])
+             GROUP BY warehouse.city_id, setting.product_id`,
+            [ruralIncomeCityIds, [...RURAL_RESIDENCE_INCOME_PRODUCT_IDS]],
+          )
+        : { rows: [] };
+      for (const row of warehousePurchasePriceRows) {
+        lowestWarehousePurchasePrices.set(
+          getCityProductKey(row.city_id, row.product_id),
+          Number(row.minimum_purchase_price),
+        );
+      }
       const commerceHistoryEntries = shops.map((shop) => {
         const quantity = sold.get(shop.id) ?? 0;
         const productId = getResidenceDefinition(shop.type)?.stockProductId;
@@ -7748,6 +7824,27 @@ async function runDailyEmployment(): Promise<boolean> {
           if (!outputProductId) {
             throw new Error(`A residência produtiva ${site.id} não tem um produto configurado.`);
           }
+          const isChacara = site.building_type === 'chacara';
+          let productionPrice: number | null;
+          let cityAverageIncome: number | null;
+          if (isChacara) {
+            productionPrice =
+              marketAveragePrices.get(getCityProductKey(site.city_id, outputProductId)) ?? null;
+            cityAverageIncome = averageCityIncomeByCityId.get(site.city_id) ?? null;
+          } else {
+            const averageCitySalary = averageCitySalaryByCityId.get(site.city_id);
+            if (averageCitySalary === undefined) {
+              throw new Error(`O salário médio da cidade ${site.city_id} não foi calculado.`);
+            }
+            productionPrice = getRuralResidenceProductionUnitPrice(
+              outputProductId,
+              lowestWarehousePurchasePrices.get(
+                getCityProductKey(site.city_id, outputProductId),
+              ) ?? null,
+              averageCitySalary,
+            );
+            cityAverageIncome = null;
+          }
           residenceProductionIncomeUpdates.push({
             id: site.id,
             income: getResidenceProductionDailyPerCapitaIncome(
@@ -7756,8 +7853,8 @@ async function runDailyEmployment(): Promise<boolean> {
                 current.selected_stock_product_id,
                 generatedPoints,
               ),
-              marketAveragePrices.get(getCityProductKey(site.city_id, outputProductId)) ?? null,
-              averageCityIncomeByCityId.get(site.city_id) ?? null,
+              productionPrice,
+              cityAverageIncome,
               site.occupants,
             ),
           });

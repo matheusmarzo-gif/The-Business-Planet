@@ -746,8 +746,14 @@ mapeamento e verificar todas as curvas.
   calcular Work Points. A renda por morador usa 30% do valor produzido
   teoricamente (`Work Points gerados ÷ Work Points por unidade`), não as unidades
   efetivamente obtidas por chance; isso estabiliza a renda sem alterar produção,
-  estoque ou histórico. Mantém o preço médio local e fallback pela metade da
-  renda média da cidade (ou 5), persistida
+  estoque ou histórico. A Chácara mantém o preço médio local e fallback pela
+  metade da renda média da cidade (ou 5); Casa Rural, Carvoaria Rural e
+  Ferramentaria Rural usam o menor preço de compra configurado para o produto
+  em armazéns/silos concluídos da cidade. Sem ordem de compra, o preço-base é
+  `100 × salário médio diário ÷ 10` para Madeira, `300 × salário ÷ 10` para
+  Pedra, `5,2 × salário ÷ 10` para Ferramentas e `25 × salário ÷ 10` para
+  Carvão. O salário médio usa a média ponderada dos empregados e, sem
+  empregados, o salário mínimo municipal. A renda é persistida
   em `residence_production_daily_income` (migrada da antiga coluna
   `chacara_daily_income`). A Casa Rural seleciona Madeira ou Pedra e persiste a
   escolha em `selected_stock_product_id`; Carvoaria Rural produz Carvão e

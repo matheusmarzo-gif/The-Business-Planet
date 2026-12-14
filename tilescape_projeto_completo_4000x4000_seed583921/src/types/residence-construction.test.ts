@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
+  getRuralResidenceProductionUnitPrice,
   getResidenceProductionDailyPerCapitaIncome,
   getTheoreticalResidenceProductionUnits,
   getConstructionMenuDefinitions,
@@ -399,6 +400,22 @@ test('calculates fixed-production residence income with the specified price fall
   assert.equal(getResidenceProductionDailyPerCapitaIncome(10, null, 20, 4), 7.5);
   assert.equal(getResidenceProductionDailyPerCapitaIncome(10, null, null, 3), 5);
   assert.equal(getResidenceProductionDailyPerCapitaIncome(10, 4, 20, 0), 0);
+});
+
+test('uses warehouse purchase prices or wage-based rural product fallbacks', () => {
+  assert.equal(getRuralResidenceProductionUnitPrice('wood', 42, 10), 42);
+  assert.equal(getRuralResidenceProductionUnitPrice('wood', null, 10), 100);
+  assert.equal(getRuralResidenceProductionUnitPrice('stone', null, 10), 300);
+  assert.equal(getRuralResidenceProductionUnitPrice('tools', null, 10), 5.2);
+  assert.equal(getRuralResidenceProductionUnitPrice('charcoal', null, 10), 25);
+  assert.throws(
+    () => getRuralResidenceProductionUnitPrice('rice', null, 10),
+    RangeError,
+  );
+  assert.throws(
+    () => getRuralResidenceProductionUnitPrice('rice', 2, 10),
+    RangeError,
+  );
 });
 
 test('calculates rural residence income quantity from generated Work Points, not chance output', () => {

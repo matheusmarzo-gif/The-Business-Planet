@@ -161,6 +161,7 @@ import {
   type MunicipalResidentDetails,
 } from '../src/types/municipality.js';
 import {
+  applyMunicipalTerritorialLaw,
   createZeroMunicipalCategoryAmounts,
   getMunicipalFoodRestrictionDailyCost,
   getMunicipalIncomeSupplement,
@@ -2050,8 +2051,16 @@ async function getMunicipalAccountingSummary(
       throw new Error(`Não há base para prever o rateio de impostos do jogador ${userId}.`);
     }
     const capitalTax = allocateCurrencyByWeight(taxes.capitalTax, allocationTargets).get(cityId) ?? 0;
-    const territoryTax =
+    const baseTerritoryTax =
       allocateCurrencyByWeight(taxes.territoryTax, allocationTargets).get(cityId) ?? 0;
+    const { rows: lawRows } = await client.query<{ municipal_laws: unknown }>(
+      'SELECT municipal_laws FROM city_assemblies WHERE id = $1',
+      [cityId],
+    );
+    const law = parseMunicipalLaws(lawRows[0]?.municipal_laws, demandBasicByProduct);
+    if (!law) throw new Error(`As leis municipais de ${cityId} são inválidas.`);
+    const territoryAdjustment = applyMunicipalTerritorialLaw(baseTerritoryTax, law);
+    const territoryTax = territoryAdjustment.adjustedTerritoryTax;
     const profitTax = allocateCurrencyByWeight(taxes.profitTax, allocationTargets).get(cityId) ?? 0;
     nextYearTaxForecast.capitalTax = roundCurrency(nextYearTaxForecast.capitalTax + capitalTax);
     nextYearTaxForecast.territoryTax = roundCurrency(
@@ -2279,9 +2288,31 @@ async function settleAnnualTaxesThroughYear(currentYear: number): Promise<void> 
           throw new Error(`Não há base para ratear os impostos do jogador ${userId}.`);
         }
         const capitalAllocations = allocateCurrencyByWeight(taxes.capitalTax, allocationTargets);
-        const territoryAllocations = allocateCurrencyByWeight(
+        const baseTerritoryAllocations = allocateCurrencyByWeight(
           taxes.territoryTax,
           allocationTargets,
+        );
+        const territoryAllocations = new Map<string, number>();
+        for (const city of property.cities) {
+          const { rows: lawRows } = await client.query<{ municipal_laws: unknown }>(
+            'SELECT municipal_laws FROM city_assemblies WHERE id = $1',
+            [city.cityId],
+          );
+          const law = parseMunicipalLaws(lawRows[0]?.municipal_laws, demandBasicByProduct);
+          if (!law) throw new Error(`As leis municipais de ${city.cityId} são inválidas.`);
+          const baseTerritoryTax =
+            baseTerritoryAllocations.get(city.cityId) ?? 0;
+          territoryAllocations.set(
+            city.cityId,
+            applyMunicipalTerritorialLaw(baseTerritoryTax, law).adjustedTerritoryTax,
+          );
+        }
+        const adjustedTerritoryTax = roundCurrency(
+          [...territoryAllocations.values()].reduce((total, amount) => total + amount, 0),
+        );
+        taxes.territoryTax = adjustedTerritoryTax;
+        taxes.totalTax = roundCurrency(
+          taxes.capitalTax + adjustedTerritoryTax + taxes.profitTax,
         );
         const profitAllocations = allocateCurrencyByWeight(taxes.profitTax, allocationTargets);
         const { rows: insertedSettlements } = await client.query<{ user_id: string }>(
@@ -12828,16 +12859,47 @@ async function start() {
             userId,
             clockRows[0].year,
           );
+          const baseTaxes = calculateAnnualTaxes({
+            walletBalance: propertySnapshot.walletBalance,
+            ownedTiles: propertySnapshot.ownedTiles,
+            previousYearProfit,
+          });
+          const positivePatrimonyExists = propertySnapshot.cities.some((city) => city.patrimony > 0);
+          const allocationTargets = propertySnapshot.cities.map((city) => ({
+            id: city.cityId,
+            weight: positivePatrimonyExists ? Math.max(0, city.patrimony) : city.ownedTiles,
+          }));
+          const baseTerritoryAllocations = allocateCurrencyByWeight(
+            baseTaxes.territoryTax,
+            allocationTargets,
+          );
+          let adjustedTerritoryTax = 0;
+          for (const city of propertySnapshot.cities) {
+            const { rows: lawRows } = await propertyClient.query<{ municipal_laws: unknown }>(
+              'SELECT municipal_laws FROM city_assemblies WHERE id = $1',
+              [city.cityId],
+            );
+            const laws = parseMunicipalLaws(lawRows[0]?.municipal_laws, demandBasicByProduct);
+            if (!laws) throw new Error(`As leis municipais de ${city.cityId} são inválidas.`);
+            const adjustment = applyMunicipalTerritorialLaw(
+              baseTerritoryAllocations.get(city.cityId) ?? 0,
+              laws,
+            );
+            adjustedTerritoryTax = roundCurrency(adjustedTerritoryTax + adjustment.adjustedTerritoryTax);
+          }
+          const forecastTaxes = {
+            ...baseTaxes,
+            territoryTax: adjustedTerritoryTax,
+            totalTax: roundCurrency(
+              baseTaxes.capitalTax + adjustedTerritoryTax + baseTaxes.profitTax,
+            ),
+          };
           annualTaxForecast = {
             taxYear: clockRows[0].year + 1,
             walletBalance: propertySnapshot.walletBalance,
             ownedTiles: propertySnapshot.ownedTiles,
             previousYearProfit,
-            ...calculateAnnualTaxes({
-            walletBalance: propertySnapshot.walletBalance,
-            ownedTiles: propertySnapshot.ownedTiles,
-            previousYearProfit,
-            }),
+            ...forecastTaxes,
           };
         }
       } finally {
@@ -13131,6 +13193,7 @@ async function start() {
     client: PoolClient,
     cityId: string,
     salaryTax: MunicipalLaws['salaryTax'],
+    territorialLaws: Pick<MunicipalLaws, 'territorialExemption' | 'territorialTaxExtra'>,
   ): Promise<MunicipalLawEstimateData> {
     const residenceTypes = Object.values(RESIDENCES)
       .filter((definition) => definition.kind === 'residence')
@@ -13207,6 +13270,54 @@ async function start() {
       }
     }
 
+    let territorialExemptionRefundExpense = 0;
+    let territorialTaxExtraRevenue = 0;
+    const territorialLawBaseTerritoryTaxes: number[] = [];
+    const { rows: territoryOwnerRows } = await client.query<{ user_id: string }>(
+      `SELECT owner.user_id
+       FROM (
+         SELECT created_by AS user_id FROM all_buildings
+         UNION
+         SELECT created_by AS user_id FROM road_tiles
+       ) owner
+       WHERE NOT EXISTS (
+         SELECT 1 FROM municipality_accounts account
+         WHERE account.account_id = owner.user_id
+       )
+       ORDER BY owner.user_id`,
+    );
+    const { rows: clockRows } = await client.query<{ year: number }>(
+      'SELECT year FROM world_state WHERE id = 1',
+    );
+    const forecastYear = clockRows[0]?.year ?? 1100;
+    for (const { user_id: userId } of territoryOwnerRows) {
+      const property = await getPlayerPropertySnapshot(client, userId);
+      if (!property.cities.some((city) => city.cityId === cityId)) continue;
+      const taxes = calculateAnnualTaxes({
+        walletBalance: property.walletBalance,
+        ownedTiles: property.ownedTiles,
+        previousYearProfit: await getAnnualProfit(client, userId, forecastYear),
+      });
+      const positivePatrimonyExists = property.cities.some((city) => city.patrimony > 0);
+      const allocationTargets = property.cities.map((city) => ({
+        id: city.cityId,
+        weight: positivePatrimonyExists ? Math.max(0, city.patrimony) : city.ownedTiles,
+      }));
+      const baseTerritoryTax =
+        allocateCurrencyByWeight(taxes.territoryTax, allocationTargets).get(cityId) ?? 0;
+      territorialLawBaseTerritoryTaxes.push(baseTerritoryTax);
+      const adjustment = applyMunicipalTerritorialLaw(baseTerritoryTax, territorialLaws);
+      territorialExemptionRefundExpense = roundCurrency(
+        territorialExemptionRefundExpense + adjustment.refundAmount,
+      );
+      territorialTaxExtraRevenue = roundCurrency(
+        territorialTaxExtraRevenue + adjustment.extraTaxAmount,
+      );
+    }
+    const territorialLawNetEstimate = roundCurrency(
+      territorialTaxExtraRevenue - territorialExemptionRefundExpense,
+    );
+
     return {
       grossDailySalaryByCategory,
       incomeSupplementHouseholds: [...households.values()],
@@ -13214,6 +13325,10 @@ async function start() {
         employedResidents > 0 ? employedIncome / employedResidents : 0,
         population,
       ),
+      territorialExemptionRefundExpense,
+      territorialTaxExtraRevenue,
+      territorialLawNetEstimate,
+      territorialLawBaseTerritoryTaxes,
     };
   }
 
@@ -13253,6 +13368,7 @@ async function start() {
           estimateClient,
           request.params.id,
           laws.salaryTax,
+          laws,
         );
         response.json({
           laws,
@@ -13321,6 +13437,7 @@ async function start() {
           client,
           request.params.id,
           laws.salaryTax,
+          laws,
         );
         await client.query('COMMIT');
         response.json({

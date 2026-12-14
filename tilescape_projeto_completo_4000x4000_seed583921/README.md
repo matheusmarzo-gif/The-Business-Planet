@@ -571,6 +571,11 @@ diário:
 - **Imposto sobre Salários** retém 10% dos salários nas categorias selecionadas
   (indústria, comércio, fazendas e construções artesanais), credita o valor à
   prefeitura e reduz a renda líquida usada no consumo residencial.
+- **Isenção e Taxação Territorial** usa o mesmo patamar anual nesta cidade.
+  Contribuintes cuja parcela do imposto territorial seja igual ou inferior ao
+  patamar podem receber de volta o percentual configurado de até 100%. Contribuintes
+  acima do patamar podem pagar uma alíquota extra de até 300% sobre essa parcela.
+  As duas opções podem ficar ativas ao mesmo tempo.
 
 O painel mostra o custo diário estimado da Complementação de Renda, o custo
 estimado da Restrição Alimentar e de cada incentivo e a arrecadação potencial do
@@ -646,7 +651,7 @@ e ao lado de uma estrada. Clique para iniciar a obra:
 
 A **Chácara** também aparece nessa categoria, mas ocupa área rural e exige
 estrada: mede 5 × 5 tiles, abriga até 4 moradores, tem apreço 20 e custa
-10 madeiras, 5 pedras e 1.000 Work Points. Durante a obra, os Work Points vêm
+30 madeiras, 20 pedras e 1.000 Work Points. Durante a obra, os Work Points vêm
 dos funcionários alocados. No painel, escolha arroz, trigo, cevada, milho,
 batata, peixe, carne vermelha ou leite. Depois de concluída, os moradores ativos
 trabalham exclusivamente na Chácara, inclusive para gerar Work Points; os
@@ -661,7 +666,7 @@ vender sua produção.
 
 Casa Rural e Carvoaria Rural também são residências rurais de 5 × 5 tiles;
 Ferramentaria Rural ocupa 4 × 4. Todas têm capacidade para 4 moradores, apreço
-20, custo de 10 madeiras, 5 pedras e 1.000 Work Points:
+20, custo de 30 madeiras, 20 pedras e 1.000 Work Points:
 
 | Residência | Produto | Work Points por unidade | Estoque máximo |
 | --- | --- | ---: | ---: |

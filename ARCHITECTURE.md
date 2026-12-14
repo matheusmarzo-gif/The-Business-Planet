@@ -105,6 +105,14 @@ industriais (exceto lojas e fazendas), agrícolas e comerciais creditam aos
 proprietários 10% dos salários correspondentes e debitam a conta da cidade.
 O imposto salarial retém 10% por categoria selecionada, credita a prefeitura e
 usa a renda líquida ao calcular poder de compra e renda residencial.
+A lei de Isenção e Taxação Territorial ajusta a parcela anual de imposto
+territorial atribuída a cada cidade. Uma parcela igual ou inferior ao patamar
+pode receber reembolso de 0–100%; acima do patamar, a parcela pode receber
+sobretaxa de 0–300%. O acerto anual cobra o território já ajustado do
+contribuinte e credita o mesmo valor à cidade, permitindo que isenção e
+sobretaxa funcionem simultaneamente. O painel da prefeitura estima o custo,
+a receita e o resultado líquido com as parcelas territoriais atuais previstas
+para a próxima virada de ano.
 Os movimentos financeiros diários das leis (imposto salarial, incentivos,
 Restrição Alimentar e Complementação de Renda) são persistidos por cidade em
 `municipal_law_finance_history` para exibição no Contábil da prefeitura; o
@@ -738,7 +746,7 @@ mapeamento e verificar todas as curvas.
 - `chacara`, `casa_rural`, `carvoaria_rural` e `ferramentaria_rural` (categoria
   Residências, área rural) são residências produtivas: Chácara, Casa Rural e
   Carvoaria Rural ocupam 5 × 5 tiles; Ferramentaria Rural ocupa 4 × 4. Todas têm
-  capacidade quatro, apreço 20, custo 10 madeiras/5 pedras/1.000 Work Points e
+  capacidade quatro, apreço 20, custo 30 madeiras/20 pedras/1.000 Work Points e
   não cobram aluguel. Ao selecionar uma construção, a máscara do mapa segue sua
   zona exigida, mesmo quando a categoria Residências normalmente destaca a área
   urbana. `fixedResidentWorkers` atribui moradores ativos como funcionários

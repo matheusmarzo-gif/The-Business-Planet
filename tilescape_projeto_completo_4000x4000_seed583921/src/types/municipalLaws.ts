@@ -24,6 +24,10 @@ export interface MunicipalLawEstimateData {
   grossDailySalaryByCategory: Record<MunicipalTaxableCategory, number>;
   incomeSupplementHouseholds: MunicipalIncomeEstimateHousehold[];
   foodRestrictionDailyCost: number;
+  territorialExemptionRefundExpense: number;
+  territorialTaxExtraRevenue: number;
+  territorialLawNetEstimate: number;
+  territorialLawBaseTerritoryTaxes: number[];
 }
 
 export const MUNICIPAL_LAW_MAX_INCOME_THRESHOLD = 100_000;
@@ -31,6 +35,9 @@ export const MUNICIPAL_LAW_MAX_FOOD_LIMIT = 1_000;
 export const MUNICIPAL_SALARY_TAX_RATE = 0.1;
 export const MUNICIPAL_BUSINESS_INCENTIVE_RATE = 0.1;
 export const MUNICIPAL_FOOD_RESTRICTION_COST_RATE = 0.05;
+export const MUNICIPAL_TERRITORIAL_EXEMPTION_MAX_THRESHOLD = 1_000_000_000_000;
+export const MUNICIPAL_TERRITORIAL_EXEMPTION_MAX_REFUND_RATE = 1;
+export const MUNICIPAL_TERRITORIAL_EXTRA_MAX_RATE = 3;
 
 export function createZeroMunicipalCategoryAmounts(): Record<MunicipalTaxableCategory, number> {
   return {
@@ -56,6 +63,15 @@ export interface MunicipalLaws {
   salaryTax: {
     active: boolean;
     categories: Record<MunicipalTaxableCategory, boolean>;
+  };
+  territorialExemption: {
+    active: boolean;
+    threshold: number;
+    refundRate: number;
+  };
+  territorialTaxExtra: {
+    active: boolean;
+    extraRate: number;
   };
 }
 
@@ -98,6 +114,15 @@ export function createDefaultMunicipalLaws(
         artesanais: false,
       },
     },
+    territorialExemption: {
+      active: false,
+      threshold: 0,
+      refundRate: 0,
+    },
+    territorialTaxExtra: {
+      active: false,
+      extraRate: 0,
+    },
   };
 }
 
@@ -112,6 +137,12 @@ export function parseMunicipalLaws(
   const incomeSupplement = value.incomeSupplement;
   const foodRestriction = value.foodRestriction;
   const salaryTax = value.salaryTax;
+  const territorialExemption = isRecord(value.territorialExemption)
+    ? value.territorialExemption
+    : defaults.territorialExemption;
+  const territorialTaxExtra = isRecord(value.territorialTaxExtra)
+    ? value.territorialTaxExtra
+    : defaults.territorialTaxExtra;
   if (
     !isRecord(incomeSupplement) ||
     typeof incomeSupplement.active !== 'boolean' ||
@@ -127,7 +158,23 @@ export function parseMunicipalLaws(
     typeof value.commerceIncentive !== 'boolean' ||
     !isRecord(salaryTax) ||
     typeof salaryTax.active !== 'boolean' ||
-    !isRecord(salaryTax.categories)
+    !isRecord(salaryTax.categories) ||
+    !isRecord(territorialExemption) ||
+    typeof territorialExemption.active !== 'boolean' ||
+    !isValidNonNegativeAmount(
+      territorialExemption.threshold,
+      MUNICIPAL_TERRITORIAL_EXEMPTION_MAX_THRESHOLD,
+    ) ||
+    typeof territorialExemption.refundRate !== 'number' ||
+    !Number.isFinite(territorialExemption.refundRate) ||
+    territorialExemption.refundRate < 0 ||
+    territorialExemption.refundRate > MUNICIPAL_TERRITORIAL_EXEMPTION_MAX_REFUND_RATE ||
+    !isRecord(territorialTaxExtra) ||
+    typeof territorialTaxExtra.active !== 'boolean' ||
+    typeof territorialTaxExtra.extraRate !== 'number' ||
+    !Number.isFinite(territorialTaxExtra.extraRate) ||
+    territorialTaxExtra.extraRate < 0 ||
+    territorialTaxExtra.extraRate > MUNICIPAL_TERRITORIAL_EXTRA_MAX_RATE
   ) {
     return null;
   }
@@ -169,6 +216,58 @@ export function parseMunicipalLaws(
     farmIncentive: value.farmIncentive,
     commerceIncentive: value.commerceIncentive,
     salaryTax: { active: salaryTax.active, categories },
+    territorialExemption: {
+      active: territorialExemption.active,
+      threshold: territorialExemption.threshold,
+      refundRate: territorialExemption.refundRate,
+    },
+    territorialTaxExtra: {
+      active: territorialTaxExtra.active,
+      extraRate: territorialTaxExtra.extraRate,
+    },
+  };
+}
+
+export interface MunicipalTerritorialLawAdjustment {
+  baseTerritoryTax: number;
+  adjustedTerritoryTax: number;
+  refundAmount: number;
+  extraTaxAmount: number;
+}
+
+export function applyMunicipalTerritorialLaw(
+  baseTerritoryTax: number,
+  laws: Pick<MunicipalLaws, 'territorialExemption' | 'territorialTaxExtra'>,
+): MunicipalTerritorialLawAdjustment {
+  if (!Number.isFinite(baseTerritoryTax) || baseTerritoryTax < 0) {
+    throw new RangeError('O imposto territorial usado pela lei municipal é inválido.');
+  }
+  const base = roundCurrency(baseTerritoryTax);
+  let refundAmount = 0;
+  let extraTaxAmount = 0;
+
+  if (
+    laws.territorialExemption.active &&
+    base <= laws.territorialExemption.threshold
+  ) {
+    refundAmount = roundCurrency(
+      base * laws.territorialExemption.refundRate,
+    );
+  }
+  if (
+    laws.territorialTaxExtra.active &&
+    base > laws.territorialExemption.threshold
+  ) {
+    extraTaxAmount = roundCurrency(
+      base * laws.territorialTaxExtra.extraRate,
+    );
+  }
+
+  return {
+    baseTerritoryTax: base,
+    adjustedTerritoryTax: roundCurrency(base - refundAmount + extraTaxAmount),
+    refundAmount,
+    extraTaxAmount,
   };
 }
 

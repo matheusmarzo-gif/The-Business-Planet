@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  applyMunicipalTerritorialLaw,
   applyMunicipalFoodRestrictionWellbeing,
   applyMunicipalIncomeSupplementWellbeing,
   createDefaultMunicipalLaws,
@@ -27,7 +28,31 @@ test('defaults all municipal laws to inactive and uses base demand as food minim
   assert.equal(laws.farmIncentive, false);
   assert.equal(laws.commerceIncentive, false);
   assert.equal(laws.salaryTax.active, false);
+  assert.equal(laws.territorialExemption.active, false);
+  assert.equal(laws.territorialTaxExtra.active, false);
   assert.equal(laws.foodRestriction.maximumConsumptionPerPerson.rice, 0.5);
+});
+
+test('accepts territorial laws and keeps old law JSON compatible', () => {
+  const laws = createDefaultMunicipalLaws(baseDemand);
+  laws.territorialExemption = {
+    active: true,
+    threshold: 500,
+    refundRate: 0.75,
+  };
+  laws.territorialTaxExtra = {
+    active: true,
+    extraRate: 3,
+  };
+
+  assert.deepEqual(parseMunicipalLaws(laws, baseDemand), laws);
+
+  const oldLawJson = JSON.parse(JSON.stringify(laws));
+  delete oldLawJson.territorialExemption;
+  delete oldLawJson.territorialTaxExtra;
+  const parsedOld = parseMunicipalLaws(oldLawJson, baseDemand);
+  assert.equal(parsedOld?.territorialExemption.active, false);
+  assert.equal(parsedOld?.territorialTaxExtra.active, false);
 });
 
 test('parses law settings only when food limits are at least the base demand', () => {
@@ -99,4 +124,36 @@ test('maps salary laws and incentives only to their selected workplace categorie
 
 test('calculates the daily food restriction cost from average salary and population', () => {
   assert.equal(getMunicipalFoodRestrictionDailyCost(20, 100), 100);
+});
+
+test('applies territorial exemption and extra taxation around the same threshold', () => {
+  const laws = createDefaultMunicipalLaws(baseDemand);
+  laws.territorialExemption = {
+    active: true,
+    threshold: 100,
+    refundRate: 0.5,
+  };
+  laws.territorialTaxExtra = {
+    active: true,
+    extraRate: 1,
+  };
+
+  assert.deepEqual(applyMunicipalTerritorialLaw(80, laws), {
+    baseTerritoryTax: 80,
+    adjustedTerritoryTax: 40,
+    refundAmount: 40,
+    extraTaxAmount: 0,
+  });
+  assert.deepEqual(applyMunicipalTerritorialLaw(100, laws), {
+    baseTerritoryTax: 100,
+    adjustedTerritoryTax: 50,
+    refundAmount: 50,
+    extraTaxAmount: 0,
+  });
+  assert.deepEqual(applyMunicipalTerritorialLaw(120, laws), {
+    baseTerritoryTax: 120,
+    adjustedTerritoryTax: 240,
+    refundAmount: 0,
+    extraTaxAmount: 120,
+  });
 });

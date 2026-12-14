@@ -1,7 +1,11 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import {
+  applyMunicipalTerritorialLaw,
   getMunicipalIncomeSupplementEstimate,
+  MUNICIPAL_TERRITORIAL_EXTRA_MAX_RATE,
+  MUNICIPAL_TERRITORIAL_EXEMPTION_MAX_REFUND_RATE,
+  MUNICIPAL_TERRITORIAL_EXEMPTION_MAX_THRESHOLD,
   MUNICIPAL_BUSINESS_INCENTIVE_RATE,
   MUNICIPAL_SALARY_TAX_RATE,
   type MunicipalFoodProductId,
@@ -143,6 +147,17 @@ export default function MunicipalLawsPanel({
   const estimateSalaryTax = (category: MunicipalTaxableCategory) =>
     (data?.estimates.grossDailySalaryByCategory[category] ?? 0) *
     MUNICIPAL_SALARY_TAX_RATE;
+  const territorialEstimate = laws && data
+    ? (data.estimates.territorialLawBaseTerritoryTaxes ?? []).reduce(
+        (total, baseTerritoryTax) => {
+          const adjustment = applyMunicipalTerritorialLaw(baseTerritoryTax, laws);
+          total.refundExpense = total.refundExpense + adjustment.refundAmount;
+          total.extraRevenue = total.extraRevenue + adjustment.extraTaxAmount;
+          return total;
+        },
+        { refundExpense: 0, extraRevenue: 0 },
+      )
+    : { refundExpense: 0, extraRevenue: 0 };
 
   return (
     <div
@@ -217,6 +232,117 @@ export default function MunicipalLawsPanel({
                 <small className="municipal-law-estimate">
                   Custo diário estimado: C$ {amountFormatter.format(estimatedIncomeSupplement)}.
                   Estimativa antes do limite do saldo da prefeitura.
+                </small>
+              </label>
+            </fieldset>
+
+            <fieldset className="municipal-law-card">
+              <legend>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={laws.territorialExemption.active}
+                    onChange={(event) => setLaws({
+                      ...laws,
+                      territorialExemption: {
+                        ...laws.territorialExemption,
+                        active: event.target.checked,
+                      },
+                    })}
+                  />
+                  Isenção Territorial
+                </label>
+              </legend>
+              <p>
+                Reembolsa uma porcentagem do imposto territorial anual de contribuintes cuja
+                parcela nesta cidade seja igual ou inferior ao patamar definido.
+              </p>
+              <label className="municipal-law-field">
+                Patamar anual nesta cidade (C$)
+                <input
+                  type="number"
+                  min={0}
+                  max={MUNICIPAL_TERRITORIAL_EXEMPTION_MAX_THRESHOLD}
+                  step={0.01}
+                  value={laws.territorialExemption.threshold}
+                  onChange={(event) => setLaws({
+                    ...laws,
+                    territorialExemption: {
+                      ...laws.territorialExemption,
+                      threshold: Number(event.target.value),
+                    },
+                  })}
+                />
+              </label>
+              <label className="municipal-law-field">
+                Taxa de reembolso (%)
+                <input
+                  type="number"
+                  min={0}
+                  max={MUNICIPAL_TERRITORIAL_EXEMPTION_MAX_REFUND_RATE * 100}
+                  step={1}
+                  value={laws.territorialExemption.refundRate * 100}
+                  disabled={!laws.territorialExemption.active}
+                  onChange={(event) => setLaws({
+                    ...laws,
+                    territorialExemption: {
+                      ...laws.territorialExemption,
+                      refundRate: Number(event.target.value) / 100,
+                    },
+                  })}
+                />
+                <small className="municipal-law-estimate">
+                  Custo anual estimado: C$ {amountFormatter.format(
+                    territorialEstimate.refundExpense,
+                  )}.
+                </small>
+              </label>
+            </fieldset>
+
+            <fieldset className="municipal-law-card">
+              <legend>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={laws.territorialTaxExtra.active}
+                    onChange={(event) => setLaws({
+                      ...laws,
+                      territorialTaxExtra: {
+                        ...laws.territorialTaxExtra,
+                        active: event.target.checked,
+                      },
+                    })}
+                  />
+                  Taxação Territorial Extra
+                </label>
+              </legend>
+              <p>
+                Cobra uma alíquota extra sobre a parcela do imposto territorial anual acima
+                do mesmo patamar utilizado pela isenção. Pode funcionar em conjunto com ela.
+              </p>
+              <label className="municipal-law-field">
+                Alíquota extra (% acima do valor territorial)
+                <input
+                  type="number"
+                  min={0}
+                  max={MUNICIPAL_TERRITORIAL_EXTRA_MAX_RATE * 100}
+                  step={1}
+                  value={laws.territorialTaxExtra.extraRate * 100}
+                  disabled={!laws.territorialTaxExtra.active}
+                  onChange={(event) => setLaws({
+                    ...laws,
+                    territorialTaxExtra: {
+                      ...laws.territorialTaxExtra,
+                      extraRate: Number(event.target.value) / 100,
+                    },
+                  })}
+                />
+                <small className="municipal-law-estimate">
+                  Receita anual estimada: C$ {amountFormatter.format(
+                    territorialEstimate.extraRevenue,
+                  )}. Resultado líquido estimado: C$ {amountFormatter.format(
+                    territorialEstimate.extraRevenue - territorialEstimate.refundExpense,
+                  )}.
                 </small>
               </label>
             </fieldset>

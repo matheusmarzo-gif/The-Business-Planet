@@ -13287,7 +13287,8 @@ async function start() {
        ORDER BY owner.user_id`,
     );
     const { rows: clockRows } = await client.query<{ year: number }>(
-      'SELECT year FROM world_state WHERE id = 1',
+      `SELECT EXTRACT(YEAR FROM world_time AT TIME ZONE 'UTC')::int AS year
+       FROM world_state WHERE id = 1`,
     );
     const forecastYear = clockRows[0]?.year ?? 1100;
     for (const { user_id: userId } of territoryOwnerRows) {

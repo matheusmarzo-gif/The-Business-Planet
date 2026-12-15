@@ -53,7 +53,10 @@ function isCityAssembly(value: unknown): value is CityAssembly {
     (city.employed === undefined || Number.isInteger(city.employed)) &&
     (city.jobOffers === undefined || Number.isInteger(city.jobOffers)) &&
     (city.averageWage === undefined || Number.isFinite(city.averageWage)) &&
-    (city.zones === undefined || (Array.isArray(city.zones) && city.zones.every(isCityZone)))
+    (city.zones === undefined || (Array.isArray(city.zones) && city.zones.every(isCityZone))) &&
+    (city.lawProposalSummary === undefined ||
+      (Array.isArray(city.lawProposalSummary) &&
+        city.lawProposalSummary.every((item) => typeof item === 'string')))
   );
 }
 

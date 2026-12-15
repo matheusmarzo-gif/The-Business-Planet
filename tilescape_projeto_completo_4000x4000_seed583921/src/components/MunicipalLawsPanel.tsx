@@ -44,6 +44,7 @@ export interface MunicipalLawsPanelData {
     id: string;
     startYear: number;
     endYear: number;
+    description: string[];
     favorableVotes: number;
     opposingVotes: number;
     canVote: boolean;
@@ -230,6 +231,13 @@ export default function MunicipalLawsPanel({
                   Vigência da votação: ano {data.lawProposal.startYear} até {data.lawProposal.endYear}.
                   Favoráveis: {data.lawProposal.favorableVotes} · Contrários: {data.lawProposal.opposingVotes}
                 </span>
+                {data.lawProposal.description.length > 0 && (
+                  <ul className="municipal-law-proposal-description">
+                    {data.lawProposal.description.map((change) => (
+                      <li key={change}>{change}</li>
+                    ))}
+                  </ul>
+                )}
                 {data.lawProposal.canVote && (
                   <div className="municipal-law-vote-actions">
                     <button type="button" disabled={isSaving} onClick={() => void voteLaw('favor')}>

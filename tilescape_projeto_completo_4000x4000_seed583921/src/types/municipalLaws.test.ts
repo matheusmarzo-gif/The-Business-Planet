@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   applyMunicipalTerritorialLaw,
+  describeMunicipalLawChanges,
   applyMunicipalFoodRestrictionWellbeing,
   applyMunicipalIncomeSupplementWellbeing,
   createDefaultMunicipalLaws,
@@ -124,6 +125,19 @@ test('maps salary laws and incentives only to their selected workplace categorie
 
 test('calculates the daily food restriction cost from average salary and population', () => {
   assert.equal(getMunicipalFoodRestrictionDailyCost(20, 100), 100);
+});
+
+test('describes the changed municipal laws for voting', () => {
+  const current = createDefaultMunicipalLaws(baseDemand);
+  const proposed = createDefaultMunicipalLaws(baseDemand);
+  proposed.territorialExemption.active = true;
+  proposed.territorialExemption.threshold = 500;
+  proposed.territorialExemption.refundRate = 0.25;
+  proposed.industryIncentive = true;
+
+  const description = describeMunicipalLawChanges(current, proposed);
+  assert.ok(description.some((change) => change.includes('Isenção Territorial')));
+  assert.ok(description.some((change) => change.includes('Incentivo à Indústria')));
 });
 
 test('applies territorial exemption and extra taxation around the same threshold', () => {

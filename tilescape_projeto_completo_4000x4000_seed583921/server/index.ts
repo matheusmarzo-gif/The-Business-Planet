@@ -165,6 +165,7 @@ import {
 import {
   applyMunicipalTerritorialLaw,
   createZeroMunicipalCategoryAmounts,
+  describeMunicipalLawChanges,
   getMunicipalFoodRestrictionDailyCost,
   getMunicipalIncomeSupplement,
   getMunicipalWorkplaceCategory,
@@ -1003,6 +1004,7 @@ interface CityAssembly {
   wellbeing: number;
   economy: number;
   zones: CityZone[];
+  lawProposalSummary?: string[];
 }
 
 type CityZoneInput = CityZoneBounds & { type: CityZoneType };
@@ -3834,9 +3836,13 @@ async function getCities(): Promise<CityAssembly[]> {
       population: number;
       population_change_last_month: number;
       zones: CityZone[];
+      municipal_laws: unknown;
+      proposed_laws: unknown;
     }>(
       `SELECT city.id, city.name, city.center_x, city.center_y, city.minimum_wage,
+            city.municipal_laws,
             city.population_change_last_month,
+            proposal.proposed_laws,
             COALESCE((
               SELECT SUM(home.occupants)::integer
               FROM all_buildings AS home
@@ -3857,7 +3863,9 @@ async function getCities(): Promise<CityAssembly[]> {
             ) AS zones
      FROM city_assemblies AS city
      LEFT JOIN city_zones AS zone ON zone.city_id = city.id
-     GROUP BY city.id
+     LEFT JOIN municipal_law_proposals proposal
+       ON proposal.city_id = city.id AND proposal.status = 'voting'
+     GROUP BY city.id, proposal.proposed_laws
      ORDER BY city.created_at, city.id`,
     ),
     pool.query<{
@@ -3915,6 +3923,14 @@ async function getCities(): Promise<CityAssembly[]> {
   }
   return rows.map((row) => {
     const employment = getEmploymentSummary(workplacesByCity.get(row.id) ?? []);
+    const currentLaws = parseMunicipalLaws(row.municipal_laws, demandBasicByProduct);
+    const proposedLaws = row.proposed_laws
+      ? parseMunicipalLaws(row.proposed_laws, demandBasicByProduct)
+      : null;
+    const lawProposalSummary =
+      currentLaws && proposedLaws
+        ? describeMunicipalLawChanges(currentLaws, proposedLaws)
+        : undefined;
     return {
       ...employment,
       id: row.id,
@@ -3931,6 +3947,9 @@ async function getCities(): Promise<CityAssembly[]> {
         employment.employed,
       ),
       zones: row.zones,
+      ...(lawProposalSummary && lawProposalSummary.length > 0
+        ? { lawProposalSummary }
+        : {}),
     };
   });
 }
@@ -13483,6 +13502,7 @@ async function start() {
           id: string;
           startYear: number;
           endYear: number;
+          description: string[];
           favorableVotes: number;
           opposingVotes: number;
           canVote: boolean;
@@ -13495,8 +13515,9 @@ async function start() {
             id: string;
             start_year: number;
             end_year: number;
+            proposed_laws: unknown;
           }>(
-            `SELECT id, start_year, end_year
+            `SELECT id, start_year, end_year, proposed_laws
              FROM municipal_law_proposals
              WHERE city_id = $1 AND status = 'voting'
              LIMIT 1`,
@@ -13536,6 +13557,10 @@ async function start() {
               id: proposal.id,
               startYear: proposal.start_year,
               endYear: proposal.end_year,
+              description: (() => {
+                const proposed = parseMunicipalLaws(proposal.proposed_laws, demandBasicByProduct);
+                return proposed ? describeMunicipalLawChanges(laws, proposed) : [];
+              })(),
               favorableVotes,
               opposingVotes,
               canVote: canVoteForLaw && currentVote === null,
@@ -13695,6 +13720,7 @@ async function start() {
             id: proposalId,
             startYear: currentYear,
             endYear: currentYear + 1,
+            description: describeMunicipalLawChanges(currentLaws, laws),
             favorableVotes,
             opposingVotes,
             canVote: false,
@@ -13893,6 +13919,7 @@ async function start() {
         id: string;
         startYear: number;
         endYear: number;
+        description: string[];
         favorableVotes: number;
         opposingVotes: number;
         canVote: boolean;
@@ -13904,10 +13931,14 @@ async function start() {
         id: string;
         start_year: number;
         end_year: number;
+        proposed_laws: unknown;
+        municipal_laws: unknown;
       }>(
-        `SELECT id, start_year, end_year
-         FROM municipal_law_proposals
-         WHERE city_id = $1 AND status = 'voting'
+        `SELECT proposal.id, proposal.start_year, proposal.end_year,
+                proposal.proposed_laws, city.municipal_laws
+         FROM municipal_law_proposals proposal
+         JOIN city_assemblies city ON city.id = proposal.city_id
+         WHERE proposal.city_id = $1 AND proposal.status = 'voting'
          LIMIT 1`,
         [request.params.id],
       );
@@ -13945,6 +13976,11 @@ async function start() {
           id: lawProposalRow.id,
           startYear: lawProposalRow.start_year,
           endYear: lawProposalRow.end_year,
+          description: (() => {
+            const current = parseMunicipalLaws(lawProposalRow.municipal_laws, demandBasicByProduct);
+            const proposed = parseMunicipalLaws(lawProposalRow.proposed_laws, demandBasicByProduct);
+            return current && proposed ? describeMunicipalLawChanges(current, proposed) : [];
+          })(),
           favorableVotes,
           opposingVotes,
           canVote: canVoteForLaw && currentVote === null,

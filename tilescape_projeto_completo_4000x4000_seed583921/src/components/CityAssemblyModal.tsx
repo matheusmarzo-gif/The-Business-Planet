@@ -313,6 +313,13 @@ export default function CityAssemblyModal({
                       Favoráveis {governance.lawProposal.favorableVotes} ·
                       Contrários {governance.lawProposal.opposingVotes}
                     </span>
+                    {governance.lawProposal.description.length > 0 && (
+                      <ul className="municipal-law-proposal-description">
+                        {governance.lawProposal.description.map((change) => (
+                          <li key={change}>{change}</li>
+                        ))}
+                      </ul>
+                    )}
                     {governance.lawProposal.canVote && (
                       <div className="municipal-law-vote-actions">
                         <button

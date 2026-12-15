@@ -502,6 +502,14 @@ button { color: inherit; }
   background: #1d4a31;
   cursor: pointer;
 }
+.municipal-law-proposal-description {
+  display: grid;
+  gap: 3px;
+  margin: 2px 0 0;
+  padding-left: 18px;
+  color: #eee8d8;
+  line-height: 1.45;
+}
 @media (max-width: 560px) {
   .municipal-laws-panel { padding: 24px 18px; }
   .municipal-food-limits { grid-template-columns: 1fr; }

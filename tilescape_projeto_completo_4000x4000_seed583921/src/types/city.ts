@@ -54,6 +54,7 @@ export interface CityAssembly {
   jobOffers?: number;
   averageWage?: number;
   zones: CityZone[];
+  lawProposalSummary?: string[];
 }
 
 export function getCityAtPosition(

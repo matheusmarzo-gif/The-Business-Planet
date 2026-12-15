@@ -271,6 +271,58 @@ export function applyMunicipalTerritorialLaw(
   };
 }
 
+export function describeMunicipalLawChanges(
+  current: MunicipalLaws,
+  proposed: MunicipalLaws,
+): string[] {
+  const changes: string[] = [];
+  if (JSON.stringify(current.incomeSupplement) !== JSON.stringify(proposed.incomeSupplement)) {
+    changes.push(
+      proposed.incomeSupplement.active
+        ? `Ativar Complementação de Renda: C$ ${proposed.incomeSupplement.dailyIncomeThreshold.toFixed(2)} por morador/dia`
+        : 'Desativar Complementação de Renda',
+    );
+  }
+  if (JSON.stringify(current.foodRestriction) !== JSON.stringify(proposed.foodRestriction)) {
+    changes.push(
+      proposed.foodRestriction.active
+        ? 'Alterar ou ativar Restrição Alimentar'
+        : 'Desativar Restrição Alimentar',
+    );
+  }
+  if (current.industryIncentive !== proposed.industryIncentive) {
+    changes.push(`${proposed.industryIncentive ? 'Ativar' : 'Desativar'} Incentivo à Indústria`);
+  }
+  if (current.farmIncentive !== proposed.farmIncentive) {
+    changes.push(`${proposed.farmIncentive ? 'Ativar' : 'Desativar'} Incentivo às Fazendas`);
+  }
+  if (current.commerceIncentive !== proposed.commerceIncentive) {
+    changes.push(`${proposed.commerceIncentive ? 'Ativar' : 'Desativar'} Incentivo ao Comércio`);
+  }
+  if (JSON.stringify(current.salaryTax) !== JSON.stringify(proposed.salaryTax)) {
+    changes.push(
+      proposed.salaryTax.active
+        ? 'Alterar ou ativar Imposto sobre Salários'
+        : 'Desativar Imposto sobre Salários',
+    );
+  }
+  if (JSON.stringify(current.territorialExemption) !== JSON.stringify(proposed.territorialExemption)) {
+    changes.push(
+      proposed.territorialExemption.active
+        ? `Alterar ou ativar Isenção Territorial: até C$ ${proposed.territorialExemption.threshold.toFixed(2)} com reembolso de ${(proposed.territorialExemption.refundRate * 100).toFixed(0)}%`
+        : 'Desativar Isenção Territorial',
+    );
+  }
+  if (JSON.stringify(current.territorialTaxExtra) !== JSON.stringify(proposed.territorialTaxExtra)) {
+    changes.push(
+      proposed.territorialTaxExtra.active
+        ? `Alterar ou ativar Taxação Territorial Extra: ${(proposed.territorialTaxExtra.extraRate * 100).toFixed(0)}% acima do patamar`
+        : 'Desativar Taxação Territorial Extra',
+    );
+  }
+  return changes;
+}
+
 export function getMunicipalIncomeSupplement(
   dailyIncomeThreshold: number,
   householdDailyIncome: number,

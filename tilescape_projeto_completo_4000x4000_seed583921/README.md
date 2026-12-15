@@ -587,6 +587,10 @@ empate ou maioria favorável e rejeitada em caso de maioria contrária. Enquanto
 houver uma proposta ativa, as leis atuais continuam valendo e nenhum novo
 ajuste pode ser apresentado. A Assembleia mostra uma tag verde com texto dourado
 **Lei em Votação** abaixo do nome da cidade.
+O mesmo aviso aparece no mapa mundial abaixo da etiqueta da Prefeitura. Ao abrir
+o painel da lei ou a Assembleia, é possível ler quais alterações específicas
+estão propostas, como ativar ou desativar uma lei e seus novos patamares ou
+alíquotas.
 
 O painel mostra o custo diário estimado da Complementação de Renda, o custo
 estimado da Restrição Alimentar e de cada incentivo e a arrecadação potencial do

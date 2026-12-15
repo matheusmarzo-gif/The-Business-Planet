@@ -56,6 +56,7 @@ export interface MunicipalLawProposalStatus {
   id: string;
   startYear: number;
   endYear: number;
+  description: string[];
   favorableVotes: number;
   opposingVotes: number;
   canVote: boolean;

@@ -118,6 +118,35 @@ function createCityLabel(name: string, x: number, y: number): PIXI.Container {
   return container;
 }
 
+function createLawVotingLabel(x: number, y: number): PIXI.Container {
+  const label = new PIXI.Text('Lei em Votação', {
+    fontFamily: 'Arial, sans-serif',
+    fontSize: 10,
+    fontWeight: 'bold',
+    fill: 0xe7c470,
+    stroke: 0x101914,
+    strokeThickness: 2,
+    align: 'center',
+  });
+  label.anchor.set(0.5, 0);
+  const background = new PIXI.Graphics();
+  background.lineStyle(1, 0xe7c470, 0.75);
+  background.beginFill(0x1d4a31, 0.96);
+  background.drawRoundedRect(
+    -label.width / 2 - 5,
+    0,
+    label.width + 10,
+    label.height + 6,
+    4,
+  );
+  background.endFill();
+  const container = new PIXI.Container();
+  container.position.set(x, y);
+  container.addChild(background, label);
+  label.position.set(0, 3);
+  return container;
+}
+
 function createBuildingTypeLabel(buildingType: string): [PIXI.Graphics, PIXI.Text] {
   const typeLabel = new PIXI.Text(buildingType, {
     fontFamily: 'Arial, sans-serif',
@@ -734,13 +763,18 @@ export function GameMap({
     previewLayer.scale.set(tilePixels);
     const viewport = getViewport();
     for (const city of cities) {
+      const labelX = camera.x + (city.centerX + 0.5) * tilePixels;
+      const labelY = camera.y + (city.centerY - ASSEMBLY_SIZE / 2 - 0.35) * tilePixels;
       labelsLayer.addChild(
         createCityLabel(
           city.name,
-          camera.x + (city.centerX + 0.5) * tilePixels,
-          camera.y + (city.centerY - ASSEMBLY_SIZE / 2 - 0.35) * tilePixels,
+          labelX,
+          labelY,
         ),
       );
+      if (city.lawProposalSummary && city.lawProposalSummary.length > 0) {
+        labelsLayer.addChild(createLawVotingLabel(labelX, labelY + 20));
+      }
     }
     for (const building of residentialBuildings) {
       if (!building.isOwnedByCurrentUser) continue;

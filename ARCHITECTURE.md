@@ -124,6 +124,9 @@ contrária rejeita sem alterar as leis vigentes. O processamento ocorre nas
 sincronizações municipais e pelas rotinas que avançam o mandato. A governança
 e o painel de leis informam a proposta ativa, os votos, o período e o voto
 individual; a Assembleia mostra a tag verde/dourada “Lei em Votação”.
+A descrição da proposta compara as leis vigentes com `proposed_laws` e é
+publicada junto das cidades em `lawProposalSummary`; o mapa mundial renderiza
+a tag verde/dourada abaixo da etiqueta da Prefeitura enquanto houver proposta.
 Os movimentos financeiros diários das leis (imposto salarial, incentivos,
 Restrição Alimentar e Complementação de Renda) são persistidos por cidade em
 `municipal_law_finance_history` para exibição no Contábil da prefeitura; o

@@ -966,10 +966,10 @@ mapeamento e verificar todas as curvas.
   iniciar sem materiais.
   Exceto o primeiro armazém, a construção exige os materiais definidos
   em `ResidenceDefinition.cost` (Madeira, Pedra, Ferro e, quando aplicável, Aço),
-  debitados atomicamente dos armazéns concluídos
+  debitados atomicamente dos armazéns e silos concluídos
   do jogador a até 60 tiles do centro do local escolhido; estoques de vários
-  armazéns próximos podem ser combinados. Para jogadores comuns, estoque
-  insuficiente rejeita a obra sem débito parcial. Obras regulares são
+  depósitos próximos e dos Galpões ligados podem ser combinados. Para jogadores
+  comuns, estoque insuficiente rejeita a obra sem débito parcial. Obras regulares são
   persistidas com status `under_construction` e usam
   `public/buildings/em_construcao.png`.
 - Os funcionários atribuídos a uma obra geram Work Points diários e a conclusão
@@ -988,7 +988,7 @@ mapeamento e verificar todas as curvas.
   básica, intermediária, avançada e de bens é simulado nas lojas e considera
   somente moradores empregados.
 - `GET /api/player/resources?x=&y=` agrega Madeira, Pedra, Ferro e Aço dos
-  armazéns concluídos do próprio usuário em até 60 tiles do centro da câmera,
+  armazéns e silos concluídos do próprio usuário em até 60 tiles do centro da câmera,
   incluindo os estoques dos Galpões ligados a esses armazéns. A
   barra superior atualiza esses totais quando a área muda e em intervalo regular.
 - A antiga barra lateral com dados do mundo foi removida. Fora dos modos de

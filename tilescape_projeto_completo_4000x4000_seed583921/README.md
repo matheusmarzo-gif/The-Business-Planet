@@ -715,10 +715,10 @@ vendida por um armazém ligado.
 
 Todos os jogadores podem iniciar construções das seis categorias. Para jogadores
 que não são Master, o custo de Madeira, Pedra, Ferro e Aço, quando indicados, é
-descontado dos armazéns concluídos do próprio jogador a até 60 tiles do centro
-da construção; o servidor exige os materiais e faz a cobrança atomicamente ao
-iniciar a obra. Se o
-custo não estiver disponível, a construção não é iniciada. Cada jogador pode
+descontado dos armazéns e silos concluídos do próprio jogador a até 60 tiles do
+centro da construção, incluindo o estoque dos Galpões ligados a esses depósitos.
+O servidor exige os materiais e faz a cobrança atomicamente ao iniciar a obra.
+Se o custo não estiver disponível, a construção não é iniciada. Cada jogador pode
 construir um primeiro **Armazém** gratuito, que fica pronto imediatamente; esse
 direito permanece registrado mesmo se o armazém for demolido. As demais
 construções aparecem com o ícone **Em construção** e avançam com os Work Points

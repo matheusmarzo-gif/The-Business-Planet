@@ -11105,14 +11105,46 @@ async function createResidentialBuilding(
       }>(
         `WITH nearby_warehouses AS (
            SELECT warehouse.id, warehouse.tile_x, warehouse.tile_y,
-                  POWER(warehouse.tile_x + $4 - $2::double precision, 2)
-                    + POWER(warehouse.tile_y + $4 - $3::double precision, 2) AS distance_squared
+                  POWER(
+                    warehouse.tile_x
+                      + CASE warehouse.building_type
+                          WHEN 'silo' THEN $4::double precision
+                          ELSE $5::double precision
+                        END
+                      - $2::double precision,
+                    2
+                  )
+                    + POWER(
+                        warehouse.tile_y
+                          + CASE warehouse.building_type
+                              WHEN 'silo' THEN $4::double precision
+                              ELSE $5::double precision
+                            END
+                          - $3::double precision,
+                        2
+                      ) AS distance_squared
            FROM all_buildings AS warehouse
-           WHERE warehouse.building_type = 'warehouse'
+           WHERE warehouse.building_type IN ('warehouse', 'silo')
              AND warehouse.status = 'completed'
              AND warehouse.created_by = $1
-             AND POWER(warehouse.tile_x + $4 - $2::double precision, 2)
-               + POWER(warehouse.tile_y + $4 - $3::double precision, 2) <= $5
+             AND POWER(
+                   warehouse.tile_x
+                     + CASE warehouse.building_type
+                         WHEN 'silo' THEN $4::double precision
+                         ELSE $5::double precision
+                       END
+                     - $2::double precision,
+                   2
+                 )
+               + POWER(
+                   warehouse.tile_y
+                     + CASE warehouse.building_type
+                         WHEN 'silo' THEN $4::double precision
+                         ELSE $5::double precision
+                       END
+                     - $3::double precision,
+                   2
+                 ) <= $6
          ),
          available_materials AS (
            SELECT warehouse.id AS parent_warehouse_id, warehouse.id AS building_id,
@@ -11141,6 +11173,7 @@ async function createResidentialBuilding(
           userId,
           constructionCenterX,
           constructionCenterY,
+          RESIDENCES.silo.width / 2,
           RESIDENCES.warehouse.width / 2,
           LINK_RADIUS * LINK_RADIUS,
         ],
@@ -13265,11 +13298,27 @@ async function start() {
         `WITH nearby_warehouses AS (
            SELECT warehouse.id
            FROM all_buildings AS warehouse
-           WHERE warehouse.building_type = 'warehouse'
+           WHERE warehouse.building_type IN ('warehouse', 'silo')
              AND warehouse.status = 'completed'
              AND warehouse.created_by = $1
-             AND POWER(warehouse.tile_x + $4 - $2, 2)
-               + POWER(warehouse.tile_y + $4 - $3, 2) <= $5
+             AND POWER(
+                   warehouse.tile_x
+                     + CASE warehouse.building_type
+                         WHEN 'silo' THEN $4::double precision
+                         ELSE $5::double precision
+                       END
+                     - $2::double precision,
+                   2
+                 )
+               + POWER(
+                   warehouse.tile_y
+                     + CASE warehouse.building_type
+                         WHEN 'silo' THEN $4::double precision
+                         ELSE $5::double precision
+                       END
+                     - $3::double precision,
+                   2
+                 ) <= $6
          ),
          resources AS (
            SELECT stock.product_id, stock.quantity
@@ -13296,6 +13345,7 @@ async function start() {
           userId,
           x,
           y,
+          RESIDENCES.silo.width / 2,
           RESIDENCES.warehouse.width / 2,
           LINK_RADIUS * LINK_RADIUS,
         ],

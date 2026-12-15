@@ -40,6 +40,16 @@ export interface MunicipalLawsPanelData {
   baseDemandByProduct: Record<MunicipalFoodProductId, number>;
   treasuryBalance: number;
   estimates: MunicipalLawEstimateData;
+  lawProposal: {
+    id: string;
+    startYear: number;
+    endYear: number;
+    favorableVotes: number;
+    opposingVotes: number;
+    canVote: boolean;
+    hasVoted: boolean;
+    currentVote: 'favor' | 'oppose' | null;
+  } | null;
 }
 
 interface MunicipalLawsPanelProps {
@@ -47,6 +57,7 @@ interface MunicipalLawsPanelProps {
   cityName: string;
   onLoad: (cityId: string) => Promise<MunicipalLawsPanelData>;
   onSave: (cityId: string, laws: MunicipalLaws) => Promise<MunicipalLawsPanelData>;
+  onVoteLaw: (cityId: string, position: 'favor' | 'oppose') => Promise<MunicipalLawsPanelData>;
   onClose: () => void;
 }
 
@@ -55,6 +66,7 @@ export default function MunicipalLawsPanel({
   cityName,
   onLoad,
   onSave,
+  onVoteLaw,
   onClose,
 }: MunicipalLawsPanelProps) {
   const [data, setData] = useState<MunicipalLawsPanelData | null>(null);
@@ -100,13 +112,35 @@ export default function MunicipalLawsPanel({
       const saved = await onSave(cityId, laws);
       setData(saved);
       setLaws(saved.laws);
-      setNotice('As leis municipais foram salvas.');
+      setNotice(saved.lawProposal
+        ? 'Mudança apresentada à Assembleia para votação por 1 ano.'
+        : 'Nenhuma mudança precisa ser submetida.');
     } catch (saveError) {
       setError(
         saveError instanceof Error
           ? saveError.message
           : 'Não foi possível salvar as leis municipais.',
       );
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const voteLaw = async (position: 'favor' | 'oppose') => {
+    setIsSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      const saved = await onVoteLaw(cityId, position);
+      setData(saved);
+      setLaws(saved.laws);
+      setNotice(position === 'favor'
+        ? 'Seu voto favorável foi registrado.'
+        : 'Seu voto contrário foi registrado.');
+    } catch (voteError) {
+      setError(voteError instanceof Error
+        ? voteError.message
+        : 'Não foi possível registrar o voto na lei.');
     } finally {
       setIsSaving(false);
     }
@@ -189,6 +223,30 @@ export default function MunicipalLawsPanel({
             <p className="municipal-laws-treasury">
               Saldo da prefeitura: <strong>C$ {amountFormatter.format(data.treasuryBalance)}</strong>
             </p>
+            {data.lawProposal && (
+              <div className="municipal-law-proposal" role="status">
+                <strong>Lei em votação</strong>
+                <span>
+                  Vigência da votação: ano {data.lawProposal.startYear} até {data.lawProposal.endYear}.
+                  Favoráveis: {data.lawProposal.favorableVotes} · Contrários: {data.lawProposal.opposingVotes}
+                </span>
+                {data.lawProposal.canVote && (
+                  <div className="municipal-law-vote-actions">
+                    <button type="button" disabled={isSaving} onClick={() => void voteLaw('favor')}>
+                      Votar favorável
+                    </button>
+                    <button type="button" disabled={isSaving} onClick={() => void voteLaw('oppose')}>
+                      Votar contrário
+                    </button>
+                  </div>
+                )}
+                {data.lawProposal.hasVoted && (
+                  <small>
+                    Seu voto: {data.lawProposal.currentVote === 'favor' ? 'favorável' : 'contrário'}.
+                  </small>
+                )}
+              </div>
+            )}
 
             <fieldset className="municipal-law-card">
               <legend>
@@ -474,8 +532,12 @@ export default function MunicipalLawsPanel({
             </fieldset>
 
             <div className="municipal-laws-actions">
-              <button className="auth-submit" type="submit" disabled={isSaving}>
-                {isSaving ? 'Salvando…' : 'Salvar e promulgar leis'}
+              <button className="auth-submit" type="submit" disabled={isSaving || Boolean(data.lawProposal)}>
+                {data.lawProposal
+                  ? 'Mudança aguardando votação'
+                  : isSaving
+                    ? 'Apresentando…'
+                    : 'Apresentar mudança à votação'}
               </button>
               <button className="auth-mode-toggle" type="button" onClick={onClose}>
                 Fechar

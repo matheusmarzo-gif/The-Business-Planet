@@ -49,6 +49,18 @@ export interface MunicipalGovernance {
   hasVoted: boolean;
   candidates: MunicipalCandidateSummary[];
   taxHistory: MunicipalTaxYearSummary[];
+  lawProposal: MunicipalLawProposalStatus | null;
+}
+
+export interface MunicipalLawProposalStatus {
+  id: string;
+  startYear: number;
+  endYear: number;
+  favorableVotes: number;
+  opposingVotes: number;
+  canVote: boolean;
+  hasVoted: boolean;
+  currentVote: 'favor' | 'oppose' | null;
 }
 
 export type MunicipalExtraordinaryResidentSummary = ExtraordinaryResidentProfile;
@@ -157,4 +169,12 @@ export function canVoteForMayor(cityPatrimony: number, totalPatrimony: number): 
     totalPatrimony,
     MIN_VOTER_CITY_PATRIMONY_SHARE,
   );
+}
+
+export function isMunicipalLawProposalApproved(favorableVotes: number, opposingVotes: number): boolean {
+  if (!Number.isSafeInteger(favorableVotes) || favorableVotes < 0 ||
+      !Number.isSafeInteger(opposingVotes) || opposingVotes < 0) {
+    throw new RangeError('Os votos da proposta municipal são inválidos.');
+  }
+  return favorableVotes >= opposingVotes;
 }

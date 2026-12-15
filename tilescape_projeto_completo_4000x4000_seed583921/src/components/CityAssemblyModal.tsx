@@ -53,6 +53,7 @@ interface CityAssemblyModalProps {
   onOpenConsumption: () => void;
   onLoadMunicipalLaws: (cityId: string) => Promise<MunicipalLawsPanelData>;
   onSaveMunicipalLaws: (cityId: string, laws: MunicipalLaws) => Promise<MunicipalLawsPanelData>;
+  onVoteMunicipalLaw: (cityId: string, position: 'favor' | 'oppose') => Promise<MunicipalLawsPanelData>;
   onApplyForMayor: () => void;
   onVoteForMayor: (candidateId: string) => void;
   onEnterMunicipality: () => void;
@@ -81,6 +82,7 @@ export default function CityAssemblyModal({
   onOpenConsumption,
   onLoadMunicipalLaws,
   onSaveMunicipalLaws,
+  onVoteMunicipalLaw,
   onApplyForMayor,
   onVoteForMayor,
   onEnterMunicipality,
@@ -167,6 +169,11 @@ export default function CityAssemblyModal({
         </button>
         <p className="auth-eyebrow">PREFEITURA · ESTRUTURA FUNDAMENTAL</p>
         <h2 id="city-modal-title">{isCreating ? 'Nova assembleia' : `Assembleia de ${city?.name}`}</h2>
+        {!isCreating && governance?.lawProposal && (
+          <div className="municipal-law-voting-tag" role="status">
+            Lei em Votação
+          </div>
+        )}
         <p className="auth-description">
           {isCreating
             ? 'Defina o nome da cidade. Depois, escolha o centro da área municipal no mapa.'
@@ -298,6 +305,41 @@ export default function CityAssemblyModal({
                 </p>
                 <p>Prefeito: <strong>{governance.mayorName}</strong></p>
                 <p>Sua parcela do patrimônio nesta cidade: {percent.format(governance.cityPatrimonyShare)}</p>
+                {governance.lawProposal && (
+                  <div className="municipal-law-proposal" role="status">
+                    <strong>Lei em votação</strong>
+                    <span>
+                      Ano {governance.lawProposal.startYear}–{governance.lawProposal.endYear} ·
+                      Favoráveis {governance.lawProposal.favorableVotes} ·
+                      Contrários {governance.lawProposal.opposingVotes}
+                    </span>
+                    {governance.lawProposal.canVote && (
+                      <div className="municipal-law-vote-actions">
+                        <button
+                          type="button"
+                          disabled={isMunicipalActionBusy}
+                          onClick={() => void onVoteMunicipalLaw(city!.id, 'favor')}
+                        >
+                          Votar favorável
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isMunicipalActionBusy}
+                          onClick={() => void onVoteMunicipalLaw(city!.id, 'oppose')}
+                        >
+                          Votar contrário
+                        </button>
+                      </div>
+                    )}
+                    {governance.lawProposal.hasVoted && (
+                      <small>
+                        Seu voto: {governance.lawProposal.currentVote === 'favor'
+                          ? 'favorável'
+                          : 'contrário'}.
+                      </small>
+                    )}
+                  </div>
+                )}
                 {governance.canAccessMunicipalityAccount && !isMunicipalityAccountActive && (
                   <button className="auth-submit" type="button" onClick={onEnterMunicipality}>
                     Acessar prefeitura
@@ -430,6 +472,7 @@ export default function CityAssemblyModal({
           cityName={city.name}
           onLoad={onLoadMunicipalLaws}
           onSave={onSaveMunicipalLaws}
+          onVoteLaw={onVoteMunicipalLaw}
           onClose={() => setAreLawsOpen(false)}
         />
       )}

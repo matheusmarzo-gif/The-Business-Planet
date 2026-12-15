@@ -467,6 +467,16 @@ async function saveMunicipalLaws(
   });
 }
 
+async function voteMunicipalLaw(
+  cityId: string,
+  position: 'favor' | 'oppose',
+): Promise<MunicipalLawsPanelData> {
+  return cityRequest<MunicipalLawsPanelData>(`/api/cities/${cityId}/law-vote`, {
+    method: 'POST',
+    body: JSON.stringify({ position }),
+  });
+}
+
 async function loadResidenceWellbeingBreakdown(
   buildingId: string,
 ): Promise<ResidenceWellbeingBreakdown | null> {
@@ -3939,6 +3949,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
           }}
           onLoadMunicipalLaws={loadMunicipalLaws}
           onSaveMunicipalLaws={saveMunicipalLaws}
+          onVoteMunicipalLaw={voteMunicipalLaw}
           onApplyForMayor={() => void applyForMayor()}
           onVoteForMayor={(candidateId) => void voteForMayor(candidateId)}
           onEnterMunicipality={() => {

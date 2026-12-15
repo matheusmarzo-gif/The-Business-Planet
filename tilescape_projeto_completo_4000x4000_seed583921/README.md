@@ -577,6 +577,17 @@ diário:
   acima do patamar podem pagar uma alíquota extra de até 300% sobre essa parcela.
   As duas opções podem ficar ativas ao mesmo tempo.
 
+Toda alteração de lei, inclusive ativar, desativar ou mudar um fator de uma lei
+existente, é apresentada à Assembleia como uma proposta. Apenas uma proposta
+pode estar em votação por cidade por vez. Jogadores elegíveis precisam ter pelo
+menos 10% do patrimônio total aplicado naquela cidade. O voto do prefeito vale
+2 pontos e começa favorável à proposta; os demais votos valem 1 ponto. A votação
+fica aberta por 1 ano de jogo. Ao término, a proposta é aprovada em caso de
+empate ou maioria favorável e rejeitada em caso de maioria contrária. Enquanto
+houver uma proposta ativa, as leis atuais continuam valendo e nenhum novo
+ajuste pode ser apresentado. A Assembleia mostra uma tag verde com texto dourado
+**Lei em Votação** abaixo do nome da cidade.
+
 O painel mostra o custo diário estimado da Complementação de Renda, o custo
 estimado da Restrição Alimentar e de cada incentivo e a arrecadação potencial do
 imposto por categoria. O custo da Restrição Alimentar usa a mesma média salarial

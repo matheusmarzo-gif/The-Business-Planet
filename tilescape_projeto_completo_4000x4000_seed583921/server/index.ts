@@ -157,6 +157,7 @@ import {
   getMunicipalElectionCycle,
   getMunicipalMandateStartYear,
   isMunicipalityAccountId,
+  isMunicipalLawProposalApproved,
   selectMunicipalElectionWinner,
   type MunicipalResidentDetails,
 } from '../src/types/municipality.js';
@@ -2139,7 +2140,77 @@ async function ensureMunicipalityAccounts(): Promise<void> {
   }
 }
 
+async function advanceMunicipalLawProposalsThroughCurrentYear(): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
+    const { rows: worldRows } = await client.query<{ current_year: number }>(
+      `SELECT EXTRACT(YEAR FROM world_time AT TIME ZONE 'UTC')::int AS current_year
+       FROM world_state WHERE id = 1 FOR UPDATE`,
+    );
+    const currentYear = worldRows[0]?.current_year;
+    if (currentYear === undefined) throw new Error('O relógio global não está inicializado.');
+    const { rows: proposals } = await client.query<{
+      id: string;
+      city_id: string;
+      proposed_laws: unknown;
+      end_year: number;
+    }>(
+      `SELECT id, city_id, proposed_laws, end_year
+       FROM municipal_law_proposals
+       WHERE status = 'voting' AND end_year <= $1
+       FOR UPDATE`,
+      [currentYear],
+    );
+    for (const proposal of proposals) {
+      const { rows: voteRows } = await client.query<{
+        position: 'favor' | 'oppose';
+        vote_weight: number;
+      }>(
+        `SELECT position, vote_weight
+         FROM municipal_law_votes
+         WHERE proposal_id = $1`,
+        [proposal.id],
+      );
+      let favorableVotes = 0;
+      let opposingVotes = 0;
+      for (const vote of voteRows) {
+        if (vote.position === 'favor') favorableVotes += vote.vote_weight;
+        else opposingVotes += vote.vote_weight;
+      }
+      const approved = isMunicipalLawProposalApproved(favorableVotes, opposingVotes);
+      if (approved) {
+        const laws = parseMunicipalLaws(proposal.proposed_laws, demandBasicByProduct);
+        if (!laws) throw new Error(`A proposta municipal ${proposal.id} contém leis inválidas.`);
+        await client.query(
+          `UPDATE city_assemblies
+           SET municipal_laws = $1::jsonb
+           WHERE id = $2`,
+          [JSON.stringify(laws), proposal.city_id],
+        );
+      }
+      await client.query(
+        `UPDATE municipal_law_proposals
+         SET status = $2, approved = $3, resolved_year = $4,
+             resolved_at = clock_timestamp()
+         WHERE id = $1`,
+        [proposal.id, approved ? 'approved' : 'rejected', approved, currentYear],
+      );
+    }
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+      console.error('Não foi possível reverter o processamento das leis municipais:', rollbackError);
+    });
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 async function advanceMunicipalMandatesThroughCurrentYear(): Promise<void> {
+  await advanceMunicipalLawProposalsThroughCurrentYear();
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -13338,6 +13409,7 @@ async function start() {
       response.status(400).json({ error: 'invalid_city' });
       return;
     }
+    const actorId = authenticatedActorIds.get(request);
 
     void pool.query<{
       municipal_laws: unknown;
@@ -13371,6 +13443,64 @@ async function start() {
           laws.salaryTax,
           laws,
         );
+        let lawProposal: {
+          id: string;
+          startYear: number;
+          endYear: number;
+          favorableVotes: number;
+          opposingVotes: number;
+          canVote: boolean;
+          hasVoted: boolean;
+          currentVote: 'favor' | 'oppose' | null;
+        } | null = null;
+        if (actorId) {
+          const { rows: proposalRows } = await estimateClient.query<{
+            id: string;
+            start_year: number;
+            end_year: number;
+          }>(
+            `SELECT id, start_year, end_year
+             FROM municipal_law_proposals
+             WHERE city_id = $1 AND status = 'voting'
+             LIMIT 1`,
+            [request.params.id],
+          );
+          const proposal = proposalRows[0];
+          if (proposal) {
+            const { rows: proposalVoteRows } = await estimateClient.query<{
+              voter_user_id: string;
+              position: 'favor' | 'oppose';
+              vote_weight: number;
+            }>(
+              `SELECT voter_user_id, position, vote_weight
+               FROM municipal_law_votes
+               WHERE proposal_id = $1`,
+              [proposal.id],
+            );
+            let favorableVotes = 0;
+            let opposingVotes = 0;
+            let currentVote: 'favor' | 'oppose' | null = null;
+            for (const vote of proposalVoteRows) {
+              if (vote.position === 'favor') favorableVotes += vote.vote_weight;
+              else opposingVotes += vote.vote_weight;
+              if (vote.voter_user_id === actorId) currentVote = vote.position;
+            }
+            const property = await getPlayerPropertySnapshot(estimateClient, actorId);
+            const cityPatrimony = property.cities.find(
+              (city) => city.cityId === request.params.id,
+            )?.patrimony ?? 0;
+            lawProposal = {
+              id: proposal.id,
+              startYear: proposal.start_year,
+              endYear: proposal.end_year,
+              favorableVotes,
+              opposingVotes,
+              canVote: canVoteForMayor(cityPatrimony, property.totalPatrimony) && currentVote === null,
+              hasVoted: currentVote !== null,
+              currentVote,
+            };
+          }
+        }
         response.json({
           laws,
           baseDemandByProduct: Object.fromEntries(
@@ -13381,6 +13511,7 @@ async function start() {
           ),
           treasuryBalance: Number(city.treasury_balance),
           estimates,
+          lawProposal,
         });
       } finally {
         estimateClient.release();
@@ -13404,22 +13535,68 @@ async function start() {
     }
 
     void (async () => {
+      await advanceMunicipalLawProposalsThroughCurrentYear();
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
         await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
-        const { rows: cityRows } = await client.query<{ id: string }>(
-          `UPDATE city_assemblies
-           SET municipal_laws = $1::jsonb
-           WHERE id = $2
-           RETURNING id`,
-          [JSON.stringify(laws), request.params.id],
+        const { rows: cityRows } = await client.query<{
+          id: string;
+          municipal_laws: unknown;
+        }>(
+          'SELECT id, municipal_laws FROM city_assemblies WHERE id = $1',
+          [request.params.id],
         );
         if (!cityRows[0]) {
           await client.query('ROLLBACK');
           response.status(404).json({ error: 'city_not_found' });
           return;
         }
+        const currentLaws = parseMunicipalLaws(cityRows[0].municipal_laws, demandBasicByProduct);
+        if (!currentLaws) throw new Error(`As leis municipais atuais de ${request.params.id} são inválidas.`);
+        if (JSON.stringify(currentLaws) === JSON.stringify(laws)) {
+          await client.query('ROLLBACK');
+          response.status(409).json({ error: 'law_change_required' });
+          return;
+        }
+        const { rows: activeProposals } = await client.query<{ id: string }>(
+          `SELECT id FROM municipal_law_proposals
+           WHERE city_id = $1 AND status = 'voting'
+           LIMIT 1`,
+          [request.params.id],
+        );
+        if (activeProposals[0]) {
+          await client.query('ROLLBACK');
+          response.status(409).json({ error: 'law_vote_in_progress' });
+          return;
+        }
+        const { rows: worldRows } = await client.query<{ current_year: number }>(
+          `SELECT EXTRACT(YEAR FROM world_time AT TIME ZONE 'UTC')::int AS current_year
+           FROM world_state WHERE id = 1 FOR UPDATE`,
+        );
+        const currentYear = worldRows[0]?.current_year;
+        if (currentYear === undefined) throw new Error('O relógio global não está inicializado.');
+        const { rows: accountRows } = await client.query<{ mayor_user_id: string }>(
+          'SELECT mayor_user_id FROM municipality_accounts WHERE city_id = $1',
+          [request.params.id],
+        );
+        const mayorUserId = accountRows[0]?.mayor_user_id;
+        if (!mayorUserId) throw new Error(`A prefeitura de ${request.params.id} não foi encontrada.`);
+        const proposalId = randomUUID();
+        await client.query(
+          `INSERT INTO municipal_law_proposals
+             (id, city_id, proposed_laws, start_year, end_year, status)
+           VALUES ($1, $2, $3::jsonb, $4, $5, 'voting')`,
+          [proposalId, request.params.id, JSON.stringify(laws), currentYear, currentYear + 1],
+        );
+        await client.query(
+          `INSERT INTO municipal_law_votes
+             (proposal_id, voter_user_id, position, vote_weight)
+           VALUES ($1, $2, 'favor', 2)
+           ON CONFLICT (proposal_id, voter_user_id) DO UPDATE
+           SET position = 'favor', vote_weight = 2`,
+          [proposalId, mayorUserId],
+        );
         const { rows: treasuryRows } = await client.query<{
           account_id: string;
           treasury_balance: string;
@@ -13437,12 +13614,32 @@ async function start() {
         const estimates = await getMunicipalLawEstimateData(
           client,
           request.params.id,
-          laws.salaryTax,
-          laws,
+          currentLaws.salaryTax,
+          currentLaws,
         );
+        const { rows: proposalVoteRows } = await client.query<{
+          voter_user_id: string;
+          position: 'favor' | 'oppose';
+          vote_weight: number;
+        }>(
+          `SELECT voter_user_id, position, vote_weight
+           FROM municipal_law_votes
+           WHERE proposal_id = $1`,
+          [proposalId],
+        );
+        let favorableVotes = 0;
+        let opposingVotes = 0;
+        for (const vote of proposalVoteRows) {
+          if (vote.position === 'favor') favorableVotes += vote.vote_weight;
+          else opposingVotes += vote.vote_weight;
+        }
+        const actorId = authenticatedActorIds.get(request);
+        const actorVote = actorId
+          ? proposalVoteRows.find((vote) => vote.voter_user_id === actorId)
+          : undefined;
         await client.query('COMMIT');
         response.json({
-          laws,
+          laws: currentLaws,
           baseDemandByProduct: Object.fromEntries(
             BASIC_BASKET_PRODUCT_IDS.map((productId) => [
               productId,
@@ -13451,6 +13648,16 @@ async function start() {
           ),
           treasuryBalance: Number(treasury.treasury_balance),
           estimates,
+          lawProposal: {
+            id: proposalId,
+            startYear: currentYear,
+            endYear: currentYear + 1,
+            favorableVotes,
+            opposingVotes,
+            canVote: false,
+            hasVoted: Boolean(actorVote),
+            currentVote: actorVote?.position ?? null,
+          },
         });
       } catch (error: unknown) {
         await client.query('ROLLBACK').catch((rollbackError: unknown) => {
@@ -13639,6 +13846,59 @@ async function start() {
       const cityPatrimonyShare =
         property.totalPatrimony > 0 ? cityPatrimony / property.totalPatrimony : 0;
 
+      let lawProposal: {
+        id: string;
+        startYear: number;
+        endYear: number;
+        favorableVotes: number;
+        opposingVotes: number;
+        canVote: boolean;
+        hasVoted: boolean;
+        currentVote: 'favor' | 'oppose' | null;
+      } | null = null;
+      const { rows: lawProposalRows } = await pool.query<{
+        id: string;
+        start_year: number;
+        end_year: number;
+      }>(
+        `SELECT id, start_year, end_year
+         FROM municipal_law_proposals
+         WHERE city_id = $1 AND status = 'voting'
+         LIMIT 1`,
+        [request.params.id],
+      );
+      const lawProposalRow = lawProposalRows[0];
+      if (lawProposalRow) {
+        const { rows: lawVoteRows } = await pool.query<{
+          voter_user_id: string;
+          position: 'favor' | 'oppose';
+          vote_weight: number;
+        }>(
+          `SELECT voter_user_id, position, vote_weight
+           FROM municipal_law_votes
+           WHERE proposal_id = $1`,
+          [lawProposalRow.id],
+        );
+        let favorableVotes = 0;
+        let opposingVotes = 0;
+        let currentVote: 'favor' | 'oppose' | null = null;
+        for (const vote of lawVoteRows) {
+          if (vote.position === 'favor') favorableVotes += vote.vote_weight;
+          else opposingVotes += vote.vote_weight;
+          if (vote.voter_user_id === actorId) currentVote = vote.position;
+        }
+        lawProposal = {
+          id: lawProposalRow.id,
+          startYear: lawProposalRow.start_year,
+          endYear: lawProposalRow.end_year,
+          favorableVotes,
+          opposingVotes,
+          canVote: canVoteForMayor(cityPatrimony, property.totalPatrimony) && currentVote === null,
+          hasVoted: currentVote !== null,
+          currentVote,
+        };
+      }
+
       const { rows: candidateRows } = await pool.query<{
         id: string;
         candidate_user_id: string;
@@ -13728,6 +13988,7 @@ async function start() {
           total: Number(tax.total_tax),
           taxpayers: tax.taxpayer_count,
         })),
+        lawProposal,
       });
     })().catch((error: unknown) => {
       console.error('Não foi possível consultar a governança municipal:', error);
@@ -13805,6 +14066,90 @@ async function start() {
     })().catch((error: unknown) => {
       console.error('Não foi possível registrar a candidatura municipal:', error);
       response.status(503).json({ error: 'municipal_candidacy_unavailable' });
+    });
+  });
+  app.post('/api/cities/:id/law-vote', requireAuth, (request, response) => {
+    const actorId = authenticatedActorIds.get(request);
+    const position = request.body?.position;
+    if (
+      !actorId ||
+      !residenceIdPattern.test(request.params.id) ||
+      (position !== 'favor' && position !== 'oppose')
+    ) {
+      response.status(!actorId ? 401 : 400).json({
+        error: !actorId ? 'unauthorized' : 'invalid_law_vote',
+      });
+      return;
+    }
+    void (async () => {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
+        const { rows: proposalRows } = await client.query<{
+          id: string;
+          end_year: number;
+        }>(
+          `SELECT id, end_year
+           FROM municipal_law_proposals
+           WHERE city_id = $1 AND status = 'voting'
+           LIMIT 1`,
+          [request.params.id],
+        );
+        if (!proposalRows[0]) {
+          await client.query('ROLLBACK');
+          response.status(409).json({ error: 'law_vote_unavailable' });
+          return;
+        }
+        const { rows: worldRows } = await client.query<{ current_year: number }>(
+          `SELECT EXTRACT(YEAR FROM world_time AT TIME ZONE 'UTC')::int AS current_year
+           FROM world_state WHERE id = 1`,
+        );
+        if (
+          worldRows[0]?.current_year !== undefined &&
+          worldRows[0].current_year >= proposalRows[0].end_year
+        ) {
+          await client.query('ROLLBACK');
+          response.status(409).json({ error: 'law_voting_closed' });
+          return;
+        }
+        const property = await getPlayerPropertySnapshot(client, actorId);
+        const cityPatrimony = property.cities.find(
+          (city) => city.cityId === request.params.id,
+        )?.patrimony ?? 0;
+        if (!canVoteForMayor(cityPatrimony, property.totalPatrimony)) {
+          await client.query('ROLLBACK');
+          response.status(403).json({ error: 'voter_patrimony_required' });
+          return;
+        }
+        const { rows: accountRows } = await client.query<{ mayor_user_id: string }>(
+          'SELECT mayor_user_id FROM municipality_accounts WHERE city_id = $1',
+          [request.params.id],
+        );
+        const voteWeight = accountRows[0]?.mayor_user_id === actorId ? 2 : 1;
+        await client.query(
+          `INSERT INTO municipal_law_votes
+             (proposal_id, voter_user_id, position, vote_weight)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (proposal_id, voter_user_id) DO UPDATE
+           SET position = EXCLUDED.position,
+               vote_weight = EXCLUDED.vote_weight,
+               voted_at = clock_timestamp()`,
+          [proposalRows[0].id, actorId, position, voteWeight],
+        );
+        await client.query('COMMIT');
+        response.status(201).json({ voted: true, position, weight: voteWeight });
+      } catch (error) {
+        await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+          console.error('Não foi possível reverter o voto municipal em lei:', rollbackError);
+        });
+        throw error;
+      } finally {
+        client.release();
+      }
+    })().catch((error: unknown) => {
+      console.error('Não foi possível registrar o voto municipal em lei:', error);
+      response.status(503).json({ error: 'municipal_law_vote_unavailable' });
     });
   });
   app.post('/api/cities/:id/votes', requireAuth, (request, response) => {

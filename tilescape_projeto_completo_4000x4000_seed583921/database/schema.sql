@@ -116,6 +116,38 @@ CREATE INDEX IF NOT EXISTS municipal_candidates_election_order_idx
 CREATE INDEX IF NOT EXISTS municipal_votes_candidate_idx
   ON municipal_votes (city_id, mandate_start_year, candidate_id);
 
+CREATE TABLE IF NOT EXISTS municipal_law_proposals (
+  id UUID PRIMARY KEY,
+  city_id UUID NOT NULL REFERENCES municipality_accounts (city_id) ON DELETE CASCADE,
+  proposed_laws JSONB NOT NULL,
+  start_year INTEGER NOT NULL CHECK (start_year >= 1100),
+  end_year INTEGER NOT NULL CHECK (end_year > start_year),
+  status TEXT NOT NULL DEFAULT 'voting'
+    CHECK (status IN ('voting', 'approved', 'rejected')),
+  approved BOOLEAN,
+  resolved_year INTEGER,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+  resolved_at TIMESTAMPTZ
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS municipal_law_one_active_idx
+  ON municipal_law_proposals (city_id)
+  WHERE status = 'voting';
+CREATE INDEX IF NOT EXISTS municipal_law_proposals_city_status_idx
+  ON municipal_law_proposals (city_id, status, end_year);
+
+CREATE TABLE IF NOT EXISTS municipal_law_votes (
+  proposal_id UUID NOT NULL REFERENCES municipal_law_proposals (id) ON DELETE CASCADE,
+  voter_user_id TEXT NOT NULL,
+  position TEXT NOT NULL CHECK (position IN ('favor', 'oppose')),
+  vote_weight SMALLINT NOT NULL CHECK (vote_weight IN (1, 2)),
+  voted_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+  PRIMARY KEY (proposal_id, voter_user_id)
+);
+
+CREATE INDEX IF NOT EXISTS municipal_law_votes_proposal_idx
+  ON municipal_law_votes (proposal_id, position);
+
 CREATE TABLE IF NOT EXISTS annual_tax_settlements (
   user_id TEXT NOT NULL,
   tax_year INTEGER NOT NULL,

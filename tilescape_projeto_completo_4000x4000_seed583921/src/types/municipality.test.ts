@@ -6,6 +6,7 @@ import {
   getMunicipalElectionCycle,
   getMunicipalMandateStartYear,
   isMunicipalityAccountId,
+  isMunicipalLawProposalApproved,
   selectMunicipalElectionWinner,
 } from './municipality.js';
 
@@ -45,6 +46,12 @@ test('uses the requested city-patrimony thresholds and Master candidacy exceptio
   assert.equal(canVoteForMayor(10, 100), true);
   assert.equal(canVoteForMayor(9.99, 100), false);
   assert.equal(canVoteForMayor(10, 0), false);
+});
+
+test('approves municipal law proposals on favorable majority and ties', () => {
+  assert.equal(isMunicipalLawProposalApproved(2, 2), true);
+  assert.equal(isMunicipalLawProposalApproved(3, 2), true);
+  assert.equal(isMunicipalLawProposalApproved(1, 2), false);
 });
 
 test('elects the candidate with the most votes and breaks ties by registration order', () => {

@@ -113,6 +113,17 @@ contribuinte e credita o mesmo valor à cidade, permitindo que isenção e
 sobretaxa funcionem simultaneamente. O painel da prefeitura estima o custo,
 a receita e o resultado líquido com as parcelas territoriais atuais previstas
 para a próxima virada de ano.
+Mudanças nas leis municipais não são aplicadas diretamente: são persistidas em
+`municipal_law_proposals` como uma proposta completa da configuração. Uma única
+proposta pode ficar com `status = 'voting'` por cidade. Ela recebe o voto inicial
+favorável do prefeito com peso 2 em `municipal_law_votes`; eleitores com pelo
+menos 10% do patrimônio total na cidade podem votar favorável ou contrário com
+peso 1. Ao alcançar o ano final da proposta, o servidor soma os pesos e aprova
+com empate ou maioria favorável, aplicando `proposed_laws` à cidade; maioria
+contrária rejeita sem alterar as leis vigentes. O processamento ocorre nas
+sincronizações municipais e pelas rotinas que avançam o mandato. A governança
+e o painel de leis informam a proposta ativa, os votos, o período e o voto
+individual; a Assembleia mostra a tag verde/dourada “Lei em Votação”.
 Os movimentos financeiros diários das leis (imposto salarial, incentivos,
 Restrição Alimentar e Complementação de Renda) são persistidos por cidade em
 `municipal_law_finance_history` para exibição no Contábil da prefeitura; o

@@ -171,6 +171,17 @@ export function canVoteForMayor(cityPatrimony: number, totalPatrimony: number): 
   );
 }
 
+export function canVoteForMunicipalLaw(
+  cityPatrimony: number,
+  cityTotalPatrimony: number,
+): boolean {
+  return hasRequiredCityPatrimonyShare(
+    cityPatrimony,
+    cityTotalPatrimony,
+    MIN_VOTER_CITY_PATRIMONY_SHARE,
+  );
+}
+
 export function isMunicipalLawProposalApproved(favorableVotes: number, opposingVotes: number): boolean {
   if (!Number.isSafeInteger(favorableVotes) || favorableVotes < 0 ||
       !Number.isSafeInteger(opposingVotes) || opposingVotes < 0) {

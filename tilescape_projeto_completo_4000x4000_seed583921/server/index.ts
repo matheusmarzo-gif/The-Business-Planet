@@ -154,6 +154,7 @@ import {
 import {
   canRunForMayor,
   canVoteForMayor,
+  canVoteForMunicipalLaw,
   getMunicipalElectionCycle,
   getMunicipalMandateStartYear,
   isMunicipalityAccountId,
@@ -1600,6 +1601,41 @@ async function getPlayerPropertySnapshot(
     ownedTiles: baseCities.reduce((total, city) => total + city.ownedTiles, 0),
     cities,
   };
+}
+
+async function canPlayerVoteForMunicipalLaw(
+  client: PoolClient,
+  userId: string,
+  cityId: string,
+): Promise<boolean> {
+  const { rows: ownerRows } = await client.query<{ user_id: string }>(
+    `SELECT owner.user_id
+     FROM (
+       SELECT created_by AS user_id
+       FROM all_buildings
+       WHERE city_id = $1
+       UNION
+       SELECT created_by AS user_id
+       FROM road_tiles
+       WHERE city_id = $1
+     ) owner
+     WHERE NOT EXISTS (
+       SELECT 1
+       FROM municipality_accounts account
+       WHERE account.account_id = owner.user_id
+     )
+     ORDER BY owner.user_id`,
+    [cityId],
+  );
+  let cityTotalPatrimony = 0;
+  let actorCityPatrimony = 0;
+  for (const owner of ownerRows) {
+    const property = await getPlayerPropertySnapshot(client, owner.user_id);
+    const cityPatrimony = property.cities.find((city) => city.cityId === cityId)?.patrimony ?? 0;
+    cityTotalPatrimony = roundCurrency(cityTotalPatrimony + cityPatrimony);
+    if (owner.user_id === userId) actorCityPatrimony = cityPatrimony;
+  }
+  return canVoteForMunicipalLaw(actorCityPatrimony, cityTotalPatrimony);
 }
 
 async function getPlayerTotalPatrimonies(
@@ -13453,6 +13489,7 @@ async function start() {
           hasVoted: boolean;
           currentVote: 'favor' | 'oppose' | null;
         } | null = null;
+        let canVoteForLaw = false;
         if (actorId) {
           const { rows: proposalRows } = await estimateClient.query<{
             id: string;
@@ -13485,17 +13522,23 @@ async function start() {
               else opposingVotes += vote.vote_weight;
               if (vote.voter_user_id === actorId) currentVote = vote.position;
             }
-            const property = await getPlayerPropertySnapshot(estimateClient, actorId);
-            const cityPatrimony = property.cities.find(
-              (city) => city.cityId === request.params.id,
-            )?.patrimony ?? 0;
+            const lawEligibilityClient = await pool.connect();
+            try {
+              canVoteForLaw = await canPlayerVoteForMunicipalLaw(
+                lawEligibilityClient,
+                actorId,
+                request.params.id,
+              );
+            } finally {
+              lawEligibilityClient.release();
+            }
             lawProposal = {
               id: proposal.id,
               startYear: proposal.start_year,
               endYear: proposal.end_year,
               favorableVotes,
               opposingVotes,
-              canVote: canVoteForMayor(cityPatrimony, property.totalPatrimony) && currentVote === null,
+              canVote: canVoteForLaw && currentVote === null,
               hasVoted: currentVote !== null,
               currentVote,
             };
@@ -13856,6 +13899,7 @@ async function start() {
         hasVoted: boolean;
         currentVote: 'favor' | 'oppose' | null;
       } | null = null;
+      let canVoteForLaw = false;
       const { rows: lawProposalRows } = await pool.query<{
         id: string;
         start_year: number;
@@ -13887,13 +13931,23 @@ async function start() {
           else opposingVotes += vote.vote_weight;
           if (vote.voter_user_id === actorId) currentVote = vote.position;
         }
+        const lawEligibilityClient = await pool.connect();
+        try {
+          canVoteForLaw = await canPlayerVoteForMunicipalLaw(
+            lawEligibilityClient,
+            actorId,
+            request.params.id,
+          );
+        } finally {
+          lawEligibilityClient.release();
+        }
         lawProposal = {
           id: lawProposalRow.id,
           startYear: lawProposalRow.start_year,
           endYear: lawProposalRow.end_year,
           favorableVotes,
           opposingVotes,
-          canVote: canVoteForMayor(cityPatrimony, property.totalPatrimony) && currentVote === null,
+          canVote: canVoteForLaw && currentVote === null,
           hasVoted: currentVote !== null,
           currentVote,
         };
@@ -14113,11 +14167,7 @@ async function start() {
           response.status(409).json({ error: 'law_voting_closed' });
           return;
         }
-        const property = await getPlayerPropertySnapshot(client, actorId);
-        const cityPatrimony = property.cities.find(
-          (city) => city.cityId === request.params.id,
-        )?.patrimony ?? 0;
-        if (!canVoteForMayor(cityPatrimony, property.totalPatrimony)) {
+        if (!await canPlayerVoteForMunicipalLaw(client, actorId, request.params.id)) {
           await client.query('ROLLBACK');
           response.status(403).json({ error: 'voter_patrimony_required' });
           return;

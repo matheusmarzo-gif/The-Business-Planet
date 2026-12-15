@@ -467,7 +467,7 @@ async function saveMunicipalLaws(
   });
 }
 
-async function voteMunicipalLaw(
+async function submitMunicipalLawVote(
   cityId: string,
   position: 'favor' | 'oppose',
 ): Promise<MunicipalLawsPanelData> {
@@ -746,6 +746,20 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       setMunicipalGovernanceError(
         error instanceof Error ? error.message : 'Não foi possível registrar a candidatura.',
       );
+    } finally {
+      setIsMunicipalActionBusy(false);
+    }
+  };
+
+  const voteMunicipalLaw = async (
+    cityId: string,
+    position: 'favor' | 'oppose',
+  ): Promise<MunicipalLawsPanelData> => {
+    setIsMunicipalActionBusy(true);
+    try {
+      const result = await submitMunicipalLawVote(cityId, position);
+      await refreshMunicipalGovernance(cityId);
+      return result;
     } finally {
       setIsMunicipalActionBusy(false);
     }

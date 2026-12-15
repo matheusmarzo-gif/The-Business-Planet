@@ -169,11 +169,6 @@ export default function CityAssemblyModal({
         </button>
         <p className="auth-eyebrow">PREFEITURA · ESTRUTURA FUNDAMENTAL</p>
         <h2 id="city-modal-title">{isCreating ? 'Nova assembleia' : `Assembleia de ${city?.name}`}</h2>
-        {!isCreating && governance?.lawProposal && (
-          <div className="municipal-law-voting-tag" role="status">
-            Lei em Votação
-          </div>
-        )}
         <p className="auth-description">
           {isCreating
             ? 'Defina o nome da cidade. Depois, escolha o centro da área municipal no mapa.'
@@ -196,6 +191,11 @@ export default function CityAssemblyModal({
               />
             ) : (
               <strong>{city?.name}</strong>
+            )}
+            {!isCreating && governance?.lawProposal && (
+              <span className="municipal-law-voting-tag" role="status">
+                Lei em Votação
+              </span>
             )}
           </label>
 

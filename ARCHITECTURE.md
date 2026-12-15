@@ -116,8 +116,8 @@ para a próxima virada de ano.
 Mudanças nas leis municipais não são aplicadas diretamente: são persistidas em
 `municipal_law_proposals` como uma proposta completa da configuração. Uma única
 proposta pode ficar com `status = 'voting'` por cidade. Ela recebe o voto inicial
-favorável do prefeito com peso 2 em `municipal_law_votes`; eleitores com pelo
-menos 10% do patrimônio total na cidade podem votar favorável ou contrário com
+favorável do prefeito com peso 2 em `municipal_law_votes`; eleitores que representam
+pelo menos 10% do patrimônio total da cidade podem votar favorável ou contrário com
 peso 1. Ao alcançar o ano final da proposta, o servidor soma os pesos e aprova
 com empate ou maioria favorável, aplicando `proposed_laws` à cidade; maioria
 contrária rejeita sem alterar as leis vigentes. O processamento ocorre nas

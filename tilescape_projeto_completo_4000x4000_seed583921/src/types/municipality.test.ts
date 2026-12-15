@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   canRunForMayor,
   canVoteForMayor,
+  canVoteForMunicipalLaw,
   getMunicipalElectionCycle,
   getMunicipalMandateStartYear,
   isMunicipalityAccountId,
@@ -46,6 +47,12 @@ test('uses the requested city-patrimony thresholds and Master candidacy exceptio
   assert.equal(canVoteForMayor(10, 100), true);
   assert.equal(canVoteForMayor(9.99, 100), false);
   assert.equal(canVoteForMayor(10, 0), false);
+});
+
+test('allows municipal law voting from a city-patrimony share of at least 10 percent', () => {
+  assert.equal(canVoteForMunicipalLaw(10, 100), true);
+  assert.equal(canVoteForMunicipalLaw(9.99, 100), false);
+  assert.equal(canVoteForMunicipalLaw(10, 0), false);
 });
 
 test('approves municipal law proposals on favorable majority and ties', () => {

@@ -579,8 +579,8 @@ diário:
 
 Toda alteração de lei, inclusive ativar, desativar ou mudar um fator de uma lei
 existente, é apresentada à Assembleia como uma proposta. Apenas uma proposta
-pode estar em votação por cidade por vez. Jogadores elegíveis precisam ter pelo
-menos 10% do patrimônio total aplicado naquela cidade. O voto do prefeito vale
+pode estar em votação por cidade por vez. Jogadores elegíveis precisam representar
+pelo menos 10% do patrimônio total daquela cidade. O voto do prefeito vale
 2 pontos e começa favorável à proposta; os demais votos valem 1 ponto. A votação
 fica aberta por 1 ano de jogo. Ao término, a proposta é aprovada em caso de
 empate ou maioria favorável e rejeitada em caso de maioria contrária. Enquanto

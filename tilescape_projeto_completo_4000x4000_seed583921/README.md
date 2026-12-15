@@ -550,8 +550,10 @@ na barra superior para voltar à conta pessoal. Ao entrar na conta municipal, o
 jogo recarrega e focaliza a Assembleia da cidade correspondente. O servidor
 valida o mandato em cada requisição, portanto o acesso termina automaticamente
 quando outro prefeito assume.
-Na janela da Assembleia, a Master ou o prefeito em exercício também pode abrir
-**Leis**. As leis ficam salvas por cidade e são aplicadas no processamento
+Na janela da Assembleia, todos os jogadores podem abrir **Leis** para consultar
+a configuração atual, a proposta em votação e os votos. Somente o prefeito em
+exercício (ou a conta Master) pode editar ou apresentar uma mudança à votação.
+As leis ficam salvas por cidade e são aplicadas no processamento
 diário:
 
 - **Complementação de Renda** define um patamar diário por morador. A prefeitura

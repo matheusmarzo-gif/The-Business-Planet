@@ -123,7 +123,9 @@ com empate ou maioria favorável, aplicando `proposed_laws` à cidade; maioria
 contrária rejeita sem alterar as leis vigentes. O processamento ocorre nas
 sincronizações municipais e pelas rotinas que avançam o mandato. A governança
 e o painel de leis informam a proposta ativa, os votos, o período e o voto
-individual; a Assembleia mostra a tag verde/dourada “Lei em Votação”.
+individual; a Assembleia mostra a tag verde/dourada “Lei em Votação”. Todos os
+jogadores autenticados podem consultar as leis pela Assembleia; somente o
+prefeito em exercício ou a conta Master pode apresentar propostas de alteração.
 A descrição da proposta compara as leis vigentes com `proposed_laws` e é
 publicada junto das cidades em `lawProposalSummary`; o mapa mundial renderiza
 a tag verde/dourada abaixo da etiqueta da Prefeitura enquanto houver proposta.

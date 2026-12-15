@@ -37,6 +37,7 @@ const quantityFormatter = new Intl.NumberFormat('pt-BR', { maximumFractionDigits
 
 export interface MunicipalLawsPanelData {
   laws: MunicipalLaws;
+  canEdit: boolean;
   baseDemandByProduct: Record<MunicipalFoodProductId, number>;
   treasuryBalance: number;
   estimates: MunicipalLawEstimateData;
@@ -105,7 +106,7 @@ export default function MunicipalLawsPanel({
 
   const saveLaws = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!laws) return;
+    if (!laws || !data?.canEdit) return;
     setIsSaving(true);
     setError('');
     setNotice('');
@@ -220,10 +221,19 @@ export default function MunicipalLawsPanel({
         {notice && <p className="auth-message municipal-laws-notice" role="status">{notice}</p>}
         {isLoading && <p>Carregando leis municipais…</p>}
         {!isLoading && laws && data && (
-          <form className="municipal-laws-form" onSubmit={(event) => void saveLaws(event)}>
+          <form
+            className="municipal-laws-form"
+            data-readonly={!data.canEdit}
+            onSubmit={(event) => void saveLaws(event)}
+          >
             <p className="municipal-laws-treasury">
               Saldo da prefeitura: <strong>C$ {amountFormatter.format(data.treasuryBalance)}</strong>
             </p>
+            {!data.canEdit && (
+              <p className="municipal-laws-readonly">
+                Somente o prefeito pode apresentar mudanças à votação.
+              </p>
+            )}
             {data.lawProposal && (
               <div className="municipal-law-proposal" role="status">
                 <strong>Lei em votação</strong>
@@ -262,6 +272,7 @@ export default function MunicipalLawsPanel({
                   <input
                     type="checkbox"
                     checked={laws.incomeSupplement.active}
+                    disabled={!data.canEdit}
                     onChange={(event) => setLaws({
                       ...laws,
                       incomeSupplement: {
@@ -286,7 +297,7 @@ export default function MunicipalLawsPanel({
                   max={100000}
                   step={0.01}
                   value={laws.incomeSupplement.dailyIncomeThreshold}
-                  disabled={!laws.incomeSupplement.active}
+                  disabled={!data.canEdit || !laws.incomeSupplement.active}
                   onChange={(event) => setLaws({
                     ...laws,
                     incomeSupplement: {
@@ -308,6 +319,7 @@ export default function MunicipalLawsPanel({
                   <input
                     type="checkbox"
                     checked={laws.territorialExemption.active}
+                    disabled={!data.canEdit}
                     onChange={(event) => setLaws({
                       ...laws,
                       territorialExemption: {
@@ -331,6 +343,7 @@ export default function MunicipalLawsPanel({
                   max={MUNICIPAL_TERRITORIAL_EXEMPTION_MAX_THRESHOLD}
                   step={0.01}
                   value={laws.territorialExemption.threshold}
+                  disabled={!data.canEdit}
                   onChange={(event) => setLaws({
                     ...laws,
                     territorialExemption: {
@@ -348,7 +361,7 @@ export default function MunicipalLawsPanel({
                   max={MUNICIPAL_TERRITORIAL_EXEMPTION_MAX_REFUND_RATE * 100}
                   step={1}
                   value={laws.territorialExemption.refundRate * 100}
-                  disabled={!laws.territorialExemption.active}
+                  disabled={!data.canEdit || !laws.territorialExemption.active}
                   onChange={(event) => setLaws({
                     ...laws,
                     territorialExemption: {
@@ -371,6 +384,7 @@ export default function MunicipalLawsPanel({
                   <input
                     type="checkbox"
                     checked={laws.territorialTaxExtra.active}
+                    disabled={!data.canEdit}
                     onChange={(event) => setLaws({
                       ...laws,
                       territorialTaxExtra: {
@@ -394,7 +408,7 @@ export default function MunicipalLawsPanel({
                   max={MUNICIPAL_TERRITORIAL_EXTRA_MAX_RATE * 100}
                   step={1}
                   value={laws.territorialTaxExtra.extraRate * 100}
-                  disabled={!laws.territorialTaxExtra.active}
+                  disabled={!data.canEdit || !laws.territorialTaxExtra.active}
                   onChange={(event) => setLaws({
                     ...laws,
                     territorialTaxExtra: {
@@ -419,6 +433,7 @@ export default function MunicipalLawsPanel({
                   <input
                     type="checkbox"
                     checked={laws.foodRestriction.active}
+                    disabled={!data.canEdit}
                     onChange={(event) => setLaws({
                       ...laws,
                       foodRestriction: {
@@ -448,7 +463,7 @@ export default function MunicipalLawsPanel({
                       step={0.01}
                       aria-label={`Limite diário de ${foodProductNames[productId]} por pessoa`}
                       value={laws.foodRestriction.maximumConsumptionPerPerson[productId]}
-                      disabled={!laws.foodRestriction.active}
+                      disabled={!data.canEdit || !laws.foodRestriction.active}
                       onChange={(event) => setFoodLimit(productId, Number(event.target.value))}
                     />
                     <small>
@@ -467,6 +482,7 @@ export default function MunicipalLawsPanel({
                   <input
                     type="checkbox"
                     checked={laws.industryIncentive}
+                    disabled={!data.canEdit}
                     onChange={(event) => setLaws({ ...laws, industryIncentive: event.target.checked })}
                   />
                   Incentivo à indústria (exceto lojas e fazendas)
@@ -480,6 +496,7 @@ export default function MunicipalLawsPanel({
                   <input
                     type="checkbox"
                     checked={laws.farmIncentive}
+                    disabled={!data.canEdit}
                     onChange={(event) => setLaws({ ...laws, farmIncentive: event.target.checked })}
                   />
                   Incentivo às Fazendas
@@ -493,6 +510,7 @@ export default function MunicipalLawsPanel({
                   <input
                     type="checkbox"
                     checked={laws.commerceIncentive}
+                    disabled={!data.canEdit}
                     onChange={(event) => setLaws({ ...laws, commerceIncentive: event.target.checked })}
                   />
                   Incentivo ao Comércio
@@ -509,6 +527,7 @@ export default function MunicipalLawsPanel({
                   <input
                     type="checkbox"
                     checked={laws.salaryTax.active}
+                    disabled={!data.canEdit}
                     onChange={(event) => setLaws({
                       ...laws,
                       salaryTax: { ...laws.salaryTax, active: event.target.checked },
@@ -527,7 +546,7 @@ export default function MunicipalLawsPanel({
                     <input
                       type="checkbox"
                       checked={laws.salaryTax.categories[category]}
-                      disabled={!laws.salaryTax.active}
+                      disabled={!data.canEdit || !laws.salaryTax.active}
                       onChange={(event) => setTaxCategory(category, event.target.checked)}
                     />
                     {taxCategoryNames[category]}
@@ -540,8 +559,14 @@ export default function MunicipalLawsPanel({
             </fieldset>
 
             <div className="municipal-laws-actions">
-              <button className="auth-submit" type="submit" disabled={isSaving || Boolean(data.lawProposal)}>
-                {data.lawProposal
+              <button
+                className="auth-submit"
+                type="submit"
+                disabled={!data.canEdit || isSaving || Boolean(data.lawProposal)}
+              >
+                {!data.canEdit
+                  ? 'Somente o prefeito pode alterar'
+                  : data.lawProposal
                   ? 'Mudança aguardando votação'
                   : isSaving
                     ? 'Apresentando…'

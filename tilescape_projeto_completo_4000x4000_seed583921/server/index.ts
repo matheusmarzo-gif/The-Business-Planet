@@ -13459,7 +13459,7 @@ async function start() {
     };
   }
 
-  app.get('/api/cities/:id/laws', requireAuth, requireCityAdministrator(), (request, response) => {
+  app.get('/api/cities/:id/laws', requireAuth, (request, response) => {
     if (!residenceIdPattern.test(request.params.id)) {
       response.status(400).json({ error: 'invalid_city' });
       return;
@@ -13486,6 +13486,16 @@ async function start() {
       if (!city.account_id || city.treasury_balance === null) {
         throw new Error(`A conta ou a carteira municipal de ${request.params.id} não foi encontrada.`);
       }
+      const canEdit =
+        actorId !== undefined &&
+        (await isMasterUser(actorId) ||
+          await (async () => {
+            const { rows: accountRows } = await pool.query<{ mayor_user_id: string }>(
+              'SELECT mayor_user_id FROM municipality_accounts WHERE city_id = $1',
+              [request.params.id],
+            );
+            return accountRows[0]?.mayor_user_id === actorId;
+          })());
       const laws = parseMunicipalLaws(city.municipal_laws, demandBasicByProduct);
       if (!laws) {
         throw new Error(`As leis municipais de ${request.params.id} estão inválidas no banco de dados.`);
@@ -13571,6 +13581,7 @@ async function start() {
         }
         response.json({
           laws,
+          canEdit,
           baseDemandByProduct: Object.fromEntries(
             BASIC_BASKET_PRODUCT_IDS.map((productId) => [
               productId,
@@ -13715,6 +13726,7 @@ async function start() {
             ]),
           ),
           treasuryBalance: Number(treasury.treasury_balance),
+          canEdit: true,
           estimates,
           lawProposal: {
             id: proposalId,

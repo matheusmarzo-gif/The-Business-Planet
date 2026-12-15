@@ -282,15 +282,13 @@ export default function CityAssemblyModal({
         {city && (
           <section className="municipal-governance" aria-labelledby="municipal-governance-title">
             <h3 id="municipal-governance-title">Governo municipal</h3>
-            {canManageCity && (
-              <button
-                className="auth-submit municipal-laws-open-button"
-                type="button"
-                onClick={() => setAreLawsOpen(true)}
-              >
-                Leis
-              </button>
-            )}
+            <button
+              className="auth-submit municipal-laws-open-button"
+              type="button"
+              onClick={() => setAreLawsOpen(true)}
+            >
+              Leis
+            </button>
             {isGovernanceLoading && <p>Carregando mandato e eleições…</p>}
             {governanceError && <p className="auth-message auth-error" role="alert">{governanceError}</p>}
             {governance && (

@@ -464,6 +464,18 @@ button { color: inherit; }
 .municipal-laws-actions { display: grid; gap: 8px; }
 .municipal-laws-actions .auth-submit, .municipal-laws-actions .auth-mode-toggle { width: 100%; margin: 0; }
 .municipal-laws-notice { color: #b8d7a8; }
+.municipal-laws-form[data-readonly='true'] .municipal-law-card input {
+  pointer-events: none;
+  opacity: .72;
+}
+.municipal-laws-readonly {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid rgba(231,196,112,.18);
+  border-radius: 7px;
+  color: #e7c470;
+  background: rgba(231,196,112,.05);
+}
 .municipal-law-voting-tag {
   display: inline-flex;
   align-items: center;

@@ -972,6 +972,12 @@ mapeamento e verificar todas as curvas.
   comuns, estoque insuficiente rejeita a obra sem débito parcial. Obras regulares são
   persistidas com status `under_construction` e usam
   `public/buildings/em_construcao.png`.
+- Toda construção possui `all_buildings.active`, migrado com valor verdadeiro
+  para registros existentes. O endpoint proprietário `PATCH
+  /api/residential-buildings/:id/active` desativa ou reativa a operação; ao
+  desativar, remove atribuições de emprego daquele local e o processamento
+  diário exclui a construção da contratação, produção, fazendas, transporte,
+  abastecimento e recepção de novos moradores.
 - Os funcionários atribuídos a uma obra geram Work Points diários e a conclusão
   ocorre automaticamente ao atingir o requisito. A conta master também pode
   dar duplo clique na obra para concluí-la instantaneamente; a rota protege essa

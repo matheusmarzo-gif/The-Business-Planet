@@ -238,6 +238,7 @@ CREATE TABLE IF NOT EXISTS all_buildings (
   tile_y INTEGER NOT NULL CHECK (tile_y BETWEEN 0 AND 3999),
   city_id UUID NOT NULL REFERENCES city_assemblies (id) ON DELETE CASCADE,
   status TEXT NOT NULL CHECK (status IN ('under_construction', 'completed')),
+  active BOOLEAN NOT NULL DEFAULT TRUE,
   created_by TEXT NOT NULL,
   started_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
   completed_at TIMESTAMPTZ,
@@ -246,6 +247,9 @@ CREATE TABLE IF NOT EXISTS all_buildings (
     (status = 'completed' AND completed_at IS NOT NULL)
   )
 );
+
+ALTER TABLE all_buildings
+  ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE;
 
 ALTER TABLE all_buildings
   ADD COLUMN IF NOT EXISTS building_number INTEGER;

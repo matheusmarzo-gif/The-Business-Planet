@@ -392,6 +392,10 @@ async function cityRequest<T>(
           error = 'A construção de origem precisa ser um armazém concluído.';
         } else if (body.error === 'transfer_destination_not_completed') {
           error = 'A construção de destino precisa estar concluída.';
+        } else if (body.error === 'transfer_source_inactive') {
+          error = 'O armazém de origem está desativado.';
+        } else if (body.error === 'transfer_destination_inactive') {
+          error = 'A construção de destino está desativada.';
         } else if (body.error === 'transfer_out_of_range') {
           error = `O destino precisa estar a até ${LINK_RADIUS} tiles do armazém.`;
         } else if (body.error === 'transfer_product_not_storable') {
@@ -471,10 +475,11 @@ async function submitMunicipalLawVote(
   cityId: string,
   position: 'favor' | 'oppose',
 ): Promise<MunicipalLawsPanelData> {
-  return cityRequest<MunicipalLawsPanelData>(`/api/cities/${cityId}/law-vote`, {
+  await cityRequest<{ voted: boolean }>(`/api/cities/${cityId}/law-vote`, {
     method: 'POST',
     body: JSON.stringify({ position }),
   });
+  return cityRequest<MunicipalLawsPanelData>(`/api/cities/${cityId}/laws`);
 }
 
 async function loadResidenceWellbeingBreakdown(
@@ -2162,6 +2167,36 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     }
   };
 
+  const toggleBuildingActive = async (buildingId: string, active: boolean) => {
+    setIsSavingWorkSettings(true);
+    setWorkSettingsError('');
+    try {
+      const building = await cityRequest<ResidentialBuilding>(
+        `/api/residential-buildings/${buildingId}/active`,
+        { method: 'PATCH', body: JSON.stringify({ active }) },
+      );
+      setResidentialBuildings((current) =>
+        current.map((item) =>
+          item.id === building.id
+            ? {
+                ...building,
+                ownerName: building.ownerName ?? item.ownerName,
+                isOwnedByCurrentUser: item.isOwnedByCurrentUser,
+              }
+            : item,
+        ),
+      );
+    } catch (error) {
+      setWorkSettingsError(
+        error instanceof Error
+          ? error.message
+          : 'Não foi possível alterar o estado da construção.',
+      );
+    } finally {
+      setIsSavingWorkSettings(false);
+    }
+  };
+
   const saveWorkSettings = async (
     buildingId: string,
     settings: {
@@ -3466,6 +3501,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
             }
             showInfluence={showInfluence}
             onToggleInfluence={() => setShowInfluence((current) => !current)}
+            onToggleActive={(active) => void toggleBuildingActive(selectedResidence.id, active)}
             onClose={() => {
               setLinkingFromId(null);
               setSelectedResidenceId(null);

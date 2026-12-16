@@ -1011,6 +1011,7 @@ type CityZoneInput = CityZoneBounds & { type: CityZoneType };
 type ResidentialBuildingRow = {
   id: string;
   building_type: ResidenceType;
+  active: boolean;
   building_number: number;
   tile_x: number;
   tile_y: number;
@@ -1137,6 +1138,7 @@ const AVERAGE_WORKER_TECHNIQUE_SQL = (buildingId: string) => `(SELECT SUM(j.coun
    WHERE j.workplace_id = ${buildingId})`;
 
 const ALL_BUILDING_COLUMNS = `id, building_type, building_number, tile_x, tile_y, city_id, status, started_at, completed_at, wage, wage_by_technique, wage_per_technique_rate,
+  active,
   (SELECT minimum_wage FROM city_assemblies WHERE id = all_buildings.city_id) AS city_minimum_wage,
   work_hours_per_day, minimum_worker_technique, rent, occupants, wellbeing, desired_workers,
   fixed_desired_workers, desired_workers_by_work_points, desired_work_points_per_day,
@@ -1249,7 +1251,9 @@ function mapResidentialBuilding(
     }
     return 0;
   };
-  const desiredWorkers = !canCalculateDynamicSettings
+  const desiredWorkers = !row.active
+    ? 0
+    : !canCalculateDynamicSettings
     ? row.desired_workers
     : row.max_work_points_enabled
     ? getWorkersForWorkPoints(
@@ -1272,6 +1276,7 @@ function mapResidentialBuilding(
     id: row.id,
     ownerName: row.owner_name ?? undefined,
     type: row.building_type,
+    active: row.active,
     buildingNumber: row.building_number,
     x: row.tile_x,
     y: row.tile_y,
@@ -3169,6 +3174,7 @@ function createPlayerBuilding(
       ownerName: playerBuilding.ownerName,
       isOwnedByCurrentUser,
       type: playerBuilding.type,
+      active: playerBuilding.active,
       buildingNumber: playerBuilding.buildingNumber,
       x: playerBuilding.x,
       y: playerBuilding.y,
@@ -3190,6 +3196,7 @@ function toWorldBuildingSummary(
     id: building.id,
     ownerName: building.ownerName ?? 'Jogador',
     type: building.type,
+    active: building.active,
     buildingNumber: building.buildingNumber ?? 1,
     x: building.x,
     y: building.y,
@@ -3872,11 +3879,12 @@ async function getCities(): Promise<CityAssembly[]> {
       city_id: string;
       building_type: ResidenceType;
       status: ResidentialBuilding['status'];
+      active: boolean;
       wage: number;
       desired_workers: number;
       employed: number;
     }>(
-      `SELECT b.city_id, b.building_type, b.status, b.wage, b.desired_workers,
+      `SELECT b.city_id, b.building_type, b.status, b.active, b.wage, b.desired_workers,
               COALESCE(SUM(j.count), 0)::int AS employed
        FROM all_buildings b
        LEFT JOIN job_assignments j ON j.workplace_id = b.id
@@ -3915,6 +3923,7 @@ async function getCities(): Promise<CityAssembly[]> {
     workplaces.push({
       type: row.building_type,
       status: row.status,
+      active: row.active,
       wage: row.wage,
       desiredWorkers: row.desired_workers,
       employed: row.employed,
@@ -4015,6 +4024,7 @@ async function getWorldResidentialBuildings(cityId?: string): Promise<WorldResid
     tile_y: number;
     city_id: string;
     status: ResidentialBuilding['status'];
+    active: boolean;
     desired_workers: number;
     started_at: Date;
     completed_at: Date | null;
@@ -4026,7 +4036,7 @@ async function getWorldResidentialBuildings(cityId?: string): Promise<WorldResid
        FROM all_buildings
        ${whereClause}
      )
-     SELECT id, building_type, building_number, tile_x, tile_y, city_id, status,
+     SELECT id, building_type, building_number, tile_x, tile_y, city_id, status, active,
             desired_workers, started_at, completed_at, created_by,
             md5(to_jsonb(building_sync_rows)::text) AS sync_hash
      FROM building_sync_rows
@@ -4748,11 +4758,12 @@ async function applyResidenceRelocations(
     rent: number;
     occupants: number;
     residence_production_daily_income: number;
+    active: boolean;
   }>(
-    `SELECT id, created_by, city_id, building_type, tile_x, tile_y, rent, occupants,
+    `SELECT id, created_by, city_id, building_type, active, tile_x, tile_y, rent, occupants,
             residence_production_daily_income
      FROM all_buildings
-     WHERE status = 'completed'`,
+     WHERE status = 'completed' AND active = TRUE`,
   );
   counts.residences = residences.filter(
     (row) => getResidenceDefinition(row.building_type)?.kind === 'residence',
@@ -4767,13 +4778,15 @@ async function applyResidenceRelocations(
     desired_workers: number;
     status: ResidentialBuilding['status'];
     employed: number;
+    active: boolean;
   }>(
     `SELECT workplace.id, workplace.city_id, workplace.building_type,
             workplace.tile_x, workplace.tile_y, workplace.wage,
-            workplace.desired_workers, workplace.status,
+            workplace.desired_workers, workplace.status, workplace.active,
             COALESCE(SUM(assignment.count), 0)::int AS employed
      FROM all_buildings workplace
      LEFT JOIN job_assignments assignment ON assignment.workplace_id = workplace.id
+     WHERE workplace.active = TRUE
      GROUP BY workplace.id`,
   );
   const { rows: assignments } = await client.query<{
@@ -5140,10 +5153,11 @@ async function runMonthlyPopulationChange(): Promise<boolean> {
           occupants: number;
           wellbeing: number;
           rent: number;
+          active: boolean;
         }>(
-          `SELECT id, city_id, building_type, status, occupants, wellbeing, rent::float8 AS rent
+          `SELECT id, city_id, building_type, status, occupants, wellbeing, rent::float8 AS rent, active
            FROM all_buildings
-           WHERE building_type = ANY($1::text[])`,
+          WHERE building_type = ANY($1::text[]) AND active = TRUE`,
           [CITY_RESIDENCE_TYPES],
         );
         const activeResidentsByResidence = await getActiveResidentCounts(client);
@@ -5159,7 +5173,7 @@ async function runMonthlyPopulationChange(): Promise<boolean> {
                   COALESCE(SUM(assignment.count), 0)::int AS employed
            FROM all_buildings AS building
            LEFT JOIN job_assignments AS assignment ON assignment.workplace_id = building.id
-           WHERE building.city_id IS NOT NULL
+           WHERE building.city_id IS NOT NULL AND building.active = TRUE
            GROUP BY building.id`,
         );
         Object.assign(counts, getPerformanceEntityCounts(workplaceRows));
@@ -5198,7 +5212,9 @@ async function runMonthlyPopulationChange(): Promise<boolean> {
             activePopulation: activePopulationByCity.get(city.id) ?? 0,
           };
         });
-        const residences: PopulationResidence[] = residenceRows.map((residence) => ({
+        const residences: PopulationResidence[] = residenceRows
+          .filter((residence) => residence.active)
+          .map((residence) => ({
           id: residence.id,
           cityId: residence.city_id,
           type: residence.building_type,
@@ -5380,6 +5396,7 @@ async function getManualWarehouseTransferQuote(
     building_type: ResidenceType;
     created_by: string;
     status: string;
+    active: boolean;
     tile_x: number;
     tile_y: number;
     work_hours_per_day: number;
@@ -5393,7 +5410,7 @@ async function getManualWarehouseTransferQuote(
     selected_input_product_id: string | null;
     selected_stock_product_id: string | null;
   }>(
-    `SELECT id, building_type, created_by, status, tile_x, tile_y, work_hours_per_day,
+    `SELECT id, building_type, created_by, status, active, tile_x, tile_y, work_hours_per_day,
             stock, stock_levels, tool_stock, wood_stock, iron_stock, charcoal_stock, sugarcane_stock,
             selected_input_product_id, selected_stock_product_id
      FROM all_buildings
@@ -5408,6 +5425,8 @@ async function getManualWarehouseTransferQuote(
   if (source.created_by !== userId || destination.created_by !== userId) {
     return { error: 'transfer_building_not_owned' };
   }
+  if (!source.active) return { error: 'transfer_source_inactive' };
+  if (!destination.active) return { error: 'transfer_destination_inactive' };
   if (!isStorageBuilding(source.building_type) || source.status !== 'completed') {
     return { error: 'transfer_source_not_warehouse' };
   }
@@ -6686,6 +6705,7 @@ async function runDailyEmployment(): Promise<boolean> {
         desired_workers: number;
         wage: number;
         status: ResidentialBuilding['status'];
+        active: boolean;
         building_type: ResidenceType;
         work_hours_per_day: number;
         work_points_done: number;
@@ -6703,12 +6723,13 @@ async function runDailyEmployment(): Promise<boolean> {
         school_min_teacher_qa: number;
         school_cycle_active: boolean;
       }>(
-        `SELECT id, created_by, city_id, desired_workers, wage, status, building_type, work_hours_per_day, work_points_done,
+        `SELECT id, created_by, city_id, desired_workers, wage, status, active, building_type, work_hours_per_day, work_points_done,
                 tile_x, tile_y, price, stock, occupants, wellbeing, rent,
                 residence_production_daily_income, selected_stock_product_id,
                 school_class_size, school_min_student_qa, school_min_teacher_qa,
                 school_cycle_active
-         FROM all_buildings`,
+         FROM all_buildings
+         WHERE active = TRUE`,
       );
       Object.assign(payrollCounts, getPerformanceEntityCounts(workplaces));
       const { rows: assignmentRows } = await client.query<{
@@ -7568,6 +7589,7 @@ async function runDailyEmployment(): Promise<boolean> {
       }
       const completedResidences = workplaces.filter(
         (building) =>
+          building.active &&
           building.status === 'completed' &&
           getResidenceDefinition(building.building_type)?.kind === 'residence',
       );
@@ -7827,7 +7849,7 @@ async function runDailyEmployment(): Promise<boolean> {
       // Construções produtivas: demanda de Ferramentas, penalidade de eficiência e produção diária.
       const productiveSites = workplaces.filter((site) => {
         const definition = getResidenceDefinition(site.building_type);
-        return Boolean(definition?.production && site.status === 'completed');
+        return Boolean(site.active && definition?.production && site.status === 'completed');
       });
       const { rows: productionStates } = productiveSites.length > 0
         ? await client.query<{
@@ -8146,7 +8168,8 @@ async function runDailyEmployment(): Promise<boolean> {
                 to_char(crop_planted_day, 'YYYY-MM-DD') AS crop_planted_day,
                 crop_ratio_sum, crop_days, crop_yield, crop_harvested
          FROM all_buildings
-         WHERE building_type = ANY($1::text[]) AND status = 'completed' AND crop_phase IS NOT NULL`,
+         WHERE building_type = ANY($1::text[]) AND status = 'completed'
+           AND active = TRUE AND crop_phase IS NOT NULL`,
         [FARM_CROP_TYPES],
       );
       const farmUpdates: {
@@ -8282,6 +8305,7 @@ async function runDailyEmployment(): Promise<boolean> {
          FROM all_buildings building
          LEFT JOIN warehouse_automation_settings automation ON automation.building_id = building.id
          WHERE building.building_type IN ('warehouse', 'silo') AND building.status = 'completed'
+           AND building.active = TRUE
          ORDER BY building.tile_x, building.tile_y, building.id`,
       );
       const { rows: galpaoRows } = await client.query<{
@@ -8301,6 +8325,8 @@ async function runDailyEmployment(): Promise<boolean> {
            AND galpao.status = 'completed'
            AND warehouse.building_type = 'warehouse'
            AND warehouse.status = 'completed'
+           AND galpao.active = TRUE
+           AND warehouse.active = TRUE
            AND warehouse.created_by = galpao.created_by
          ORDER BY galpao.id`,
       );
@@ -8373,6 +8399,7 @@ async function runDailyEmployment(): Promise<boolean> {
                     building.galpao_collect_active
              FROM all_buildings building
              WHERE building.status = 'completed'
+               AND building.active = TRUE
                AND building.building_type = ANY($2::text[])
                AND EXISTS (
                  SELECT 1 FROM all_buildings storage
@@ -8397,6 +8424,7 @@ async function runDailyEmployment(): Promise<boolean> {
              FROM all_buildings building
              JOIN building_warehouse_links link ON link.building_id = building.id
              WHERE link.warehouse_id = ANY($1::uuid[]) AND building.status = 'completed'
+               AND building.active = TRUE
              ORDER BY link.warehouse_id, building.id`,
             [warehouseIds],
           )
@@ -9713,6 +9741,7 @@ async function runDailyEmployment(): Promise<boolean> {
       }
       const completedResidences = buildings.filter(
         (building) =>
+          building.active &&
           building.status === 'completed' &&
           getResidenceDefinition(building.type)?.kind === 'residence',
       );
@@ -9747,6 +9776,7 @@ async function runDailyEmployment(): Promise<boolean> {
         activeQualificationRows.map((row) => [row.residence_id, row.average_qualification]),
       );
       const employmentOffers: ResidenceEmploymentOffer[] = buildings.flatMap((building) => {
+        if (!building.active) return [];
         if (
           getResidenceDefinition(building.type)?.kind === 'residence' &&
           building.status !== 'under_construction'
@@ -9819,6 +9849,7 @@ async function runDailyEmployment(): Promise<boolean> {
       const workplaces = buildings
         .filter(
           (building) =>
+            building.active &&
             building.desiredWorkers > 0 &&
             (getResidenceDefinition(building.type)?.kind !== 'residence' ||
               building.status === 'under_construction'),
@@ -9853,6 +9884,7 @@ async function runDailyEmployment(): Promise<boolean> {
         extraordinaryEmploymentResidences,
       );
       const fixedAssignments: JobAssignment[] = completedResidences.flatMap((building) => {
+        if (!building.active) return [];
         if (!fixedResidentWorkplaceIds.has(building.id)) return [];
         const count = activeResidentsByResidence.get(building.id) ?? 0;
         return count > 0
@@ -9982,7 +10014,8 @@ async function runDailyEmployment(): Promise<boolean> {
         `SELECT b.id, b.created_by, b.building_type, b.tile_x, b.tile_y, b.work_hours_per_day,
                 COALESCE((SELECT SUM(count) FROM job_assignments j WHERE j.workplace_id = b.id), 0)::int AS workers
          FROM all_buildings b
-         WHERE b.building_type IN ('warehouse', 'silo') AND b.status = 'completed'`,
+         WHERE b.building_type IN ('warehouse', 'silo') AND b.status = 'completed'
+           AND b.active = TRUE`,
       );
       const averageTechniques = await loadAverageWorkerTechniques(
         client,
@@ -16114,6 +16147,7 @@ async function start() {
           city_id: string;
           building_type: ResidenceType;
           status: ResidentialBuilding['status'];
+          active: boolean;
         }>(
           `SELECT id, city_id, building_type, status
            FROM all_buildings WHERE id = $1`,
@@ -16790,15 +16824,15 @@ async function start() {
       try {
         await client.query('BEGIN');
         await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
-        const { rows: targetRows } = await client.query<WarehouseTradeBuildingRow & { status: string }>(
-          `SELECT b.id, b.building_type, b.created_by, b.status, b.tile_x, b.tile_y,
+        const { rows: targetRows } = await client.query<WarehouseTradeBuildingRow & { status: string; active: boolean }>(
+          `SELECT b.id, b.building_type, b.created_by, b.status, b.active, b.tile_x, b.tile_y,
                   b.work_hours_per_day,
                   COALESCE((SELECT SUM(count) FROM job_assignments j WHERE j.workplace_id = b.id), 0)::int AS workers
            FROM all_buildings b WHERE b.id = $1`,
           [request.params.id],
         );
         const target = targetRows[0];
-        if (!target || !isStorageBuilding(target.building_type)) {
+        if (!target || !target.active || !isStorageBuilding(target.building_type)) {
           await client.query('ROLLBACK');
           response.status(404).json({ error: 'warehouse_not_found' });
           return;
@@ -16819,6 +16853,7 @@ async function start() {
                   COALESCE((SELECT SUM(count) FROM job_assignments j WHERE j.workplace_id = b.id), 0)::int AS workers
            FROM all_buildings b
            WHERE b.building_type IN ('warehouse', 'silo') AND b.status = 'completed'
+             AND b.active = TRUE
              AND (b.id = $1 OR (ABS(b.tile_x - $2) <= $4 AND ABS(b.tile_y - $3) <= $4))`,
           [target.id, target.tile_x, target.tile_y, LINK_RADIUS],
         );
@@ -17202,6 +17237,7 @@ async function start() {
             average_worker_technique: number | null;
             building_type: ResidenceType;
             status: ResidentialBuilding['status'];
+            active: boolean;
           }>(
             `SELECT building.city_id, building.created_by, city.minimum_wage AS city_minimum_wage,
                     COALESCE((SELECT SUM(home.occupants * home.wellbeing) /
@@ -17212,7 +17248,7 @@ async function start() {
                                 AND home.building_type = ANY(ARRAY[${CITY_RESIDENCE_TYPES.map((type) => `'${type}'`).join(', ')}]::text[])),
                              0)::float8 AS city_average_wellbeing,
                     ${AVERAGE_WORKER_TECHNIQUE_SQL('building.id')} AS average_worker_technique,
-                    building.building_type, building.status
+                    building.building_type, building.status, building.active
              FROM all_buildings AS building
              JOIN city_assemblies AS city ON city.id = building.city_id
              WHERE building.id = $1`,
@@ -17249,6 +17285,7 @@ async function start() {
             : settings.desiredWorkers;
           if (
             !definition ||
+            !selected.active ||
             (!settings.wageByTechnique && targetWage < selected.city_minimum_wage) ||
             (definition.kind === 'residence' && selected.status !== 'under_construction') ||
             settings.desiredWorkers > getMaxDesiredWorkers(selected.building_type, selected.status)
@@ -17329,11 +17366,13 @@ async function start() {
           });
           const completedResidences = buildings.filter(
             (building) =>
+              building.active &&
               building.status === 'completed' &&
               getResidenceDefinition(building.type)?.kind === 'residence',
           );
           const fixedResidentWorkplaceIds = getFixedResidentWorkplaceIds(completedResidences);
           const employmentOffers: ResidenceEmploymentOffer[] = buildings.flatMap((building) => {
+            if (!building.active) return [];
             if (
               getResidenceDefinition(building.type)?.kind === 'residence' &&
               building.status !== 'under_construction'
@@ -17405,6 +17444,7 @@ async function start() {
           const workplaces = buildings
             .filter(
               (building) =>
+                building.active &&
                 building.desiredWorkers > 0 &&
                 (getResidenceDefinition(building.type)?.kind !== 'residence' ||
                   building.status === 'under_construction'),
@@ -17452,6 +17492,65 @@ async function start() {
       });
     },
   );
+
+  app.patch('/api/residential-buildings/:id/active', requireAuth, (request, response) => {
+    const userId = authenticatedUserIds.get(request);
+    const active = request.body?.active;
+    if (!residenceIdPattern.test(request.params.id) || typeof active !== 'boolean') {
+      response.status(400).json({ error: 'invalid_active_state' });
+      return;
+    }
+    if (!userId) {
+      response.status(401).json({ error: 'unauthorized' });
+      return;
+    }
+
+    void (async () => {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
+        const { rows } = await client.query<
+          ResidentialBuildingRow & { created_by: string }
+        >(
+          `UPDATE all_buildings
+           SET active = $3,
+              desired_workers = CASE WHEN $3 THEN fixed_desired_workers ELSE 0 END
+           WHERE id = $1 AND created_by = $2
+           RETURNING ${ALL_BUILDING_COLUMNS}, created_by`,
+          [request.params.id, userId, active],
+        );
+        if (!rows[0]) {
+          await client.query('ROLLBACK');
+          const { rows: existing } = await client.query<{ id: string }>(
+            'SELECT id FROM all_buildings WHERE id = $1',
+            [request.params.id],
+          );
+          response.status(existing[0] ? 403 : 404).json(
+            existing[0] ? { error: 'residence_not_owned' } : { error: 'residence_not_found' },
+          );
+          return;
+        }
+        if (!active) {
+          await client.query(
+            'DELETE FROM job_assignments WHERE workplace_id = $1',
+            [request.params.id],
+          );
+        }
+        await client.query('COMMIT');
+        response.json(mapResidentialBuilding(rows[0]));
+        void publishCities().catch((error: unknown) => {
+          console.error('O estado ativo da construção foi atualizado, mas a publicação falhou:', error);
+        });
+      } catch (error: unknown) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        console.error('Não foi possível atualizar o estado ativo da construção:', error);
+        response.status(503).json({ error: 'active_state_update_unavailable' });
+      } finally {
+        client.release();
+      }
+    })();
+  });
 
   app.patch('/api/residential-buildings/:id/work-settings', requireAuth, (request, response) => {
     const userId = authenticatedUserIds.get(request);

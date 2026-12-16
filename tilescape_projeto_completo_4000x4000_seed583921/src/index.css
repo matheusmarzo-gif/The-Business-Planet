@@ -106,6 +106,9 @@ button { color: inherit; }
 .residence-appeals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .residence-appeals input { min-width: 0; }
 .work-settings button { padding: 8px; border: 1px solid rgba(207,178,116,.4); border-radius: 8px; background: rgba(193,162,100,.15); color: #e6dfce; cursor: pointer; }
+.construction-active-toggle { width: 100%; margin-top: 14px; padding: 9px 10px; border: 1px solid rgba(210,154,134,.38); border-radius: 8px; background: rgba(160,70,48,.14); color: #f0ad93; cursor: pointer; }
+.construction-active-toggle.inactive { border-color: rgba(207,178,116,.38); background: rgba(193,162,100,.14); color: #ead9a6; }
+.construction-active-toggle:disabled { opacity: .55; cursor: default; }
 .work-settings small, .work-settings p { margin: 0; color: #a6a897; font-size: 10px; }
 .work-settings p { color: #e58b7d; }
 .warehouse-open { margin-top: 18px; width: 100%; padding: 9px; border: 1px solid rgba(207,178,116,.4); border-radius: 8px; background: rgba(193,162,100,.15); color: #e6dfce; cursor: pointer; }

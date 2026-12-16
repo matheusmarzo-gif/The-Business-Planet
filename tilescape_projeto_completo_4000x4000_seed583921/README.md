@@ -1403,6 +1403,11 @@ desejados e vagas; nas residências, as pessoas empregadas. Nos painéis de
 construções produtivas, uma descrição antes
 dos dados de funcionários resume os Work Points e os insumos usados por unidade
 ou lote; lojas mostram a capacidade de venda e armazéns, o custo de transporte.
+O dono pode usar **Desativar construção** no painel de qualquer construção
+concluída ou em obra. Construções desativadas não contratam funcionários, não
+recebem matéria-prima nem trabalham automaticamente e residências desativadas
+não recebem novos moradores. O botão muda para **Ativar construção** e restaura
+o funcionamento normal.
 
 **Armazéns e logística:** no painel de uma construção concluída sua que aceite
 armazém, use **Ligar a um armazém** e clique em um armazém seu, concluído, a até

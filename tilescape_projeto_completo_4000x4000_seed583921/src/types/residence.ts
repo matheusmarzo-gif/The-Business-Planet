@@ -613,6 +613,7 @@ export interface ResidentialBuilding {
   ownerName?: string;
   isOwnedByCurrentUser?: boolean;
   type: ResidenceType;
+  active?: boolean;
   buildingNumber?: number;
   x: number;
   y: number;
@@ -669,6 +670,7 @@ export interface ResidentialBuildingSummary {
   ownerName: string;
   isOwnedByCurrentUser: boolean;
   type: ResidenceType;
+  active?: boolean;
   buildingNumber: number;
   x: number;
   y: number;

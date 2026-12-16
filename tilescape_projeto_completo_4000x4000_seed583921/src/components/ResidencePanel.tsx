@@ -146,6 +146,7 @@ interface ResidencePanelProps {
   onChangeStockLevel: (key: StockCapacityKey, direction: 'upgrade' | 'downgrade') => void;
   showInfluence: boolean;
   onToggleInfluence: () => void;
+  onToggleActive: (active: boolean) => void;
   onClose: () => void;
 }
 
@@ -366,6 +367,7 @@ export default function ResidencePanel({
   showInfluence,
   onToggleInfluence,
   onClose,
+  onToggleActive,
 }: ResidencePanelProps) {
   const definition = RESIDENCES[building.type];
   const maximumRent = getMaxRentForCityPopulation(cityPopulation);
@@ -940,6 +942,20 @@ export default function ResidencePanel({
         </button>
       </div>
       {productionDescription && <p className="production-description">{productionDescription}</p>}
+      {isOwner && (
+        <button
+          type="button"
+          className={`construction-active-toggle${building.active !== false ? '' : ' inactive'}`}
+          disabled={isSaving}
+          onClick={() => onToggleActive(building.active === false)}
+        >
+          {isSaving
+            ? 'Salvando…'
+            : building.active !== false
+              ? 'Desativar construção'
+              : 'Ativar construção'}
+        </button>
+      )}
       <div className="panel-divider" />
       <dl className="detail-list">
         {rows.map((row) => {

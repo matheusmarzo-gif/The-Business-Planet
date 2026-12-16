@@ -99,6 +99,7 @@ export interface EmploymentSummaryWorkplace {
   desiredWorkers: number;
   status: 'under_construction' | 'completed';
   employed: number;
+  active?: boolean;
 }
 
 export interface EmploymentSummary {
@@ -307,6 +308,7 @@ export function getEmploymentSummary(workplaces: EmploymentSummaryWorkplace[]): 
   let wageTotal = 0;
 
   for (const workplace of workplaces) {
+    if (workplace.active === false) continue;
     const definition = getResidenceDefinition(workplace.type);
     if (!definition) continue;
     if (definition.kind === 'residence' && workplace.status !== 'under_construction') continue;

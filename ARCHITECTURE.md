@@ -12,6 +12,12 @@ O jogador entra com uma conta Neon Auth, explora um mapa procedural de
 em tempo real. O servidor Node.js/Express fornece a API e o WebSocket; Neon
 PostgreSQL guarda o estado persistente; Redis coordena presença e distribui
 atualizações entre instâncias.
+Cada carteira pessoal persiste sua cidade preferencial, escolhida pelo maior
+patrimônio calculado por cidade no fechamento anual. O processamento anual
+atualiza essa escolha na mesma transação resiliente dos impostos; a API da
+carteira a fornece ao cliente, que exibe a informação do jogador e centraliza o
+mapa nessa cidade ao entrar. A conta municipal continua priorizando sua própria
+cidade ao abrir.
 
 Os parâmetros de custos, capacidades, estoques, receitas de produção e taxas de
 venda são definidos nos arquivos de `config/construcoes/` e validados pelo

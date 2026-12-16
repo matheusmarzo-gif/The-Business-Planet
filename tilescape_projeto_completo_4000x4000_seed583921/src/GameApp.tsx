@@ -163,6 +163,8 @@ interface WarehouseTransferFlow {
   error: string;
 }
 
+type PlayerPreferredCity = Pick<CityAssembly, 'id' | 'name' | 'centerX' | 'centerY'>;
+
 interface GameAppProps {
   user: {
     email: string;
@@ -529,6 +531,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   const [cities, setCities] = useState<CityAssembly[]>([]);
   const synchronizedCitiesRef = useRef<CityAssembly[]>([]);
   const focusedMunicipalityIdRef = useRef<string | null>(null);
+  const preferredCityFocusedRef = useRef(false);
   const lastRoadViewCityIdRef = useRef<string | null | undefined>(undefined);
   const worldConnectionRef = useRef<ReturnType<typeof connectToWorld> | null>(null);
   const currentRoadViewRef = useRef<{ cityId: string; x: number; y: number } | null>(null);
@@ -678,6 +681,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   const [linkingFromId, setLinkingFromId] = useState<string | null>(null);
   const [showInfluence, setShowInfluence] = useState(false);
   const [balance, setBalance] = useState<number | null>(null);
+  const [preferredCity, setPreferredCity] = useState<PlayerPreferredCity | null>(null);
   const gameTime = useWorldClock(snapshot);
   const [isMasterPanelOpen, setIsMasterPanelOpen] = useState(false);
   const [onlinePlayers, setOnlinePlayers] = useState<OnlinePlayer[]>([]);
@@ -865,9 +869,12 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   useEffect(() => {
     let cancelled = false;
     const loadBalance = () =>
-      cityRequest<{ balance: number }>('/api/wallet')
+      cityRequest<{ balance: number; preferredCity: PlayerPreferredCity | null }>('/api/wallet')
         .then((wallet) => {
-          if (!cancelled && Number.isFinite(wallet.balance)) setBalance(wallet.balance);
+          if (!cancelled) {
+            if (Number.isFinite(wallet.balance)) setBalance(wallet.balance);
+            setPreferredCity(wallet.preferredCity);
+          }
         })
         .catch((error: unknown) => console.error('Não foi possível carregar o dinheiro:', error));
     void loadBalance();
@@ -1045,6 +1052,32 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       zoom,
     });
   }, [activeMunicipalityId, cities]);
+
+  useEffect(() => {
+    if (
+      activeMunicipalityId ||
+      !preferredCity ||
+      preferredCityFocusedRef.current
+    ) {
+      return;
+    }
+
+    const stage = worldStageRef.current;
+    const width = Math.max(1, stage?.clientWidth ?? viewport.width);
+    const height = Math.max(1, stage?.clientHeight ?? viewport.height);
+    preferredCityFocusedRef.current = true;
+    const zoom = Math.min(
+      0.75,
+      width / (ASSEMBLY_SIZE * BASE_TILE_SIZE * 1.35),
+      height / (ASSEMBLY_SIZE * BASE_TILE_SIZE * 1.35),
+    );
+    const tilePixels = BASE_TILE_SIZE * zoom;
+    setCamera({
+      x: width / 2 - (preferredCity.centerX + 0.5) * tilePixels,
+      y: height / 2 - (preferredCity.centerY + 0.5) * tilePixels,
+      zoom,
+    });
+  }, [activeMunicipalityId, preferredCity, viewport]);
 
   useEffect(() => {
     const stage = worldStageRef.current;
@@ -3321,6 +3354,14 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
             </div>
           )}
           <div className="account-menu">
+            <div
+              className="preferred-city-info"
+              aria-label={`Cidade preferencial: ${preferredCity?.name ?? 'não definida'}. Atualizada anualmente conforme o patrimônio em cada cidade.`}
+              title={`Cidade preferencial: ${preferredCity?.name ?? 'não definida'} · Atualizada anualmente conforme o patrimônio em cada cidade`}
+            >
+              <MapIcon size={13} />
+              <span>{preferredCity ? `Preferencial: ${preferredCity.name}` : 'Preferencial: —'}</span>
+            </div>
             <span title={user.email}>{user.name || user.email}</span>
             <button
               type="button"

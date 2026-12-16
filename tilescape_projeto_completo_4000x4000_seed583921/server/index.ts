@@ -114,6 +114,7 @@ import {
 } from '../src/types/worldSync.js';
 import { RESET_BALANCE, STARTING_BALANCE } from '../src/types/wallet.js';
 import { roundCurrency } from '../src/types/currency.js';
+import { selectPreferredCity } from '../src/types/preferredCity.js';
 import {
   calculateLocalDemandSummary,
   type LocalDemandResidence,
@@ -2384,6 +2385,13 @@ async function settleAnnualTaxesThroughYear(currentYear: number): Promise<void> 
           throw new Error(`A carteira do jogador ${userId} não foi encontrada para a cobrança anual.`);
         }
         const property = await getPlayerPropertySnapshot(client, userId, true);
+        const preferredCity = selectPreferredCity(property.cities);
+        await client.query(
+          `UPDATE player_wallets
+           SET preferred_city_id = $2, preferred_city_updated_year = $3
+           WHERE user_id = $1`,
+          [userId, preferredCity?.cityId ?? null, taxYear],
+        );
         if (property.cities.length === 0) continue;
 
         const previousYearProfit = await getAnnualProfit(client, userId, taxYear - 1);
@@ -2518,6 +2526,50 @@ async function settleAnnualTaxesThroughYear(currentYear: number): Promise<void> 
   } catch (error) {
     await client.query('ROLLBACK').catch((rollbackError: unknown) => {
       console.error('Não foi possível reverter a cobrança anual de impostos:', rollbackError);
+    });
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function initializePreferredCities(): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
+    const { rows: worldRows } = await client.query<{ current_year: number }>(
+      `SELECT EXTRACT(YEAR FROM world_time AT TIME ZONE 'UTC')::int AS current_year
+       FROM world_state
+       WHERE id = 1
+       FOR UPDATE`,
+    );
+    const currentYear = worldRows[0]?.current_year;
+    if (currentYear === undefined) throw new Error('O relógio global não está inicializado.');
+    const { rows: walletRows } = await client.query<{ user_id: string }>(
+      `SELECT wallet.user_id
+       FROM player_wallets wallet
+       WHERE wallet.preferred_city_updated_year IS NULL
+         AND NOT EXISTS (
+           SELECT 1 FROM municipality_accounts account
+           WHERE account.account_id = wallet.user_id
+         )
+       ORDER BY wallet.user_id`,
+    );
+    for (const { user_id: userId } of walletRows) {
+      const property = await getPlayerPropertySnapshot(client, userId);
+      const preferredCity = selectPreferredCity(property.cities);
+      await client.query(
+        `UPDATE player_wallets
+         SET preferred_city_id = $2, preferred_city_updated_year = $3
+         WHERE user_id = $1 AND preferred_city_updated_year IS NULL`,
+        [userId, preferredCity?.cityId ?? null, currentYear],
+      );
+    }
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+      console.error('Não foi possível reverter a inicialização das cidades preferenciais:', rollbackError);
     });
     throw error;
   } finally {
@@ -11594,7 +11646,8 @@ async function resetPlayerState(userId: string): Promise<{
     await client.query('DELETE FROM player_product_costs WHERE user_id = $1', [userId]);
     await client.query(
       `INSERT INTO player_wallets (user_id, balance) VALUES ($1, $2)
-       ON CONFLICT (user_id) DO UPDATE SET balance = EXCLUDED.balance`,
+       ON CONFLICT (user_id) DO UPDATE
+       SET balance = EXCLUDED.balance, preferred_city_id = NULL`,
       [userId, RESET_BALANCE],
     );
     await client.query('COMMIT');
@@ -11711,6 +11764,7 @@ async function start() {
   await ensureMunicipalityAccounts();
   await advanceMunicipalMandatesThroughCurrentYear();
   await synchronizeBuildingFootprintMetrics();
+  await initializePreferredCities();
   await pool.query(
     `INSERT INTO leaderboard_history_metadata (id, investment_tracking_from_day)
      SELECT 1, (world_time AT TIME ZONE 'UTC')::date
@@ -11771,12 +11825,39 @@ async function start() {
         [userId, STARTING_BALANCE],
       )
       .then(() =>
-        pool.query<{ balance: number }>(
-          'SELECT balance FROM player_wallets WHERE user_id = $1',
+        pool.query<{
+          balance: string;
+          preferred_city_id: string | null;
+          preferred_city_name: string | null;
+          preferred_city_center_x: number | null;
+          preferred_city_center_y: number | null;
+        }>(
+          `SELECT wallet.balance::text,
+                  city.id AS preferred_city_id,
+                  city.name AS preferred_city_name,
+                  city.center_x AS preferred_city_center_x,
+                  city.center_y AS preferred_city_center_y
+           FROM player_wallets wallet
+           LEFT JOIN city_assemblies city ON city.id = wallet.preferred_city_id
+           WHERE wallet.user_id = $1`,
           [userId],
         ),
       )
-      .then(({ rows }) => response.json({ balance: rows[0].balance }))
+      .then(({ rows }) => {
+        const wallet = rows[0];
+        if (!wallet) throw new Error('A carteira do jogador não foi encontrada.');
+        response.json({
+          balance: Number(wallet.balance),
+          preferredCity: wallet.preferred_city_id
+            ? {
+                id: wallet.preferred_city_id,
+                name: wallet.preferred_city_name,
+                centerX: wallet.preferred_city_center_x,
+                centerY: wallet.preferred_city_center_y,
+              }
+            : null,
+        });
+      })
       .catch((error: unknown) => {
         console.error('Não foi possível consultar a carteira:', error);
         response.status(503).json({ error: 'wallet_unavailable' });

@@ -48,6 +48,12 @@ CREATE TABLE IF NOT EXISTS city_assemblies (
   created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );
 
+ALTER TABLE player_wallets
+  ADD COLUMN IF NOT EXISTS preferred_city_id UUID
+  REFERENCES city_assemblies (id) ON DELETE SET NULL;
+ALTER TABLE player_wallets
+  ADD COLUMN IF NOT EXISTS preferred_city_updated_year INTEGER;
+
 ALTER TABLE city_assemblies
   ADD COLUMN IF NOT EXISTS minimum_wage NUMERIC(12, 2) NOT NULL DEFAULT 1
   CHECK (minimum_wage BETWEEN 1 AND 100000);

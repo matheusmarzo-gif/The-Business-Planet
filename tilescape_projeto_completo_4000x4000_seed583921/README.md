@@ -2,6 +2,9 @@
 
 Primeira etapa do jogo de simulação medieval: mapa mundial compartilhado,
 navegável no navegador, relógio contínuo e presença online.
+Uma vez por ano do jogo, a cidade com maior patrimônio do jogador é definida
+como sua cidade preferencial. Ela aparece nas informações da conta e é o ponto
+central do mapa ao entrar no mundo.
 
 O catálogo de construções inclui receitas industriais com custos de construção,
 capacidades de trabalhadores, estoques e insumos atualizados. Consumos

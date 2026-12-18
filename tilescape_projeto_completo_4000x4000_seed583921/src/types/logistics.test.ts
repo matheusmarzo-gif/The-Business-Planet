@@ -119,6 +119,40 @@ test('manual warehouse supplier search plans trades only for the requested buyer
   assert.equal(trades[0].sellerId, seller.id);
 });
 
+test('municipal warehouses do not trade with the current mayor in either direction', () => {
+  const municipalSeller = createWarehouse(
+    'municipal-seller',
+    'municipality:city-a',
+    'sell',
+    5,
+    10,
+  );
+  municipalSeller.municipalityMayorId = 'mayor-a';
+  const mayorBuyer = createWarehouse('mayor-buyer', 'mayor-a', 'buy', 20, 0);
+  const otherBuyer = createWarehouse('other-buyer', 'player-b', 'buy', 20, 0);
+  const municipalSales = planWarehouseTrades([municipalSeller, mayorBuyer, otherBuyer]);
+  assert.deepEqual(
+    municipalSales.map(({ buyerId, sellerId }) => ({ buyerId, sellerId })),
+    [{ buyerId: otherBuyer.id, sellerId: municipalSeller.id }],
+  );
+
+  const municipalBuyer = createWarehouse(
+    'municipal-buyer',
+    'municipality:city-a',
+    'buy',
+    20,
+    0,
+  );
+  municipalBuyer.municipalityMayorId = 'mayor-a';
+  const mayorSeller = createWarehouse('mayor-seller', 'mayor-a', 'sell', 5, 10);
+  const otherSeller = createWarehouse('other-seller', 'player-c', 'sell', 5, 10);
+  const municipalPurchases = planWarehouseTrades([municipalBuyer, mayorSeller, otherSeller]);
+  assert.deepEqual(
+    municipalPurchases.map(({ buyerId, sellerId }) => ({ buyerId, sellerId })),
+    [{ buyerId: municipalBuyer.id, sellerId: otherSeller.id }],
+  );
+});
+
 test('warehouse trade budget is limited by the daily remainder and half-day slot', () => {
   assert.equal(getWarehouseTradeWorkPointBudget(1_000, 0), 500);
   assert.equal(getWarehouseTradeWorkPointBudget(1_000, 600), 400);

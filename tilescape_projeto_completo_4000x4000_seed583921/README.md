@@ -1464,6 +1464,8 @@ se o valor do vendedor for menor que seu limite. As ofertas mais baratas vêm
 primeiro. O comprador gasta Work Points de transporte (cada rodada usa metade
 dos pontos diários). O dono também pode usar **Procurar fornecedores** no
 painel para executar uma tentativa imediata com as mesmas regras e limites.
+Armazéns da prefeitura não negociam com armazéns pessoais do prefeito atual
+daquela cidade; a restrição vale nas duas direções, inclusive na busca manual.
 
 **Demanda do armazém:** o painel do armazém mostra a demanda de Work Points do
 último dia, a média do último mês (30 dias de jogo) e a previsão de pontos que

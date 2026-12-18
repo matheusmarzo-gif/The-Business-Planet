@@ -5706,6 +5706,7 @@ async function getManualWarehouseTransferQuote(
 interface WarehouseTradeBuildingRow {
   id: string;
   created_by: string;
+  municipality_mayor_id: string | null;
   building_type: ResidenceType;
   tile_x: number;
   tile_y: number;
@@ -5842,6 +5843,9 @@ function mapWarehouseTradeWarehouses(
     return {
       id: building.id,
       ownerId: building.created_by,
+      ...(building.municipality_mayor_id
+        ? { municipalityMayorId: building.municipality_mayor_id }
+        : {}),
       type: building.building_type,
       x: building.tile_x,
       y: building.tile_y,
@@ -10071,9 +10075,11 @@ async function runDailyEmployment(): Promise<boolean> {
     // Às 03:00 e 15:00 os armazéns compram de armazéns de outros donos em até 60 tiles.
     if (tradeSlot && (state.last_trade === null || state.last_trade < tradeSlot)) {
       const { rows: warehouseRows } = await client.query<WarehouseTradeBuildingRow>(
-        `SELECT b.id, b.created_by, b.building_type, b.tile_x, b.tile_y, b.work_hours_per_day,
+        `SELECT b.id, b.created_by, account.mayor_user_id AS municipality_mayor_id,
+                b.building_type, b.tile_x, b.tile_y, b.work_hours_per_day,
                 COALESCE((SELECT SUM(count) FROM job_assignments j WHERE j.workplace_id = b.id), 0)::int AS workers
          FROM all_buildings b
+         LEFT JOIN municipality_accounts account ON account.account_id = b.created_by
          WHERE b.building_type IN ('warehouse', 'silo') AND b.status = 'completed'
            AND b.active = TRUE`,
       );
@@ -17056,10 +17062,14 @@ async function start() {
         await client.query('BEGIN');
         await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
         const { rows: targetRows } = await client.query<WarehouseTradeBuildingRow & { status: string; active: boolean }>(
-          `SELECT b.id, b.building_type, b.created_by, b.status, b.active, b.tile_x, b.tile_y,
+          `SELECT b.id, b.building_type, b.created_by,
+                  account.mayor_user_id AS municipality_mayor_id,
+                  b.status, b.active, b.tile_x, b.tile_y,
                   b.work_hours_per_day,
                   COALESCE((SELECT SUM(count) FROM job_assignments j WHERE j.workplace_id = b.id), 0)::int AS workers
-           FROM all_buildings b WHERE b.id = $1`,
+           FROM all_buildings b
+           LEFT JOIN municipality_accounts account ON account.account_id = b.created_by
+           WHERE b.id = $1`,
           [request.params.id],
         );
         const target = targetRows[0];
@@ -17080,9 +17090,11 @@ async function start() {
         }
 
         const { rows: warehouseRows } = await client.query<WarehouseTradeBuildingRow>(
-          `SELECT b.id, b.created_by, b.building_type, b.tile_x, b.tile_y, b.work_hours_per_day,
+          `SELECT b.id, b.created_by, account.mayor_user_id AS municipality_mayor_id,
+                  b.building_type, b.tile_x, b.tile_y, b.work_hours_per_day,
                   COALESCE((SELECT SUM(count) FROM job_assignments j WHERE j.workplace_id = b.id), 0)::int AS workers
            FROM all_buildings b
+           LEFT JOIN municipality_accounts account ON account.account_id = b.created_by
            WHERE b.building_type IN ('warehouse', 'silo') AND b.status = 'completed'
              AND b.active = TRUE
              AND (b.id = $1 OR (ABS(b.tile_x - $2) <= $4 AND ABS(b.tile_y - $3) <= $4))`,

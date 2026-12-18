@@ -1463,7 +1463,10 @@ mapeamento e verificar todas as curvas.
   dia após outras demandas do armazém) e paga ao vendedor (carteira pode ficar
   negativa). Cada troca real grava produto, quantidade, preço unitário,
   comprador, vendedor e dia em `warehouse_trade_history`; as compras/vendas
-  imediatas pela rota de fornecedores usam o mesmo registro. `runDailyEmployment`
+  imediatas pela rota de fornecedores usam o mesmo registro. Armazéns de uma
+  conta municipal não negociam com armazéns pessoais do prefeito atual daquela
+  cidade, em nenhuma direção; o filtro também vale para a busca manual de
+  fornecedores. `runDailyEmployment`
   grava em `warehouse_payroll_history` os salários efetivamente pagos por cada
   armazém. Os dois históricos são limitados aos últimos 30 dias do relógio do
   jogo; registros anteriores à instalação dessas tabelas não podem ser

@@ -827,6 +827,7 @@ export type WarehouseTradeMode = 'sell' | 'buy';
 export interface TradeWarehouse {
   id: string;
   ownerId: string;
+  municipalityMayorId?: string;
   type: ResidenceType;
   x: number;
   y: number;
@@ -869,10 +870,11 @@ export function getWarehouseTradeWorkPointBudget(
 }
 
 /**
- * Compras entre armazéns de donos diferentes dentro de LINK_RADIUS. O vendedor oferece o que
- * excede seu estoque mínimo (modo venda) ao preço dele; o comprador (modo compra) quer
- * chegar ao estoque máximo, limitado pela capacidade natural quando usa MAX, e só paga se
- * o preço for menor que o seu limite. As ofertas
+ * Compras entre armazéns de donos diferentes dentro de LINK_RADIUS, exceto entre uma
+ * conta municipal e os armazéns pessoais do prefeito atual. O vendedor oferece o que excede
+ * seu estoque mínimo (modo venda) ao preço dele; o comprador (modo compra) quer chegar ao
+ * estoque máximo, limitado pela capacidade natural quando usa MAX, e só paga se o preço for
+ * menor que o seu limite. As ofertas
  * mais baratas são atendidas primeiro entre todos os fornecedores; o comprador gasta Work
  * Points de transporte e espaço livre em m³.
  */
@@ -899,8 +901,14 @@ export function planWarehouseTrades(
       for (const buyer of warehouses) {
         if (onlyBuyerId && buyer.id !== onlyBuyerId) continue;
         const want = buyer.settings.get(productId);
+        const tradesWithMayor =
+          (seller.municipalityMayorId !== undefined &&
+            buyer.ownerId === seller.municipalityMayorId) ||
+          (buyer.municipalityMayorId !== undefined &&
+            seller.ownerId === buyer.municipalityMayorId);
         if (
           buyer.ownerId === seller.ownerId ||
+          tradesWithMayor ||
           want?.mode !== 'buy' ||
           offer.price > want.price ||
           !canStoreProduct(buyer.type, productId) ||

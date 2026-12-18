@@ -1,0 +1,724 @@
+VALDORA — ROTEIRO DE TUTORIAL PARA NOVOS JOGADORES
+Documento de roteiro e especificação para avaliação
+Status: proposta de conteúdo; ainda não implementada no jogo
+
+========================================================================
+1. OBJETIVO E TOM
+========================================================================
+
+Apresentar, com calma e sem exigir conhecimento prévio, o primeiro ciclo de
+desenvolvimento de uma cidade: escolher um local, reconhecer estradas e zonas,
+construir o primeiro armazém, abrir moradias e produção rural e terminar com
+uma loja ligada ao estoque.
+
+O tutorial deve parecer uma conversa com um guia, não uma sequência de ordens.
+O jogador pode ler, observar o mapa, executar a ação e pedir uma dica. Não
+deve haver contagem regressiva nem punição por demorar.
+
+Duração desejada: aproximadamente 12 a 20 minutos de interação, distribuídos
+ao longo do tempo necessário para as obras avançarem no relógio do jogo. Não
+esperar em uma tela de diálogo enquanto uma obra leva dias do jogo para
+concluir: permitir continuar os passos independentes e voltar às obras depois.
+
+Resultado pretendido:
+- 1 armazém próprio concluído;
+- 1 Residência simples 1 em zona urbana;
+- 2 Chácaras em zona rural;
+- 2 Casas Rurais em zona rural;
+- 1 Loja de Arroz em zona urbana;
+- pelo menos um vínculo de produção e abastecimento passando pelo armazém.
+
+O tutorial ensina a construir e observar. Não promete população, emprego,
+produção, venda ou lucro instantâneos: esses resultados dependem do estado da
+cidade e do processamento diário.
+
+========================================================================
+2. PERSONAGEM-GUIA E APRESENTAÇÃO VISUAL
+========================================================================
+
+Personagem proposto: Téo, o Cartógrafo.
+
+Direção de arte para avaliação:
+- Ícone original, simpático e facilmente reconhecível em tamanho pequeno.
+- Cartógrafo viajante com roupa verde, mapa dobrado e bússola; aparência
+  acolhedora, sem parecer um administrador que toma decisões pelo jogador.
+- Expressões/poses úteis: neutro (explicar), apontando à esquerda, apontando à
+  direita e comemoração discreta.
+- O arquivo de arte ainda não faz parte deste roteiro. Na implementação,
+  preparar uma ilustração transparente e fallback para ícone estático.
+
+Composição:
+- Na introdução, mostrar Téo no centro da tela, acima do balão de fala.
+- Durante ações no mapa, reduzir o quadro e deslocá-lo para um canto que não
+  cubra o local destacado. Téo continua visível; o mapa e o botão necessário
+  continuam clicáveis.
+- Quando a ação estiver em um botão ou cartão, escurecer o restante da tela e
+  deixar somente o alvo com contorno luminoso suave.
+- Quando a ação estiver no mapa, escurecer a tela sem esconder o terreno;
+  recortar uma área clara em torno da região correta, posicionar uma seta e
+  manter o tile de destino interativo.
+- Usar pulsação lenta, contorno e seta; evitar flashes rápidos, tremores ou
+  movimentos que possam causar desconforto.
+- A câmera pode centralizar suavemente a região, mas não deve continuar
+  recentralizando se o jogador a mover manualmente.
+
+Botões do diálogo:
+- "Continuar": avançar quando a explicação estiver concluída.
+- "Mostrar no mapa": recentralizar a região indicada, sem fazer a ação.
+- "Uma dica": abrir uma frase curta com o motivo da regra.
+- "Pausar tutorial" e "Sair": disponíveis sem perder o progresso.
+- O tutorial não deve clicar, construir, gastar dinheiro ou escolher
+  configurações pelo jogador.
+
+========================================================================
+3. REGRAS REAIS USADAS NESTE ROTEIRO
+========================================================================
+
+- Cada jogador começa com C$ 25.000.
+- O primeiro Armazém pessoal é gratuito, fica pronto imediatamente e começa
+  com 200 Madeiras e 100 Pedras. Esse direito não volta se o armazém for
+  demolido.
+- O Armazém mede 4 x 4 tiles, requer zona rural e estrada ao lado. Tem
+  capacidade de armazenamento de 50 m³.
+- Construções regulares exigem materiais e Work Points. Para jogador comum,
+  os materiais são debitados de armazéns/silos próprios concluídos a até
+  60 tiles do centro do local escolhido. Estoques de vários depósitos podem
+  ser combinados.
+- As construções precisam ficar em terra, totalmente dentro da zona exigida,
+  sem sobrepor estrada ou outra construção e com pelo menos um lado encostado
+  ortogonalmente a uma estrada.
+- Uma estrada válida deve pertencer a uma rede conectada ortogonalmente à
+  Assembleia da cidade. Uma estrada antiga desconectada pode aparecer no mapa,
+  mas não serve de base para construir uma nova estrada; no começo de cada ano,
+  construções sem conexão válida são desativadas.
+- Todas as construções deste exercício devem ficar na mesma cidade. Para
+  simplificar o roteiro, procurar um trecho onde a zona rural amarela e a zona
+  urbana azul estejam próximas, com estrada válida nas duas áreas, e manter
+  todas as construções a até 60 tiles do Armazém.
+- A Residência simples 1 mede 2 x 2, acomoda até 4 pessoas, requer zona urbana,
+  estrada, 60 Madeiras, 10 Pedras e 10.000 Work Points.
+- A Chácara mede 5 x 5, acomoda até 4 pessoas, requer zona rural e estrada,
+  custa 30 Madeiras, 20 Pedras e 1.000 Work Points. Não cobra aluguel.
+  Seus moradores ativos trabalham exclusivamente nela. O produto pode ser
+  escolhido no painel; arroz, trigo, cevada, milho e batata usam 280 Work
+  Points por unidade, com produção probabilística e estoque de até 30 unidades.
+- A Casa Rural mede 5 x 5, acomoda até 4 pessoas, requer zona rural e estrada,
+  custa 30 Madeiras, 20 Pedras e 1.000 Work Points. Não cobra aluguel. Pode
+  produzir Madeira ou Pedra; a produção é probabilística e o estoque máximo
+  próprio é de 5 unidades. Moradores, inclusive dependentes, contribuem para
+  a produção; dependentes não estudam.
+- A Loja de Arroz mede 2 x 2, requer zona urbana e estrada, custa 20 Madeiras,
+  10 Pedras e 10.000 Work Points, e tem no máximo 1 funcionário. A loja começa
+  sem estoque; pode ser ligada a um armazém para receber produto. Só vende o
+  estoque disponível.
+- Casas urbanas podem receber imigrantes sob as regras populacionais da
+  cidade; não garantir que isso aconteça durante o tutorial. Empregos, produção
+  e vendas dependem dos trabalhadores, do estoque, da distância e do ciclo do
+  jogo.
+- Uma construção regular oferece vagas durante a obra e avança com Work Points
+  de funcionários. A distribuição de trabalhadores acontece no processamento
+  diário; o painel permite consultar vagas, funcionários e progresso. Salários
+  são pagos diariamente.
+- O primeiro armazém mais as seis construções propostas consomem, no total,
+  exatamente os materiais iniciais do armazém:
+      1 Residência simples 1:  60 Madeiras + 10 Pedras
+      2 Chácaras:              60 Madeiras + 40 Pedras
+      2 Casas Rurais:          60 Madeiras + 40 Pedras
+      1 Loja de Arroz:         20 Madeiras + 10 Pedras
+      TOTAL:                  200 Madeiras + 100 Pedras
+  Portanto, não sugerir construções adicionais durante esta demonstração.
+  As despesas de materiais pressupõem que cada local esteja dentro do raio
+  válido do Armazém e que não haja outros gastos com os mesmos estoques.
+
+========================================================================
+4. PREPARAÇÃO E RAMIFICAÇÕES DO TUTORIAL
+========================================================================
+
+Antes de exibir:
+
+1. Esperar o carregamento de conta, cidades, zonas, estradas e construções.
+   Não iniciar enquanto o estado do mundo ainda estiver sincronizando.
+2. Não mostrar para quem já concluiu este tutorial; oferecer "Rever tutorial"
+   nas opções, se futuramente existir esse menu.
+3. Verificar se existe um Armazém próprio e se o direito ao primeiro armazém
+   ainda está disponível. Se já existe, reaproveitá-lo e pular a colocação.
+   Nunca prometer um primeiro armazém gratuito depois que o direito já foi
+   consumido.
+4. Procurar uma cidade que tenha zonas urbanas e rurais definidas, estrada
+   conectada à Assembleia e um local adequado perto da divisa entre as zonas.
+   O tutorial não pode presumir que toda cidade tem zonas desenhadas.
+5. Se o jogador não tiver trabalhadores disponíveis para avançar obras,
+   explicar que a obra continua aguardando a alocação diária e oferecer pausa,
+   sem insistir em cliques repetidos. O jogador pode retomar depois ou escolher
+   outra cidade com mão de obra.
+6. Se os materiais não estiverem disponíveis, não deixar o jogador iniciar
+   uma sequência que ficará bloqueada. Mostrar os custos e oferecer encerrar
+   ou continuar como passeio sem meta de construção.
+7. Se a conta estiver operando no contexto municipal, ou se o armazém usado
+   for de outra conta, explicar que esta versão do exercício foi escrita para
+   a carteira pessoal e não fazer suposições sobre seus materiais.
+
+Cidade sem zonas:
+"Esta cidade ainda não tem áreas urbanas e rurais definidas. Essas áreas são
+configuradas pelo prefeito. Vamos escolher outra cidade por enquanto; você não
+precisa ser prefeito para seguir o tutorial."
+
+Cidade sem estrada conectada:
+"As casas precisam tocar uma estrada ligada à Assembleia. Se não houver um
+trecho pronto, vou mostrar como traçar uma rota conectada; também podemos
+continuar o passeio sem construir agora."
+
+Direito ao primeiro Armazém já usado, mas nenhum armazém próprio disponível:
+"O armazém gratuito já foi usado nesta conta. Para continuar construindo,
+primeiro será preciso ter um armazém próprio concluído com materiais. Não vou
+consumir seu dinheiro nem iniciar uma obra sem você confirmar."
+
+Falta de mão de obra:
+"As construções avançam com o trabalho dos moradores contratados. Esta cidade
+está sem trabalhadores disponíveis neste momento. Podemos pausar e voltar
+depois; nada foi perdido."
+
+========================================================================
+5. ROTEIRO PASSO A PASSO
+========================================================================
+
+PASSO 00 — BOAS-VINDAS
+
+Visual:
+- Escurecer o mapa suavemente.
+- Mostrar Téo no centro com o mapa aberto.
+- Deixar visíveis "Continuar", "Pausar tutorial" e "Sair".
+
+Téo:
+"Olá! Eu sou o Téo, cartógrafo e aprendiz de construtor. Vou acompanhar seus
+primeiros passos por Valdora. Você escolhe cada lugar; eu só mostro onde olhar
+e explico o que acontece."
+
+Téo:
+"Vamos começar com um armazém, abrir espaço para moradores e produção, e
+terminar com uma pequena loja. Pode ir no seu ritmo. Se precisar, é só pedir
+uma dica."
+
+Ação do jogador: clicar em "Continuar".
+Conclusão: abrir a etapa de orientação para a cidade atual.
+
+
+PASSO 01 — ENCONTRAR UMA CIDADE ADEQUADA
+
+Visual:
+- Centralizar suavemente a câmera em uma cidade.
+- Marcar a Assembleia com um círculo dourado.
+- Sugerir, sem selecionar automaticamente, uma cidade com zonas urbana e rural
+  definidas e estrada válida próxima da transição entre as zonas.
+
+Téo:
+"Primeiro, vamos escolher uma cidade que tenha espaço para os dois lados da
+vida da cidade: a área rural, para produzir, e a área urbana, para morar e
+comercializar."
+
+Téo:
+"A Assembleia é o ponto de referência da cidade. As áreas azuis são urbanas;
+as amarelas são rurais. Para este passeio, procure as duas perto uma da outra."
+
+Ação do jogador: navegar/centralizar a cidade sugerida. Quando a Assembleia e
+as duas zonas estiverem visíveis, confirmar "Continuar nesta cidade" no diálogo.
+Esse botão confirma o passo do tutorial; não pressupõe um seletor de cidades
+separado na interface atual.
+Conclusão: cidade atual confirmada para o exercício, com ambas as zonas
+acessíveis no mapa.
+
+Dica opcional:
+"Não é preciso ser prefeito para construir. Mas, se uma zona não existir, só
+quem administra a cidade pode configurá-la."
+
+Se não houver cidade adequada:
+- Apresentar a ramificação "Cidade sem zonas" ou "Cidade sem estrada conectada".
+- Não avançar para o clique de construção em um local impossível.
+
+
+PASSO 02 — LER O MAPA E A ESTRADA
+
+Visual:
+- Mostrar a área amarela e azul, sem escurecer os próprios limites.
+- Desenhar uma linha fina da Assembleia pela estrada conectada mais próxima.
+- Sublinhar uma posição livre junto à estrada e perto da divisa urbano/rural.
+
+Téo:
+"Olhe para este caminho. As estradas novas precisam continuar ligadas à rede
+que parte da Assembleia. Construções também precisam encostar em uma estrada,
+de lado ou por cima/baixo — não apenas na diagonal."
+
+Téo:
+"Vamos guardar um espaço perto da divisa: o Armazém e as Chácaras ficam no
+amarelo; a casa simples e a loja ficam no azul. Deixe todos relativamente
+perto, para o Armazém conseguir transportar os produtos."
+
+Interação:
+- Se já há estrada válida nas duas zonas, realçar o trecho sem pedir ação.
+- Se não há, apontar "Prefeitura" na barra inferior, depois o cartão
+  "Estrada de Terra".
+- Orientar o jogador a clicar e arrastar da Assembleia ou de uma estrada
+  conectada até o espaço necessário.
+- Mostrar a estimativa de custo antes de confirmar: para jogador não-Master,
+  C$ 100 por tile quando possui de 0 a 100 estradas próprias; o custo dobra a
+  cada faixa adicional de 100.
+
+Téo:
+"Uma estrada custa dinheiro, então vamos construir só o trecho de que
+precisamos. O caminho deve começar numa estrada válida e terminar perto do
+terreno livre."
+
+Ação do jogador: traçar a estrada se necessário; caso contrário, clicar em
+"Já tenho uma estrada aqui".
+Conclusão: existe caminho ortogonal ligado à Assembleia, junto às áreas dos
+futuros edifícios.
+
+Dica opcional:
+"Uma estrada que parece ligada, mas está isolada em algum ponto, não estende a
+rede. Se o traçado não for aceito, volte um pouco e conecte-o a uma estrada
+válida."
+
+
+PASSO 03 — ESCOLHER O LUGAR DO PRIMEIRO ARMAZÉM
+
+Visual:
+- Destacar a categoria "Indústrias" na barra inferior.
+- Após o clique, destacar o cartão "Armazém".
+- Depois de escolhido, realçar apenas a parte rural amarela junto à estrada.
+- Acompanhar o cursor com a prévia verde/vermelha que já existe no jogo.
+
+Téo:
+"O Armazém será nosso ponto de partida. Ele guarda materiais e produtos e
+ajuda a movimentá-los entre construções próximas."
+
+Téo:
+"Escolha Indústrias, depois Armazém. Procure um espaço amarelo livre, com
+estrada ao lado. Tente deixá-lo perto da divisa para alcançar também a área
+urbana."
+
+Ação do jogador: clicar em "Indústrias", escolher "Armazém" e posicionar o
+footprint 4 x 4 em terra, dentro da zona rural e junto à estrada.
+
+Antes do clique, Téo:
+"A prévia verde indica que o local atende às regras de terreno, espaço, zona e
+estrada. Se aparecer vermelha, mova um tile e confira o que está ocupando o
+espaço."
+
+Confirmação após o clique:
+"Pronto! O primeiro Armazém da conta é gratuito e fica concluído na hora."
+
+Téo:
+"Ele começa com 200 Madeiras e 100 Pedras. Esses materiais vão cobrir as seis
+construções deste passeio. Vamos manter o Armazém por perto para que as obras
+possam usar esse estoque."
+
+Conclusão: primeiro Armazém próprio concluído e visível no mapa.
+
+Se o jogador já possui um Armazém:
+- Apontar para um Armazém próprio elegível.
+- Dizer: "Você já tem seu Armazém. Vamos usar esse, sem criar outro."
+- Conferir estoque, distância e capacidade antes de prometer a sequência.
+
+
+PASSO 04 — CONHECER O ESTOQUE E O ORÇAMENTO DO PASSEIO
+
+Visual:
+- Apontar para o Armazém e iluminar o clique.
+- Depois, destacar "Produtos e estoque" no painel lateral e as linhas de
+  Madeira e Pedra.
+- Mostrar um quadro compacto com o total planejado, sem cobrir o painel:
+      Disponível no primeiro Armazém: 200 Madeiras + 100 Pedras
+      Construções do passeio:        200 Madeiras + 100 Pedras
+      Saldo planejado ao final:        0 Madeiras +   0 Pedras
+
+Téo:
+"Abra o painel do Armazém e dê uma olhada em Produtos e estoque. Construções
+regulares descontam os materiais do seu depósito concluído quando o local fica
+a até 60 tiles."
+
+Téo:
+"Este passeio foi calculado para usar exatamente as Madeiras e Pedras que
+vieram com o primeiro Armazém. Não vamos construir prédios extras até terminar
+a demonstração."
+
+Ação do jogador: abrir e fechar "Produtos e estoque".
+Conclusão: mostrar o estoque inicial ou oferecer a ramificação por falta de
+materiais.
+
+
+PASSO 05 — CONSTRUIR UMA CASA SIMPLES
+
+Visual:
+- Destacar "Residências" e o cartão "Residência simples 1".
+- Desenhar a máscara azul da zona urbana.
+- Apontar para um footprint de 2 x 2, totalmente azul e encostado na estrada.
+- Mostrar balão com custo e capacidade:
+  "2 x 2 tiles · até 4 pessoas · 60 Madeiras · 10 Pedras · 10.000 Work Points".
+
+Téo:
+"Agora vamos abrir espaço para moradores. Esta casa simples é urbana; ela não
+é a mesma coisa que uma Casa Rural, que vamos conhecer mais adiante."
+
+Téo:
+"Escolha Residências e Residência simples 1. O prédio inteiro precisa caber
+na área azul e ficar ao lado de uma estrada. Veja também se o local está perto
+do Armazém."
+
+Ação do jogador: posicionar uma Residência simples 1.
+Conclusão: obra iniciada e custo mostrado no painel.
+
+Téo:
+"A obra não termina só com o clique: ela avança com Work Points de funcionários.
+O painel mostra o progresso. Se ainda não houver trabalhadores, podemos seguir
+com as explicações e voltar depois."
+
+Dica opcional:
+"As residências podem receber moradores conforme as regras de imigração da
+cidade, mas o momento e a quantidade não são garantidos."
+
+
+PASSO 06 — PRIMEIRA CHÁCARA: PRODUZIR ARROZ
+
+Visual:
+- Destacar o cartão "Chácara" na categoria Residências.
+- Realçar a área rural amarela, sem esconder os lotes vizinhos.
+- Mostrar um selo "5 x 5 · capacidade para 4 moradores · 30 Madeiras · 20 Pedras".
+
+Téo:
+"A Chácara aparece na categoria Residências, mas ocupa a zona rural. Ela
+acomoda até quatro moradores e eles trabalham nela. A Chácara não cobra
+aluguel."
+
+Téo:
+"Vamos começar com arroz: assim, mais adiante, teremos um produto que combina
+com a Loja de Arroz. Escolha um espaço amarelo livre, perto do Armazém e da
+estrada."
+
+Ação do jogador: escolher Chácara, posicionar dentro da zona rural, junto à
+estrada e a até 60 tiles do Armazém.
+Conclusão: obra iniciada.
+
+Quando a Chácara estiver concluída, se a seleção de produto ainda não estiver
+configurada:
+Visual: destacar o painel e a escolha de produto.
+Téo:
+"No painel da Chácara, confira o produto escolhido. Vamos usar Arroz nesta
+primeira; a produção é probabilística, então não estranhe se o estoque não
+aumentar em todo dia do jogo."
+
+Dica opcional:
+"O arroz usa 280 Work Points por unidade e o estoque próprio da Chácara comporta
+até 30. O Armazém pode receber o que for transportado."
+
+
+PASSO 07 — SEGUNDA CHÁCARA: TESTAR OUTRO PRODUTO
+
+Visual:
+- Destacar uma segunda posição rural válida, mantendo a primeira Chácara
+  visível como referência.
+- Indicar distância até 60 tiles do Armazém e estrada lateral.
+
+Téo:
+"Uma segunda Chácara permite experimentar outra produção. Vamos escolher
+Trigo — ou, se preferir, outro produto disponível no painel."
+
+Ação do jogador: construir a segunda Chácara (30 Madeiras, 20 Pedras e
+1.000 Work Points).
+
+Quando concluída:
+Téo:
+"Pronto. Duas Chácaras não significam produção dobrada todo dia: cada uma
+precisa de moradores e Work Points, e a quantidade produzida pode variar."
+
+Conclusão: a segunda Chácara está visível; sua escolha de produto fica a cargo
+do jogador.
+
+
+PASSO 08 — CASA RURAL DE MADEIRA
+
+Visual:
+- Destacar o cartão "Casa Rural" e uma posição na zona rural.
+- Exibir o resumo:
+  "5 x 5 tiles · até 4 moradores · 30 Madeiras · 20 Pedras · 1.000 Work Points".
+
+Téo:
+"Esta é a Casa Rural. Ela também abriga até quatro moradores, mas sua função
+é produzir Madeira ou Pedra. Seus moradores trabalham na própria construção;
+dependentes também ajudam na produção."
+
+Téo:
+"Vamos usar Madeira na primeira Casa Rural. Escolha uma posição rural livre,
+encostada na estrada."
+
+Ação do jogador: posicionar uma Casa Rural.
+Quando concluída: destacar a seleção de produto no painel e orientar Madeira.
+
+Dica opcional:
+"Cada unidade usa 2.000 Work Points e o estoque próprio guarda até cinco.
+Produção é probabilística; vincular a um Armazém permite transportar o que
+for produzido."
+
+
+PASSO 09 — CASA RURAL DE PEDRA
+
+Visual:
+- Manter a primeira Casa Rural visível e apontar para outro lote rural.
+- Distinguir as duas com pequenos rótulos "Madeira" e "Pedra", sem criar
+  rótulo permanente no mapa do jogo.
+
+Téo:
+"Vamos fazer uma segunda Casa Rural e experimentar Pedra. No painel, a escolha
+do produto pode ser alterada. Atenção: mudar de produto descarta o estoque
+atual dessa construção."
+
+Ação do jogador: posicionar uma segunda Casa Rural; ao concluir, selecionar
+Pedra no painel.
+
+Dica opcional:
+"Pedra usa mais Work Points por unidade do que Madeira. Isso é normal: o
+transporte e a produção levam em conta o peso do produto."
+
+
+PASSO 10 — O CAMINHO ENTRE PRODUÇÃO E ARMAZÉM
+
+Visual:
+- Destacar primeiro uma Chácara e, em seguida, o Armazém.
+- Animar uma seta simples da Chácara até o Armazém; não simular unidades
+  inexistentes nem afirmar que a carga já chegou.
+- Mostrar o limite de 60 tiles.
+
+Téo:
+"As produções guardam seu resultado primeiro no próprio estoque. Para ajudar
+no transporte, vamos ligar uma Chácara ao Armazém."
+
+Ação do jogador: abrir o painel da Chácara, selecionar "Ligar a um armazém"
+e clicar no próprio Armazém concluído.
+
+Téo:
+"A ligação ficou pronta. O transporte acontece nas rotinas do jogo e depende
+do estoque, do espaço disponível e dos Work Points do Armazém."
+
+Ação adicional opcional:
+- Repetir a ligação para a segunda Chácara e para cada Casa Rural.
+- Deixar explícito que o jogador pode fazer isso depois.
+
+Conclusão: pelo menos uma Chácara está ligada ao Armazém.
+
+
+PASSO 11 — CONSTRUIR A LOJA DE ARROZ
+
+Visual:
+- Destacar "Comerciais" na barra inferior.
+- Destacar o cartão "Loja de Arroz".
+- Mostrar a zona urbana azul e um footprint de 2 x 2 tiles ao lado de estrada.
+- Marcar que o Armazém deve ficar a até 60 tiles.
+
+Téo:
+"Agora vamos criar um ponto de venda. A Loja de Arroz fica na zona urbana,
+ocupa só 2 x 2 tiles e pode ter um funcionário."
+
+Téo:
+"Ela custa 20 Madeiras e 10 Pedras, e a obra exige 10.000 Work Points. Vamos
+colocá-la em uma rua perto das casas e do Armazém."
+
+Ação do jogador: posicionar a Loja de Arroz em terreno urbano válido.
+
+Téo:
+"A loja começa sem arroz no estoque. Isso é esperado; ela precisa receber
+produto antes de vender."
+
+
+PASSO 12 — LIGAR A LOJA AO ARMAZÉM
+
+Visual:
+- Destacar o painel da Loja de Arroz.
+- Apontar para "Ligar a um armazém" e depois para o Armazém do jogador.
+- Desenhar uma linha pontilhada entre a loja e o depósito.
+
+Téo:
+"Vamos ligar a loja ao nosso Armazém. Assim, quando houver arroz disponível e
+as rotinas tiverem espaço e Work Points para o transporte, o estoque poderá
+abastecer a loja."
+
+Ação do jogador: no painel da loja, escolher "Ligar a um armazém" e clicar no
+Armazém próprio concluído.
+
+Téo:
+"Muito bem. A loja e o Armazém agora participam do mesmo caminho de estoque.
+Isso não cria arroz do nada: precisamos que uma Chácara produza e que o
+transporte aconteça."
+
+Conclusão: a Loja de Arroz tem vínculo com o Armazém.
+
+
+PASSO 13 — CONHECER PREÇO, ESTOQUE E VENDAS
+
+Visual:
+- Abrir o painel da loja e destacar preço, estoque e funcionários, um por vez.
+- Evitar abrir automaticamente histórico contábil ou telas avançadas.
+
+Téo:
+"O painel mostra quanto arroz está na loja e o preço anunciado. O preço inicial
+pode usar referências locais; você pode examiná-lo e decidir se quer alterá-lo."
+
+Téo:
+"Moradores empregados da mesma cidade podem comprar nas lojas próximas, mas
+as vendas dependem de estoque, capacidade, funcionários e das regras de
+consumo. Então, primeiro vamos observar — sem promessa de lucro imediato."
+
+Ação do jogador: fechar o painel da loja.
+Conclusão: painel fechado e mapa novamente livre.
+
+
+PASSO 14 — ACOMPANHAR AS OBRAS SEM PRESSA
+
+Visual:
+- Apontar para uma obra ativa e iluminar o progresso no painel.
+- Mostrar um pequeno resumo do que verificar: empregados, vagas e Work Points.
+- Não exigir que o jogador espere com o tutorial aberto.
+
+Téo:
+"As obras regulares avançam quando os funcionários geram Work Points. Você
+pode abrir uma construção para acompanhar o progresso e ver quantas vagas
+estão preenchidas."
+
+Téo:
+"Se uma obra estiver parada, confira se há trabalhadores disponíveis na
+cidade. A contratação é processada diariamente; se não houver mão de obra,
+pause o tutorial e volte mais tarde."
+
+Nota de implementação:
+- Deixar as etapas de obra como tarefas que podem ficar pendentes.
+- Permitir marcar "Vou esperar depois" sem reprovar o jogador.
+- Nunca sugerir clicar várias vezes no mesmo local para acelerar.
+- Mostrar um lembrete somente quando o jogador voltar ao tutorial, não um
+  alerta insistente por dia do jogo.
+
+
+PASSO 15 — CONFERIR O ORÇAMENTO E OS MATERIAIS
+
+Visual:
+- Reabrir Produtos e estoque do Armazém.
+- Apresentar uma lista de conferência, atualizada com os prédios realmente
+  iniciados e não com valores presumidos.
+- Se a cidade não completou obras, exibir "materiais comprometidos" quando o
+  estado da API permitir distinguir esse valor; caso contrário, apenas
+  comparar o estoque atual.
+
+Téo:
+"Vamos conferir o que já usamos. O plano completo consome as 200 Madeiras e as
+100 Pedras iniciais. Se você escolheu outro caminho ou já tinha construções,
+seu saldo pode ser diferente — isso não é um erro."
+
+Ação do jogador: abrir e fechar o estoque do Armazém.
+Conclusão: exibir o estado atual, sem exigir saldo zero.
+
+
+PASSO 16 — REVISÃO DO PEQUENO BAIRRO
+
+Visual:
+- Afastar a câmera o suficiente para mostrar armazém, moradias, produção,
+  loja, zonas e estrada.
+- Traçar brevemente a rede da Assembleia até o bairro.
+- Marcar os vínculos de armazém apenas enquanto esta etapa estiver aberta.
+
+Téo:
+"Olha só o que você organizou: moradias, produção, um depósito e um lugar para
+vender. A estrada conecta o bairro à cidade, e o Armazém ajuda as cargas a
+chegarem onde podem ser usadas."
+
+Téo:
+"Você já sabe ler as zonas, posicionar uma construção, conferir uma obra e
+ligar um prédio a um Armazém. O próximo passo é seu: expandir devagar e observar
+o que a cidade realmente precisa."
+
+Conclusão: mostrar "Concluir tutorial", "Rever dicas" e "Sair".
+
+
+PASSO 17 — ENCERRAMENTO
+
+Téo:
+"Mandou bem! Não precisa construir tudo de uma vez. Uma cidade cresce com
+planejamento, tempo e alguns ajustes. Estarei por aqui se quiser rever os
+passos."
+
+Depois de clicar em "Concluir tutorial":
+- Salvar apenas a conclusão/progresso do tutorial no perfil, quando essa
+  persistência for implementada.
+- Não alterar construções, estoques, configurações ou relógio do mundo.
+- Fechar as máscaras e setas e devolver todos os controles ao jogador.
+
+========================================================================
+6. REGRAS DE INTERAÇÃO PARA IMPLEMENTAÇÃO FUTURA
+========================================================================
+
+Detecção de ações:
+- Cada etapa deve avançar por uma ação real confirmada pelo jogo, não só porque
+  o jogador clicou em uma coordenada aproximada.
+- Detectar categoria selecionada, cartão escolhido, cidade ativa, construção
+  colocada, painel aberto e vínculo salvo usando os eventos/estado já
+  existentes.
+- Para ações persistidas, esperar confirmação do servidor antes de marcar
+  sucesso. Se a ação falhar, manter o tutorial na etapa e apresentar a
+  mensagem real do jogo.
+- Não duplicar validação do servidor nem deixar o tutorial prometer que um
+  local é válido. A prévia existente pode orientar; o servidor continua sendo
+  a autoridade.
+- Revalidar os dados de cidade, estrada, zona, estoque e propriedade após
+  navegação ou reconexão.
+
+Spotlight:
+- Escurecer o restante da interface com contraste suficiente para destacar
+  uma área, sem ocultar textos que expliquem a próxima ação.
+- Recortar o destaque ao redor do alvo real após confirmar que o elemento está
+  visível; reposicionar o guia se o alvo estiver sob o diálogo.
+- Ao destacar um tile, usar as coordenadas do mapa convertidas pela câmera
+  atual. Não apontar para uma posição fixa de tela depois de zoom ou pan.
+- Permitir fechar a dica sem selecionar ou construir.
+- Ao trocar de categoria ou abrir painel, atualizar o alvo; se ele não existir,
+  mostrar instrução textual alternativa em vez de travar.
+
+Segurança e estado:
+- O tutorial nunca envia comandos de construção ou gasto em nome do usuário.
+- Nunca avançar estoque, relógio, morador, salário, preço ou produção para
+  fabricar uma demonstração.
+- Usar apenas os dados da sessão/cidade atualmente selecionada.
+- Não assumir que os prédios do jogador são propriedade da prefeitura ou de
+  outra conta.
+- Permitir pular etapas que já foram satisfeitas por construções existentes.
+- Se o jogador demolir, mover ou desativar uma construção usada no tutorial,
+  explicar a situação e permitir escolher outra ou encerrar.
+- Se o jogador trocar de cidade, perguntar se deseja pausar e retomar na
+  cidade nova; não manter uma seta apontando para o mapa anterior.
+
+Acessibilidade e ritmo:
+- Suportar teclado, leitores de tela, foco visível e texto redimensionável.
+- Fornecer opção de movimento reduzido e nunca depender apenas de cor:
+  nomear "urbano" e "rural" junto às cores azul e amarela.
+- Manter frases curtas no balão principal; detalhes e números adicionais ficam
+  em "Uma dica".
+- Oferecer pausar, sair e retomar sem perder o passo atual.
+- Não escurecer a tela enquanto uma ação ainda não estiver disponível; explicar
+  primeiro por que está bloqueada.
+- Não usar notificações repetidas durante o processamento diário.
+
+========================================================================
+7. RESUMO DE CONDIÇÕES DE SUCESSO
+========================================================================
+
+[ ] Guia explica que o jogador continua no controle.
+[ ] Jogador escolhe cidade com zonas compatíveis e estrada válida.
+[ ] Primeiro Armazém só é apresentado como gratuito se o direito existir.
+[ ] Primeiro Armazém é colocado em zona rural e junto à estrada.
+[ ] Materiais iniciais de 200 Madeiras e 100 Pedras são mostrados corretamente.
+[ ] Construções rurais ficam em amarelo; casa simples e loja ficam em azul.
+[ ] Todas as construções ficam ao lado de estrada conectada e dentro do raio
+    do Armazém.
+[ ] O tutorial demonstra Chácaras, Casas Rurais e produção sem garantir
+    produção diária certa.
+[ ] A Loja de Arroz começa sem estoque e é ligada ao Armazém sem prometer vendas.
+[ ] Falta de zonas, estradas, materiais ou mão de obra oferece uma saída clara.
+[ ] A sequência pode ser pausada, retomada, ignorada e concluída.
+[ ] Nenhuma ação do tutorial altera o mundo sem clique e confirmação do jogador.
+
+FIM DO ROTEIRO

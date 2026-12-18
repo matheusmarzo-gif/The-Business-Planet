@@ -330,7 +330,10 @@ Cada tipo de construção de um jogador recebe numeração romana individual
 detalhes. No mapa, construções em andamento mostram uma contagem regressiva
 estimada com base no relógio e na velocidade atuais do mundo; sem trabalhadores,
 a etiqueta informa **Sem mão de obra!**. Lojas sem funcionários usam a mesma
-etiqueta. Construções sem insumos locais para um lote de produção e lojas sem
+etiqueta. No início de cada ano, o servidor verifica por cidade se cada
+construção ainda está ligada por uma estrada válida à Assembleia; sem conexão,
+ela é desativada e a etiqueta mostra **Sem estrada**. Construções sem insumos
+locais para um lote de produção e lojas sem
 estoque mostram **ALERTA** quando têm mão de obra. Nos demais casos, a
 etiqueta mostra o nome do jogador somente para ele; a partir do zoom 3 (de 6),
 uma segunda etiqueta abaixo informa o tipo da construção. A velocidade exibida

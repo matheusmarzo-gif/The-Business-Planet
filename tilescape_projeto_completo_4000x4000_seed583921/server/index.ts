@@ -29,6 +29,7 @@ import {
   createRoadTileDeltaSince,
   getRoadConstructionCost,
   getRoadConnectivityError,
+  getRoadConnectedBuildingIds,
   getRoadPlacementError,
   MAX_ROAD_PATH_TILES,
   type RoadPlacementError,
@@ -1013,6 +1014,7 @@ type ResidentialBuildingRow = {
   id: string;
   building_type: ResidenceType;
   active: boolean;
+  road_connected: boolean;
   building_number: number;
   tile_x: number;
   tile_y: number;
@@ -1139,7 +1141,7 @@ const AVERAGE_WORKER_TECHNIQUE_SQL = (buildingId: string) => `(SELECT SUM(j.coun
    WHERE j.workplace_id = ${buildingId})`;
 
 const ALL_BUILDING_COLUMNS = `id, building_type, building_number, tile_x, tile_y, city_id, status, started_at, completed_at, wage, wage_by_technique, wage_per_technique_rate,
-  active,
+  active, road_connected,
   (SELECT minimum_wage FROM city_assemblies WHERE id = all_buildings.city_id) AS city_minimum_wage,
   work_hours_per_day, minimum_worker_technique, rent, occupants, wellbeing, desired_workers,
   fixed_desired_workers, desired_workers_by_work_points, desired_work_points_per_day,
@@ -1278,6 +1280,7 @@ function mapResidentialBuilding(
     ownerName: row.owner_name ?? undefined,
     type: row.building_type,
     active: row.active,
+    roadConnected: row.road_connected,
     buildingNumber: row.building_number,
     x: row.tile_x,
     y: row.tile_y,
@@ -3227,6 +3230,7 @@ function createPlayerBuilding(
       isOwnedByCurrentUser,
       type: playerBuilding.type,
       active: playerBuilding.active,
+      roadConnected: playerBuilding.roadConnected,
       buildingNumber: playerBuilding.buildingNumber,
       x: playerBuilding.x,
       y: playerBuilding.y,
@@ -3249,6 +3253,7 @@ function toWorldBuildingSummary(
     ownerName: building.ownerName ?? 'Jogador',
     type: building.type,
     active: building.active,
+    roadConnected: building.roadConnected,
     buildingNumber: building.buildingNumber ?? 1,
     x: building.x,
     y: building.y,
@@ -4077,6 +4082,7 @@ async function getWorldResidentialBuildings(cityId?: string): Promise<WorldResid
     city_id: string;
     status: ResidentialBuilding['status'];
     active: boolean;
+    road_connected: boolean;
     desired_workers: number;
     started_at: Date;
     completed_at: Date | null;
@@ -4089,6 +4095,7 @@ async function getWorldResidentialBuildings(cityId?: string): Promise<WorldResid
        ${whereClause}
      )
      SELECT id, building_type, building_number, tile_x, tile_y, city_id, status, active,
+            road_connected,
             desired_workers, started_at, completed_at, created_by,
             md5(to_jsonb(building_sync_rows)::text) AS sync_hash
      FROM building_sync_rows
@@ -4111,6 +4118,7 @@ async function getWorldResidentialBuildings(cityId?: string): Promise<WorldResid
       y: row.tile_y,
       cityId: row.city_id,
       status: row.status,
+      roadConnected: row.road_connected,
       startedAt: row.started_at.toISOString(),
       completedAt: row.completed_at?.toISOString() ?? null,
       ownerId: row.created_by,
@@ -10141,6 +10149,8 @@ let annualTaxProcessedYear: number | null = null;
 let annualTaxRetryAfter = 0;
 let residentQualificationProcessedYear: number | null = null;
 let residentQualificationRetryAfter = 0;
+let roadConnectivityProcessedYear: number | null = null;
+let roadConnectivityRetryAfter = 0;
 
 async function settleResidentQualificationsThroughYear(
   currentYear: number,
@@ -10204,6 +10214,120 @@ async function settleResidentQualificationsThroughYear(
   }
 }
 
+async function checkRoadConnectivityThroughYear(currentYear: number): Promise<boolean> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
+    const { rows: stateRows } = await client.query<{
+      last_road_connectivity_year: number | null;
+    }>(
+      `SELECT last_road_connectivity_year
+       FROM world_state
+       WHERE id = 1
+       FOR UPDATE`,
+    );
+    const state = stateRows[0];
+    if (!state) throw new Error('O estado do relógio global não foi encontrado.');
+    if (
+      state.last_road_connectivity_year !== null &&
+      currentYear <= state.last_road_connectivity_year
+    ) {
+      await client.query('COMMIT');
+      return false;
+    }
+
+    const { rows: cities } = await client.query<{
+      id: string;
+      center_x: number;
+      center_y: number;
+    }>('SELECT id, center_x, center_y FROM city_assemblies');
+    const { rows: roads } = await client.query<{
+      x: number;
+      y: number;
+      city_id: string;
+    }>('SELECT x, y, city_id FROM road_tiles');
+    const { rows: buildings } = await client.query<{
+      id: string;
+      building_type: ResidenceType;
+      tile_x: number;
+      tile_y: number;
+      city_id: string;
+      active: boolean;
+      desired_workers: number;
+    }>(
+      `SELECT id, building_type, tile_x, tile_y, city_id, active, desired_workers
+       FROM all_buildings`,
+    );
+    const connectedBuildingIds = getRoadConnectedBuildingIds(
+      cities.map(({ id, center_x, center_y }) => ({
+        id,
+        centerX: center_x,
+        centerY: center_y,
+      })),
+      roads.map(({ x, y, city_id }) => ({ x, y, cityId: city_id })),
+      buildings.map(({ id, building_type, tile_x, tile_y, city_id }) => ({
+        id,
+        type: building_type,
+        x: tile_x,
+        y: tile_y,
+        cityId: city_id,
+      })),
+    );
+    const disconnectedBuildingIds = buildings
+      .filter((building) => !connectedBuildingIds.has(building.id))
+      .map((building) => building.id);
+    const { rowCount: updatedBuildings } = await client.query(
+      `UPDATE all_buildings AS building
+       SET road_connected = status.road_connected,
+           active = CASE WHEN status.road_connected THEN building.active ELSE FALSE END,
+           desired_workers = CASE
+             WHEN status.road_connected THEN building.desired_workers
+             ELSE 0
+           END
+       FROM UNNEST($1::uuid[], $2::boolean[]) AS status(id, road_connected)
+       WHERE building.id = status.id
+         AND (
+           building.road_connected IS DISTINCT FROM status.road_connected
+           OR (
+             NOT status.road_connected
+             AND (building.active OR building.desired_workers <> 0)
+           )
+         )`,
+      [
+        buildings.map((building) => building.id),
+        buildings.map((building) => connectedBuildingIds.has(building.id)),
+      ],
+    );
+    let removedAssignments = 0;
+    if (disconnectedBuildingIds.length > 0) {
+      const { rowCount } = await client.query(
+        'DELETE FROM job_assignments WHERE workplace_id = ANY($1::uuid[])',
+        [disconnectedBuildingIds],
+      );
+      removedAssignments = rowCount ?? 0;
+    }
+    await client.query(
+      'UPDATE world_state SET last_road_connectivity_year = $1 WHERE id = 1',
+      [currentYear],
+    );
+    await client.query('COMMIT');
+    if (disconnectedBuildingIds.length > 0) {
+      console.info(
+        `Checagem de estradas de ${currentYear}: ${disconnectedBuildingIds.length} construção(ões) sem conexão válida.`,
+      );
+    }
+    return (updatedBuildings ?? 0) > 0 || removedAssignments > 0;
+  } catch (error) {
+    await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+      console.error('Não foi possível reverter a checagem anual de estradas:', rollbackError);
+    });
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 async function advanceClock() {
   const { rows: clockRows } = await pool.query<{ day: string; hour: number }>(
     `UPDATE world_state
@@ -10219,6 +10343,7 @@ async function advanceClock() {
   if (!clock) throw new Error('O relógio global ainda não foi inicializado.');
   const currentYear = Number(clock.day.slice(0, 4));
   let residentQualificationChanged = false;
+  let roadConnectivityChanged = false;
   if (
     (mayoralElectionProcessedYear === null || currentYear > mayoralElectionProcessedYear) &&
     Date.now() >= mayoralElectionRetryAfter
@@ -10250,6 +10375,19 @@ async function advanceClock() {
     }
   }
   if (
+    (roadConnectivityProcessedYear === null || currentYear > roadConnectivityProcessedYear) &&
+    Date.now() >= roadConnectivityRetryAfter
+  ) {
+    try {
+      roadConnectivityChanged = await checkRoadConnectivityThroughYear(currentYear);
+      roadConnectivityProcessedYear = currentYear;
+      roadConnectivityRetryAfter = 0;
+    } catch (error) {
+      roadConnectivityRetryAfter = Date.now() + 60_000;
+      console.error(`Não foi possível validar as estradas da cidade em ${currentYear}:`, error);
+    }
+  }
+  if (
     (annualTaxProcessedYear === null || currentYear > annualTaxProcessedYear) &&
     Date.now() >= annualTaxRetryAfter
   ) {
@@ -10271,7 +10409,8 @@ async function advanceClock() {
     employmentChanged ||
     residenceRelocationChanged ||
     populationChanged ||
-    residentQualificationChanged
+    residentQualificationChanged ||
+    roadConnectivityChanged
   ) {
     const publicationCounts = emptyPerformanceCounts();
     await measurePerformanceStage(
@@ -11746,6 +11885,17 @@ async function start() {
   }>('SELECT last_resident_qualification_year FROM world_state WHERE id = 1');
   residentQualificationProcessedYear =
     residentQualificationStateRows[0]?.last_resident_qualification_year ?? null;
+  await pool.query(
+    `UPDATE world_state
+     SET last_road_connectivity_year =
+           EXTRACT(YEAR FROM world_time AT TIME ZONE 'UTC')::int - 1
+     WHERE id = 1 AND last_road_connectivity_year IS NULL`,
+  );
+  const { rows: roadConnectivityStateRows } = await pool.query<{
+    last_road_connectivity_year: number | null;
+  }>('SELECT last_road_connectivity_year FROM world_state WHERE id = 1');
+  roadConnectivityProcessedYear =
+    roadConnectivityStateRows[0]?.last_road_connectivity_year ?? null;
   const residentClient = await pool.connect();
   try {
     await residentClient.query('BEGIN');

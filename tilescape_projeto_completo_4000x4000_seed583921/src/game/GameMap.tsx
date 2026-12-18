@@ -792,6 +792,7 @@ export function GameMap({
       const labelY = camera.y + (building.y - 0.35) * tilePixels;
       const isSummary = isResidentialBuildingSummary(building);
       const isConstruction = building.status === 'under_construction';
+      const hasNoRoad = !isSummary && building.roadConnected === false;
       const hasNoShopEmployees = !isSummary &&
         !isConstruction &&
         definition.kind === 'shop' &&
@@ -816,13 +817,15 @@ export function GameMap({
               freeSpace: productionRule.batchSize ?? 1,
             }));
 
-      if (isConstruction || hasNoShopEmployees || hasNoInputsOrStock) {
-        const statusStyle = isConstruction || hasNoShopEmployees
+      if (isConstruction || hasNoRoad || hasNoShopEmployees || hasNoInputsOrStock) {
+        const statusStyle = isConstruction || hasNoRoad || hasNoShopEmployees
           ? { background: 0x4ade80, border: 0xfacc15, text: 0x111111 }
           : { background: 0xffd83d, border: 0xc084fc, text: 0xc11f32 };
         let initialText = 'ALERTA';
         let withClock = false;
-        if (isConstruction || hasNoShopEmployees) {
+        if (hasNoRoad) {
+          initialText = 'Sem estrada';
+        } else if (isConstruction || hasNoShopEmployees) {
           initialText = hasNoShopEmployees ? 'Sem mão de obra!' : 'Calculando...';
           if (!isSummary) {
             const workers = getWorkPointWorkerCount(

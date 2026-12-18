@@ -701,6 +701,12 @@ reimplemente as fórmulas separadamente no React e no servidor.
   tiles adjacentes à Assembleia e simula o trajeto inteiro antes de gravar.
   Estradas históricas desconectadas permanecem no mapa e continuam disponíveis
   às construções, mas só voltam a integrar a rede válida quando reconectadas.
+- No início de cada ano, uma busca em largura separada por cidade percorre as
+  estradas a partir da Assembleia e identifica as construções adjacentes à rede
+  válida. As demais são desativadas, têm as vagas desejadas zeradas e deixam de
+  ter funcionários atribuídos; `all_buildings.road_connected` sincroniza o
+  resultado com os clientes. A marca anual em `world_state` e as alterações
+  ocorrem na mesma transação sob o lock global.
 - Ao construir, a interface apresenta a Assembleia ou os tiles de estrada
   imediatamente como estado otimista enquanto aguarda a API. A resposta
   autoritativa substitui essa prévia; em caso de falha, os tiles temporários
@@ -1649,7 +1655,8 @@ de sucesso.
 - `world_state` guarda o relógio persistente do mundo. Ao iniciar o servidor,
   `last_real_at` é redefinido para a hora atual sem alterar `world_time`; assim,
   o relógio fica pausado durante a indisponibilidade e volta a avançar somente
-  depois que o servidor retorna.
+  depois que o servidor retorna. `last_road_connectivity_year` torna idempotente
+  a verificação anual de conexão das construções com as estradas.
 - `city_assemblies` guarda nomes, centros, métricas, autorias e o salário
   mínimo diário (NUMERIC(12,2), padrão C$ 1); a alteração do piso atualiza
   salários menores em `all_buildings` na mesma transação e acumula
@@ -1714,9 +1721,10 @@ de sucesso.
   usa a mesma ponderação benefício × oferta do planejador de vendas; a demanda
   base por pessoa e o benefício associado geram quantidades fracionadas que não
   são truncadas pela oferta final da loja.
-- `all_buildings` guarda tipo, footprint, cidade, status, autoria e
-  horários de início/conclusão, `wage`, `work_hours_per_day`, `desired_workers`, `rent` e
-  `occupants`, o bem-estar e seu detalhamento JSONB (incluídos com
+- `all_buildings` guarda tipo, footprint, cidade, status, autoria, estado de
+  atividade e resultado da checagem anual (`road_connected`), além de
+  horários de início/conclusão, `wage`, `work_hours_per_day`, `desired_workers`,
+  `rent` e `occupants`, o bem-estar e seu detalhamento JSONB (incluídos com
   `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` em bancos existentes), o estado do
   ciclo agrícola e as preferências de automação das
   fazendas (`farm_auto_planting_enabled`, meses e trabalhadores por fase) (colunas
@@ -1926,7 +1934,9 @@ obtido de `neon_auth."user"` e aparece no painel de detalhes. A etiqueta de uma
 obra do próprio jogador mostra a ETA calculada com os Work Points diários da
 equipe e o tempo restante até os ciclos diários, convertidos pela velocidade
 atual do relógio global; a contagem é atualizada localmente a cada segundo. Sem
-trabalhadores, a etiqueta informa **Sem mão de obra!**. Lojas sem funcionários
+estrada válida, a etiqueta verde mostra **Sem estrada** com a mesma formatação
+de **Sem mão de obra!**; esse estado tem prioridade sobre as outras etiquetas.
+Sem trabalhadores, a etiqueta informa **Sem mão de obra!**. Lojas sem funcionários
 mostram a mesma etiqueta e formatação. Construções produtivas sem estoque local
 suficiente para os insumos obrigatórios de um lote e lojas sem produtos em
 estoque mostram **ALERTA**; nas lojas, essa etiqueta é usada quando há mão de

@@ -180,6 +180,7 @@ function isResidentialBuildingSummary(value: unknown): value is ResidentialBuild
     typeof building.isOwnedByCurrentUser === 'boolean' &&
     typeof building.type === 'string' &&
     getResidenceDefinition(building.type) !== null &&
+    (building.roadConnected === undefined || typeof building.roadConnected === 'boolean') &&
     Number.isInteger(building.buildingNumber) &&
     Number.isInteger(building.x) &&
     Number.isInteger(building.y) &&
@@ -208,6 +209,7 @@ function isResidentialBuilding(value: unknown): value is ResidentialBuilding {
       typeof building.isOwnedByCurrentUser === 'boolean') &&
     typeof building.type === 'string' &&
     getResidenceDefinition(building.type) !== null &&
+    (building.roadConnected === undefined || typeof building.roadConnected === 'boolean') &&
     Number.isInteger(building.x) &&
     Number.isInteger(building.y) &&
     typeof building.cityId === 'string' &&

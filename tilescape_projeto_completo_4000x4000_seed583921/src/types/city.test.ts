@@ -54,6 +54,7 @@ import {
 import {
   createRoadTileDeltaSince,
   getRoadConnectivityError,
+  getRoadConnectedBuildingIds,
   getNextRoadTileCost,
   getRoadConstructionCost,
   getRoadPlacementError,
@@ -230,6 +231,26 @@ describe('road connectivity', () => {
       ),
       'not_connected_to_city',
     );
+  });
+
+  it('connects buildings only to the valid road network of their own city', () => {
+    const connectedBuildings = getRoadConnectedBuildingIds(
+      cities,
+      [
+        { x: 98, y: 100, cityId: 'city-a' },
+        { x: 97, y: 100, cityId: 'city-a' },
+        { x: 90, y: 100, cityId: 'city-a' },
+        { x: 498, y: 500, cityId: 'city-b' },
+      ],
+      [
+        { id: 'connected-a', type: 'warehouse', x: 94, y: 98, cityId: 'city-a' },
+        { id: 'disconnected-a', type: 'warehouse', x: 86, y: 98, cityId: 'city-a' },
+        { id: 'wrong-city', type: 'warehouse', x: 94, y: 98, cityId: 'city-b' },
+        { id: 'connected-b', type: 'warehouse', x: 494, y: 498, cityId: 'city-b' },
+      ],
+    );
+
+    assert.deepEqual([...connectedBuildings].sort(), ['connected-a', 'connected-b']);
   });
 });
 

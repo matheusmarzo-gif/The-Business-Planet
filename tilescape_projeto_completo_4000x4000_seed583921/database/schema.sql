@@ -13,6 +13,8 @@ ALTER TABLE world_state
   ADD COLUMN IF NOT EXISTS last_annual_tax_year INTEGER;
 ALTER TABLE world_state
   ADD COLUMN IF NOT EXISTS last_resident_qualification_year INTEGER;
+ALTER TABLE world_state
+  ADD COLUMN IF NOT EXISTS last_road_connectivity_year INTEGER;
 
 CREATE TABLE IF NOT EXISTS player_wallets (
   user_id TEXT PRIMARY KEY,
@@ -245,6 +247,7 @@ CREATE TABLE IF NOT EXISTS all_buildings (
   city_id UUID NOT NULL REFERENCES city_assemblies (id) ON DELETE CASCADE,
   status TEXT NOT NULL CHECK (status IN ('under_construction', 'completed')),
   active BOOLEAN NOT NULL DEFAULT TRUE,
+  road_connected BOOLEAN NOT NULL DEFAULT TRUE,
   created_by TEXT NOT NULL,
   started_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
   completed_at TIMESTAMPTZ,
@@ -256,6 +259,8 @@ CREATE TABLE IF NOT EXISTS all_buildings (
 
 ALTER TABLE all_buildings
   ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE all_buildings
+  ADD COLUMN IF NOT EXISTS road_connected BOOLEAN NOT NULL DEFAULT TRUE;
 
 ALTER TABLE all_buildings
   ADD COLUMN IF NOT EXISTS building_number INTEGER;

@@ -614,6 +614,7 @@ export interface ResidentialBuilding {
   isOwnedByCurrentUser?: boolean;
   type: ResidenceType;
   active?: boolean;
+  roadConnected?: boolean;
   buildingNumber?: number;
   x: number;
   y: number;
@@ -671,6 +672,7 @@ export interface ResidentialBuildingSummary {
   isOwnedByCurrentUser: boolean;
   type: ResidenceType;
   active?: boolean;
+  roadConnected?: boolean;
   buildingNumber: number;
   x: number;
   y: number;

@@ -6,6 +6,11 @@ Uma vez por ano do jogo, a cidade com maior patrimônio do jogador é definida
 como sua cidade preferencial. Ela aparece nas informações da conta e é o ponto
 central do mapa ao entrar no mundo.
 
+Novos jogadores podem seguir o tutorial interativo guiado pelo Téo, que destaca
+controles e construções enquanto apresenta estradas, armazéns, moradias,
+produção e comércio. O tutorial pode ser pausado, retomado ou dispensado; seu
+progresso é salvo localmente por conta neste navegador.
+
 O catálogo de construções inclui receitas industriais com custos de construção,
 capacidades de trabalhadores, estoques e insumos atualizados. Consumos
 fracionários de aço, ouro e prata usam probabilidade por lote. Em construções

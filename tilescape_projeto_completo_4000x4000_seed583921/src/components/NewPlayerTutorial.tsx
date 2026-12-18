@@ -1,0 +1,555 @@
+import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { BookOpen, Check, ChevronLeft, ChevronRight, Pause, X } from 'lucide-react';
+import type { ConstructionCategory } from '../types/city';
+import type { ResidenceType } from '../types/residence';
+
+type TutorialCondition =
+  | { kind: 'always' }
+  | { kind: 'road-mode' }
+  | { kind: 'placement'; type: ResidenceType }
+  | { kind: 'building'; type: ResidenceType; count: number }
+  | { kind: 'warehouse-open' }
+  | { kind: 'chacara-linked' }
+  | { kind: 'rice-shop-linked' };
+
+type TutorialFocus =
+  | { kind: 'none' }
+  | { kind: 'map' }
+  | { kind: 'selection'; category: ConstructionCategory; cardTarget: string }
+  | { kind: 'warehouse' }
+  | { kind: 'building-panel' }
+  | { kind: 'warehouse-link' }
+  | { kind: 'fixed'; target: string };
+
+type TutorialStep = {
+  id: string;
+  title: string;
+  dialogue: string;
+  hint?: string;
+  focus: TutorialFocus;
+  condition: TutorialCondition;
+  pose: 'explain' | 'point' | 'celebrate';
+};
+
+export interface NewPlayerTutorialProgress {
+  activeCategory: ConstructionCategory | null;
+  placementType: ResidenceType | null;
+  selectedBuildingType: ResidenceType | null;
+  isWarehouseOpen: boolean;
+  isLinkingWarehouse: boolean;
+  isPlacingRoads: boolean;
+  ownedBuildingCounts: Partial<Record<ResidenceType, number>>;
+  hasLinkedChacara: boolean;
+  hasLinkedRiceShop: boolean;
+}
+
+interface NewPlayerTutorialProps {
+  stepIndex: number;
+  progress: NewPlayerTutorialProgress;
+  onStepChange: (stepIndex: number) => void;
+  onPause: () => void;
+  onDismiss: () => void;
+  onComplete: () => void;
+}
+
+const steps: TutorialStep[] = [
+  {
+    id: 'welcome',
+    title: 'Bem-vindo a Valdora',
+    dialogue:
+      'Olá! Eu sou o Téo, cartógrafo e aprendiz de construtor. Vou acompanhar seus primeiros passos. Você escolhe cada lugar; eu mostro onde olhar e explico o que acontece.',
+    hint: 'Este passeio pode ser pausado, retomado ou encerrado quando quiser.',
+    focus: { kind: 'none' },
+    condition: { kind: 'always' },
+    pose: 'explain',
+  },
+  {
+    id: 'city',
+    title: 'Conheça a cidade',
+    dialogue:
+      'A Assembleia é o ponto de referência da cidade. As áreas azuis são urbanas; as amarelas são rurais. Para este passeio, procure as duas perto uma da outra.',
+    hint:
+      'Se uma das zonas não existir, escolha outra cidade ou fale com o prefeito. Você não precisa ser prefeito para construir.',
+    focus: { kind: 'map' },
+    condition: { kind: 'always' },
+    pose: 'point',
+  },
+  {
+    id: 'roads',
+    title: 'A estrada liga tudo',
+    dialogue:
+      'As construções precisam ficar ao lado de uma estrada conectada à Assembleia. Se já houver uma estrada válida perto das duas zonas, ótimo; se não, vamos traçar um pequeno caminho.',
+    hint:
+      'Estradas novas precisam se ligar ortogonalmente à Assembleia ou a uma estrada já conectada. Para jogadores comuns, os primeiros tiles custam C$ 100 cada.',
+    focus: { kind: 'selection', category: 'prefeitura', cardTarget: 'road-card' },
+    condition: { kind: 'road-mode' },
+    pose: 'point',
+  },
+  {
+    id: 'warehouse-choice',
+    title: 'Escolha o Armazém',
+    dialogue:
+      'O Armazém será nosso ponto de partida. Ele guarda materiais e produtos. Escolha Indústrias e depois Armazém.',
+    hint:
+      'O Armazém mede 4 x 4 tiles, ocupa zona rural e precisa ficar ao lado de uma estrada.',
+    focus: { kind: 'selection', category: 'industrias', cardTarget: 'building-warehouse' },
+    condition: { kind: 'placement', type: 'warehouse' },
+    pose: 'point',
+  },
+  {
+    id: 'warehouse-place',
+    title: 'Posicione o Armazém',
+    dialogue:
+      'Procure um terreno rural livre, junto à estrada e perto da divisa com a área urbana. Deixe as próximas construções a até 60 tiles dele.',
+    hint:
+      'A prévia verde indica um local válido. O primeiro Armazém é gratuito, fica pronto imediatamente e começa com 200 Madeiras e 100 Pedras.',
+    focus: { kind: 'map' },
+    condition: { kind: 'building', type: 'warehouse', count: 1 },
+    pose: 'point',
+  },
+  {
+    id: 'warehouse-stock',
+    title: 'Confira os materiais',
+    dialogue:
+      'Clique no seu Armazém e abra Produtos e estoque. Construções regulares retiram os materiais necessários dos seus depósitos próximos.',
+    hint:
+      'O plano do passeio usa exatamente as 200 Madeiras e 100 Pedras iniciais: uma casa simples, duas Chácaras, duas Casas Rurais e uma Loja de Arroz.',
+    focus: { kind: 'warehouse' },
+    condition: { kind: 'warehouse-open' },
+    pose: 'point',
+  },
+  {
+    id: 'simple-home-choice',
+    title: 'Abra espaço para moradores',
+    dialogue:
+      'Vamos começar com uma Residência simples 1. Ela fica na zona urbana. Escolha Residências e o cartão Residência simples 1.',
+    hint: 'Ela mede 2 x 2 tiles, acomoda até 4 pessoas e custa 60 Madeiras e 10 Pedras.',
+    focus: { kind: 'selection', category: 'residencias', cardTarget: 'building-house_poor1' },
+    condition: { kind: 'placement', type: 'house_poor1' },
+    pose: 'point',
+  },
+  {
+    id: 'simple-home-place',
+    title: 'Posicione a casa',
+    dialogue:
+      'Encontre um espaço inteiramente azul, em terra, sem sobrepor estrada ou prédio e com um lado junto à estrada. Mantenha-o perto do Armazém.',
+    hint:
+      'A obra exige 10.000 Work Points e avança com funcionários. Se não houver trabalhadores, você pode seguir e voltar depois.',
+    focus: { kind: 'map' },
+    condition: { kind: 'building', type: 'house_poor1', count: 1 },
+    pose: 'point',
+  },
+  {
+    id: 'chacara-choice',
+    title: 'Escolha uma Chácara',
+    dialogue:
+      'A Chácara aparece em Residências, mas ocupa a zona rural. Ela acomoda até 4 moradores, que trabalham nela, e não cobra aluguel.',
+    hint:
+      'Cada Chácara custa 30 Madeiras, 20 Pedras e 1.000 Work Points. Sua produção pode variar de um dia para outro.',
+    focus: { kind: 'selection', category: 'residencias', cardTarget: 'building-chacara' },
+    condition: { kind: 'placement', type: 'chacara' },
+    pose: 'point',
+  },
+  {
+    id: 'chacara-first',
+    title: 'Plante a primeira ideia',
+    dialogue:
+      'Posicione a primeira Chácara em uma área amarela válida, perto da estrada e do Armazém. Vamos usar arroz para abastecer a loja mais adiante.',
+    hint:
+      'A Chácara começa configurada para produzir arroz. Quando estiver concluída, você pode conferir ou mudar o produto no painel; mudar de produto descarta o estoque atual.',
+    focus: { kind: 'map' },
+    condition: { kind: 'building', type: 'chacara', count: 1 },
+    pose: 'point',
+  },
+  {
+    id: 'chacara-second',
+    title: 'Experimente outra produção',
+    dialogue:
+      'Vamos colocar uma segunda Chácara. Ela pode produzir Trigo ou outro produto disponível no painel. Não precisa produzir tudo de uma vez.',
+    hint:
+      'Arroz, Trigo, Cevada, Milho e Batata usam 280 Work Points por unidade; a produção é probabilística.',
+    focus: { kind: 'map' },
+    condition: { kind: 'building', type: 'chacara', count: 2 },
+    pose: 'point',
+  },
+  {
+    id: 'casa-rural-choice',
+    title: 'Conheça a Casa Rural',
+    dialogue:
+      'A Casa Rural também fica na zona amarela e abriga até 4 moradores. Ela pode produzir Madeira ou Pedra; seus moradores ajudam na produção.',
+    hint: 'Cada Casa Rural custa 30 Madeiras, 20 Pedras e 1.000 Work Points.',
+    focus: { kind: 'selection', category: 'residencias', cardTarget: 'building-casa_rural' },
+    condition: { kind: 'placement', type: 'casa_rural' },
+    pose: 'point',
+  },
+  {
+    id: 'casa-rural-first',
+    title: 'Produza Madeira',
+    dialogue:
+      'Posicione uma Casa Rural em terreno rural livre, junto à estrada. Depois que a obra concluir, confira no painel se o produto escolhido é Madeira.',
+    hint:
+      'O estoque próprio comporta até 5 unidades. A produção pode ser transportada ao Armazém quando há vínculo.',
+    focus: { kind: 'map' },
+    condition: { kind: 'building', type: 'casa_rural', count: 1 },
+    pose: 'point',
+  },
+  {
+    id: 'casa-rural-second',
+    title: 'Produza Pedra',
+    dialogue:
+      'Vamos colocar outra Casa Rural e experimentar Pedra. Alterar o produto descarta o estoque que já estiver guardado nela.',
+    hint: 'Pedra exige mais Work Points por unidade do que Madeira.',
+    focus: { kind: 'map' },
+    condition: { kind: 'building', type: 'casa_rural', count: 2 },
+    pose: 'point',
+  },
+  {
+    id: 'link-chacara',
+    title: 'Ligue a produção ao Armazém',
+    dialogue:
+      'Clique na Chácara de arroz. No painel, escolha Ligar a outro armazém ou silo e clique no seu Armazém concluído.',
+    hint:
+      'O transporte acontece nas rotinas do jogo e depende do estoque, do espaço disponível e dos Work Points do Armazém.',
+    focus: { kind: 'warehouse-link' },
+    condition: { kind: 'chacara-linked' },
+    pose: 'point',
+  },
+  {
+    id: 'shop-choice',
+    title: 'Escolha uma loja',
+    dialogue:
+      'Agora vamos abrir um ponto de venda. Escolha Comerciais e depois Loja de Arroz, na área urbana.',
+    hint:
+      'A loja mede 2 x 2 tiles, custa 20 Madeiras e 10 Pedras, exige 10.000 Work Points e pode ter 1 funcionário.',
+    focus: { kind: 'selection', category: 'comerciais', cardTarget: 'building-shop_rice' },
+    condition: { kind: 'placement', type: 'shop_rice' },
+    pose: 'point',
+  },
+  {
+    id: 'shop-place',
+    title: 'Posicione a Loja de Arroz',
+    dialogue:
+      'Escolha um espaço azul livre, ao lado da estrada e a até 60 tiles do Armazém. A loja começa sem estoque; isso é normal.',
+    hint:
+      'O Armazém poderá abastecê-la quando houver arroz disponível e capacidade e Work Points para o transporte.',
+    focus: { kind: 'map' },
+    condition: { kind: 'building', type: 'shop_rice', count: 1 },
+    pose: 'point',
+  },
+  {
+    id: 'link-shop',
+    title: 'Ligue a loja ao Armazém',
+    dialogue:
+      'Abra o painel da Loja de Arroz e escolha Ligar a outro armazém ou silo. Depois clique no seu Armazém.',
+    hint:
+      'A ligação não cria arroz por si só: primeiro a Chácara precisa produzir e o transporte precisa acontecer.',
+    focus: { kind: 'warehouse-link' },
+    condition: { kind: 'rice-shop-linked' },
+    pose: 'point',
+  },
+  {
+    id: 'shop-observe',
+    title: 'Observe estoque e preço',
+    dialogue:
+      'Confira no painel quanto arroz chegou e qual preço está anunciado. O preço inicial pode usar referências locais; você decide se quer ajustá-lo.',
+    hint:
+      'Moradores empregados da mesma cidade podem comprar em lojas próximas. Vendas dependem de estoque, capacidade, funcionários e regras de consumo.',
+    focus: { kind: 'building-panel' },
+    condition: { kind: 'always' },
+    pose: 'explain',
+  },
+  {
+    id: 'work-progress',
+    title: 'As obras levam tempo',
+    dialogue:
+      'As construções regulares avançam com Work Points gerados por funcionários. Abra uma obra para ver o progresso, as vagas e os empregados.',
+    hint:
+      'A contratação acontece no processamento diário. Se uma obra estiver parada por falta de trabalhadores, pause o tutorial e volte depois.',
+    focus: { kind: 'map' },
+    condition: { kind: 'always' },
+    pose: 'explain',
+  },
+  {
+    id: 'review',
+    title: 'Seu primeiro bairro',
+    dialogue:
+      'Você já conhece as zonas, as estradas, as moradias, a produção, o Armazém e uma loja. Agora pode expandir com calma e observar o que a cidade precisa.',
+    hint:
+      'O plano completo usa 200 Madeiras e 100 Pedras iniciais. Se você já tinha construções ou escolheu outro caminho, seu estoque será diferente.',
+    focus: { kind: 'map' },
+    condition: { kind: 'always' },
+    pose: 'celebrate',
+  },
+];
+
+function isConditionComplete(
+  condition: TutorialCondition,
+  progress: NewPlayerTutorialProgress,
+): boolean {
+  switch (condition.kind) {
+    case 'always':
+      return true;
+    case 'road-mode':
+      return progress.isPlacingRoads;
+    case 'placement':
+      return progress.placementType === condition.type;
+    case 'building':
+      return (progress.ownedBuildingCounts[condition.type] ?? 0) >= condition.count;
+    case 'warehouse-open':
+      return progress.isWarehouseOpen;
+    case 'chacara-linked':
+      return progress.hasLinkedChacara;
+    case 'rice-shop-linked':
+      return progress.hasLinkedRiceShop;
+  }
+}
+
+function getFocusTarget(
+  focus: TutorialFocus,
+  progress: NewPlayerTutorialProgress,
+): string | null {
+  switch (focus.kind) {
+    case 'none':
+      return null;
+    case 'map':
+      return 'map-center';
+    case 'selection':
+      return progress.activeCategory === focus.category
+        ? focus.cardTarget
+        : `bar-${focus.category}`;
+    case 'warehouse':
+      if (progress.selectedBuildingType !== 'warehouse') return 'map-center';
+      return progress.isWarehouseOpen ? 'warehouse-panel' : 'warehouse-open';
+    case 'building-panel':
+      return progress.selectedBuildingType ? 'building-panel' : 'map-center';
+    case 'warehouse-link':
+      if (progress.isLinkingWarehouse) return 'map-center';
+      return progress.selectedBuildingType ? 'warehouse-link-button' : 'map-center';
+    case 'fixed':
+      return focus.target;
+  }
+}
+
+function measureFocus(target: string | null): DOMRect | null {
+  if (!target) return null;
+  if (target === 'map-center') {
+    const map = document.querySelector<HTMLElement>('[data-tutorial-map]');
+    if (!map) return null;
+    const bounds = map.getBoundingClientRect();
+    const width = Math.max(160, Math.min(390, bounds.width * 0.52, bounds.width - 24));
+    const height = Math.max(130, Math.min(250, bounds.height * 0.48, bounds.height - 24));
+    return new DOMRect(
+      bounds.left + (bounds.width - width) / 2,
+      bounds.top + (bounds.height - height) / 2,
+      width,
+      height,
+    );
+  }
+  const element = document.querySelector<HTMLElement>(
+    `[data-tutorial-target="${target}"]`,
+  );
+  if (!element) return null;
+  const bounds = element.getBoundingClientRect();
+  if (bounds.width === 0 || bounds.height === 0) return null;
+  return new DOMRect(
+    bounds.left - 7,
+    bounds.top - 7,
+    bounds.width + 14,
+    bounds.height + 14,
+  );
+}
+
+export default function NewPlayerTutorial({
+  stepIndex,
+  progress,
+  onStepChange,
+  onPause,
+  onDismiss,
+  onComplete,
+}: NewPlayerTutorialProps) {
+  const [focusRect, setFocusRect] = useState<DOMRect | null>(null);
+  const [viewport, setViewport] = useState({
+    width: window.innerWidth,
+    height: window.innerHeight,
+  });
+  const step = steps[Math.max(0, Math.min(stepIndex, steps.length - 1))];
+  const focusTarget = getFocusTarget(step.focus, progress);
+  const isComplete = isConditionComplete(step.condition, progress);
+  const isLastStep = stepIndex >= steps.length - 1;
+  const stepNumber = Math.min(stepIndex + 1, steps.length);
+  const imageName = useMemo(() => {
+    if (step.pose === 'celebrate') return 'teo_comemorar';
+    if (step.pose === 'explain' || !focusRect) return 'teo_explicar';
+    const focusCenter = focusRect.left + focusRect.width / 2;
+    return focusCenter >= window.innerWidth / 2 ? 'teo_direita' : 'teo_esquerda';
+  }, [focusRect, step.pose]);
+
+  useEffect(() => {
+    let frame = 0;
+    const updateFocus = () => {
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(() => {
+        setViewport({ width: window.innerWidth, height: window.innerHeight });
+        setFocusRect(measureFocus(focusTarget));
+      });
+    };
+
+    updateFocus();
+    window.addEventListener('resize', updateFocus);
+    window.addEventListener('scroll', updateFocus, true);
+    const observer = new MutationObserver(updateFocus);
+    observer.observe(document.querySelector('.realm-shell') ?? document.body, {
+      attributes: true,
+      childList: true,
+      subtree: true,
+      attributeFilter: ['class', 'data-tutorial-target'],
+    });
+
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener('resize', updateFocus);
+      window.removeEventListener('scroll', updateFocus, true);
+      observer.disconnect();
+    };
+  }, [focusTarget]);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onPause();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onPause]);
+
+  const advance = () => {
+    if (isLastStep) {
+      onComplete();
+    } else {
+      onStepChange(stepIndex + 1);
+    }
+  };
+
+  const back = () => onStepChange(Math.max(0, stepIndex - 1));
+  const showRight = focusRect !== null && focusRect.left + focusRect.width / 2 < viewport.width / 2;
+
+  return createPortal(
+    <div className="new-player-tutorial" data-testid="new-player-tutorial">
+      <svg
+        className="tutorial-shade"
+        viewBox={`0 0 ${viewport.width} ${viewport.height}`}
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <defs>
+          <mask id="new-player-tutorial-mask">
+            <rect width={viewport.width} height={viewport.height} fill="white" />
+            {focusRect && (
+              <rect
+                x={focusRect.left}
+                y={focusRect.top}
+                width={focusRect.width}
+                height={focusRect.height}
+                rx="14"
+                fill="black"
+              />
+            )}
+          </mask>
+        </defs>
+        <rect
+          width={viewport.width}
+          height={viewport.height}
+          fill="rgba(5, 9, 7, .78)"
+          mask="url(#new-player-tutorial-mask)"
+        />
+      </svg>
+      {focusRect && (
+        <div
+          className="tutorial-focus-ring"
+          style={{
+            left: `${focusRect.left}px`,
+            top: `${focusRect.top}px`,
+            width: `${focusRect.width}px`,
+            height: `${focusRect.height}px`,
+          }}
+          aria-hidden="true"
+        />
+      )}
+      <section
+        className={[
+          'tutorial-dialog',
+          step.id === 'welcome' ? 'tutorial-dialog-centered' : '',
+          showRight ? 'tutorial-dialog-right' : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+        aria-label={`Tutorial: ${step.title}`}
+        aria-live="polite"
+      >
+        <header className="tutorial-dialog-header">
+          <span><BookOpen size={14} /> GUIA DE VALDORA</span>
+          <button type="button" aria-label="Pausar tutorial" onClick={onPause}>
+            <Pause size={15} />
+          </button>
+          <button type="button" aria-label="Sair do tutorial" onClick={onDismiss}>
+            <X size={17} />
+          </button>
+        </header>
+        <div className="tutorial-dialog-content">
+          <img
+            className="tutorial-character"
+            src={`/tutorial/${imageName}.jxl`}
+            alt={imageName === 'teo_comemorar' ? 'Téo comemorando' : 'Téo, seu guia'}
+          />
+          <div className="tutorial-copy">
+            <div className="tutorial-progress-label">
+              PASSO {stepNumber} DE {steps.length}
+            </div>
+            <h2>{step.title}</h2>
+            <p>{step.dialogue}</p>
+            {step.hint && (
+              <details className="tutorial-hint">
+                <summary>Uma dica</summary>
+                <p>{step.hint}</p>
+              </details>
+            )}
+            <div className={`tutorial-action-status${isComplete ? ' is-complete' : ''}`} role="status">
+              {isComplete ? (
+                <><Check size={14} /> Etapa pronta</>
+              ) : (
+                'Faça a ação destacada ou deixe para depois.'
+              )}
+            </div>
+          </div>
+        </div>
+        <footer className="tutorial-dialog-actions">
+          <button
+            className="tutorial-secondary"
+            type="button"
+            onClick={back}
+            disabled={stepIndex === 0}
+          >
+            <ChevronLeft size={16} /> Voltar
+          </button>
+          {!isComplete && (
+            <button className="tutorial-secondary tutorial-skip" type="button" onClick={advance}>
+              Fazer depois
+            </button>
+          )}
+          <button
+            className="tutorial-primary"
+            type="button"
+            onClick={advance}
+            disabled={!isComplete}
+          >
+            {isLastStep ? 'Concluir' : 'Continuar'} <ChevronRight size={16} />
+          </button>
+        </footer>
+        <div className="tutorial-progress-track" aria-hidden="true">
+          <span style={{ width: `${(stepNumber / steps.length) * 100}%` }} />
+        </div>
+      </section>
+    </div>,
+    document.body,
+  );
+}

@@ -125,6 +125,7 @@ export default function WarehousePanel({
   return (
     <section
       className="warehouse-panel"
+      data-tutorial-target="warehouse-panel"
       aria-label={`Estoque do ${building.type === 'silo' ? 'silo' : 'armazém'}`}
     >
       <div className="panel-title">

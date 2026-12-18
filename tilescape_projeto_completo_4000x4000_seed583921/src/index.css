@@ -668,3 +668,64 @@ button { color: inherit; }
 .log-row > span:first-child strong { font-weight: 600; }
 .log-route-ids, .log-phase { color: #a6a897; font-size: 9px; }
 .log-balances { color: #d5d0c0; font-size: 10px; }
+
+.tutorial-launch-button { padding: 7px 10px; border: 1px solid rgba(207,178,116,.42); border-radius: 7px; color: #ead9a6; background: rgba(193,162,100,.12); cursor: pointer; font-size: 10px; font-weight: 600; white-space: nowrap; }
+.tutorial-launch-button:hover { background: rgba(193,162,100,.22); }
+.tutorial-launch-button:focus-visible { outline: 2px solid #d7bd81; outline-offset: 2px; }
+.new-player-tutorial { position: fixed; inset: 0; z-index: 1000; pointer-events: none; }
+.tutorial-shade { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; }
+.tutorial-focus-ring { position: fixed; z-index: 1001; border: 2px solid rgba(237,211,137,.96); border-radius: 14px; box-shadow: 0 0 0 2px rgba(13,20,16,.48), 0 0 26px rgba(241,203,104,.45); pointer-events: none; transition: left .18s ease, top .18s ease, width .18s ease, height .18s ease; }
+.tutorial-focus-ring::after { content: '↓'; position: absolute; top: -30px; left: 50%; color: #f2d783; font: 800 24px/1 'Manrope', sans-serif; text-shadow: 0 2px 6px rgba(0,0,0,.8); transform: translateX(-50%); animation: tutorial-arrow-bob .8s ease-in-out infinite alternate; }
+@keyframes tutorial-arrow-bob { to { margin-top: 5px; } }
+.tutorial-dialog { position: fixed; left: 20px; bottom: 20px; z-index: 1002; width: min(660px, calc(100vw - 40px)); max-height: min(460px, calc(100vh - 40px)); overflow-y: auto; border: 1px solid rgba(226,202,145,.4); border-radius: 16px; background: linear-gradient(145deg, rgba(28,39,31,.98), rgba(15,24,19,.98)); box-shadow: 0 20px 70px rgba(0,0,0,.52); color: #eee8d8; pointer-events: auto; }
+.tutorial-dialog-right { right: 20px; left: auto; }
+.tutorial-dialog-centered { top: 50%; left: 50%; right: auto; bottom: auto; transform: translate(-50%, -50%); }
+.tutorial-dialog-header { min-height: 42px; display: flex; align-items: center; gap: 8px; padding: 8px 12px 8px 16px; border-bottom: 1px solid rgba(219,201,158,.14); color: #d7bd81; }
+.tutorial-dialog-header > span { display: flex; align-items: center; gap: 7px; margin-right: auto; font-size: 9px; font-weight: 700; letter-spacing: .12em; }
+.tutorial-dialog-header button { width: 28px; height: 28px; display: grid; place-items: center; border: 1px solid rgba(219,201,158,.18); border-radius: 7px; color: #d9cfb8; background: rgba(255,255,255,.035); cursor: pointer; }
+.tutorial-dialog-header button:hover { background: rgba(255,255,255,.1); }
+.tutorial-dialog-content { display: flex; align-items: center; gap: 15px; padding: 13px 17px 10px; }
+.tutorial-character { width: 132px; height: 148px; flex: 0 0 132px; object-fit: contain; object-position: center bottom; filter: drop-shadow(0 8px 10px rgba(0,0,0,.26)); }
+.tutorial-copy { min-width: 0; }
+.tutorial-progress-label { margin-bottom: 5px; color: #b7ad91; font-size: 9px; font-weight: 700; letter-spacing: .1em; }
+.tutorial-copy h2 { margin: 0 0 7px; color: #f0dfb0; font: 700 17px 'Manrope', sans-serif; }
+.tutorial-copy > p { margin: 0; color: #e0ddcf; font-size: 12px; line-height: 1.55; }
+.tutorial-hint { margin-top: 8px; color: #c9c1ac; font-size: 10px; }
+.tutorial-hint summary { width: fit-content; color: #e0c782; cursor: pointer; }
+.tutorial-hint p { margin: 5px 0 0; line-height: 1.5; }
+.tutorial-action-status { min-height: 25px; display: flex; align-items: center; gap: 5px; margin-top: 7px; color: #c7bfae; font-size: 10px; }
+.tutorial-action-status.is-complete { color: #a9d2a0; }
+.tutorial-dialog-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 0 15px 13px; }
+.tutorial-dialog-actions button { min-height: 34px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 6px 10px; border: 1px solid rgba(219,201,158,.22); border-radius: 8px; color: #ded8c9; background: rgba(255,255,255,.04); cursor: pointer; font-size: 10px; }
+.tutorial-dialog-actions button:hover:not(:disabled) { background: rgba(255,255,255,.1); }
+.tutorial-dialog-actions button:disabled { opacity: .42; cursor: default; }
+.tutorial-dialog-actions .tutorial-primary { border-color: rgba(216,184,111,.58); color: #201b11; background: #d7bd81; font-weight: 700; }
+.tutorial-dialog-actions .tutorial-primary:hover:not(:disabled) { background: #e5ce96; }
+.tutorial-dialog-actions .tutorial-primary:disabled { color: #d9d2c2; background: rgba(193,162,100,.16); }
+.tutorial-dialog-actions .tutorial-skip { margin-right: auto; }
+.tutorial-progress-track { height: 3px; background: rgba(255,255,255,.07); }
+.tutorial-progress-track span { display: block; height: 100%; background: #d7bd81; transition: width .2s ease; }
+
+@media (max-width: 760px) {
+  .tutorial-launch-button { padding: 6px 7px; font-size: 9px; }
+  .new-player-tutorial { z-index: 20; }
+  .tutorial-dialog { left: 10px; right: 10px; bottom: 10px; width: auto; max-height: min(430px, calc(100vh - 20px)); }
+  .tutorial-dialog-right { left: 10px; right: 10px; }
+  .tutorial-dialog-centered { top: 50%; left: 50%; right: auto; bottom: auto; width: min(560px, calc(100vw - 20px)); transform: translate(-50%, -50%); }
+  .tutorial-dialog-content { gap: 9px; padding: 10px 12px 8px; }
+  .tutorial-character { width: 92px; height: 112px; flex-basis: 92px; }
+  .tutorial-copy h2 { font-size: 15px; }
+  .tutorial-copy > p { font-size: 11px; }
+}
+@media (max-width: 420px) {
+  .tutorial-launch-button { font-size: 0; }
+  .tutorial-launch-button::after { content: 'Guia'; font-size: 9px; }
+  .tutorial-dialog-content { align-items: flex-start; }
+  .tutorial-character { width: 70px; height: 92px; flex-basis: 70px; }
+  .tutorial-dialog-actions { gap: 5px; padding-right: 9px; padding-left: 9px; }
+  .tutorial-dialog-actions button { padding: 5px 7px; font-size: 9px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tutorial-focus-ring, .tutorial-progress-track span { transition: none; }
+  .tutorial-focus-ring::after { animation: none; }
+}

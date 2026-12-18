@@ -51,6 +51,7 @@ export default function ConstructionBar({
         <button
           key={id}
           className={`construction-tab${activeCategory === id ? ' active' : ''}`}
+          data-tutorial-target={`bar-${id}`}
           type="button"
           aria-label={label}
           aria-pressed={activeCategory === id}

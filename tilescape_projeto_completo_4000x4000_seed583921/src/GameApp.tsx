@@ -12,6 +12,9 @@ import MunicipalLawsPanel, {
   type MunicipalLawsPanelData,
 } from './components/MunicipalLawsPanel';
 import ConstructionBar, { ConstructionCategory } from './components/ConstructionBar';
+import NewPlayerTutorial, {
+  type NewPlayerTutorialProgress,
+} from './components/NewPlayerTutorial';
 import AccountingPanel from './components/AccountingPanel';
 import RankingPanel from './components/RankingPanel';
 import CityZoneEditor from './components/CityZoneEditor';
@@ -148,6 +151,40 @@ const CATEGORY_LABELS: Record<ConstructionCategory, string> = {
   industrias: 'Indústrias',
   prefeitura: 'Prefeitura',
 };
+type TutorialProgressRecord = {
+  status: 'in-progress' | 'paused' | 'dismissed' | 'completed';
+  stepIndex: number;
+};
+
+function getTutorialProgressKey(email: string): string {
+  return `valdora:new-player-tutorial:v1:${email.trim().toLocaleLowerCase('en-US')}`;
+}
+
+function readTutorialProgress(key: string): TutorialProgressRecord | null {
+  try {
+    const stored = window.localStorage.getItem(key);
+    if (!stored) return null;
+    const parsed: unknown = JSON.parse(stored);
+    if (
+      typeof parsed !== 'object' ||
+      parsed === null ||
+      !('status' in parsed) ||
+      !['in-progress', 'paused', 'dismissed', 'completed'].includes(String(parsed.status)) ||
+      !('stepIndex' in parsed) ||
+      !Number.isInteger(parsed.stepIndex) ||
+      Number(parsed.stepIndex) < 0
+    ) {
+      return null;
+    }
+    return {
+      status: parsed.status as TutorialProgressRecord['status'],
+      stepIndex: Number(parsed.stepIndex),
+    };
+  } catch (error) {
+    console.error('Não foi possível carregar o progresso do tutorial:', error);
+    return null;
+  }
+}
 interface WarehouseTransferFlow {
   sourceId: string;
   productId: string;
@@ -518,6 +555,26 @@ function useWorldClock(snapshot: WorldSnapshot | null) {
 }
 
 export default function GameApp({ user, onSignOut, signOutError }: GameAppProps) {
+  const tutorialProgressKey = getTutorialProgressKey(user.email);
+  const [savedTutorialProgress, setSavedTutorialProgress] =
+    useState<TutorialProgressRecord | null>(() =>
+      readTutorialProgress(tutorialProgressKey),
+    );
+  const [isTutorialOpen, setIsTutorialOpen] = useState(false);
+  const [tutorialStepIndex, setTutorialStepIndex] = useState(0);
+  const [hasLoadedCityBuildings, setHasLoadedCityBuildings] = useState(false);
+  const tutorialAutoStartRef = useRef(false);
+  const persistTutorialProgress = useCallback(
+    (progress: TutorialProgressRecord) => {
+      setSavedTutorialProgress(progress);
+      try {
+        window.localStorage.setItem(tutorialProgressKey, JSON.stringify(progress));
+      } catch (error) {
+        console.error('Não foi possível salvar o progresso do tutorial:', error);
+      }
+    },
+    [tutorialProgressKey],
+  );
   const [activeMunicipalityId, setActiveMunicipalityId] = useState<string | null>(() => {
     const stored = window.sessionStorage.getItem(getActiveMunicipalityStorageKey(user.email));
     return stored && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(stored)
@@ -945,7 +1002,10 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
         setCities(normalized);
       },
       setRoads,
-      setResidentialBuildings,
+      (buildings) => {
+        setResidentialBuildings(buildings);
+        setHasLoadedCityBuildings(true);
+      },
       (delta) => {
         const cityDelta = delta.cities;
         if (cityDelta) {
@@ -1006,6 +1066,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       (update) => {
         if (update.full) {
           setResidentialBuildings(update.buildings);
+          setHasLoadedCityBuildings(true);
           return;
         }
         setResidentialBuildings((current) =>
@@ -1015,7 +1076,10 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
           }),
         );
       },
-      () => setResidentialBuildings([]),
+      () => {
+        setResidentialBuildings([]);
+        setHasLoadedCityBuildings(false);
+      },
     );
     worldConnectionRef.current = connection;
     connection.setRoadView(currentRoadViewRef.current);
@@ -1024,6 +1088,37 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       connection.close();
     };
   }, [user.email]);
+
+  useEffect(() => {
+    if (
+      !isOnline ||
+      !hasLoadedCityBuildings ||
+      !activeMunicipalityId ||
+      tutorialAutoStartRef.current
+    ) {
+      return;
+    }
+
+    tutorialAutoStartRef.current = true;
+    if (savedTutorialProgress) return;
+
+    const hasOwnedBuildings = residentialBuildings.some(
+      (building) =>
+        building.isOwnedByCurrentUser && !building.id.startsWith('pending-'),
+    );
+    if (hasOwnedBuildings) return;
+
+    setTutorialStepIndex(0);
+    setIsTutorialOpen(true);
+    persistTutorialProgress({ status: 'in-progress', stepIndex: 0 });
+  }, [
+    activeMunicipalityId,
+    hasLoadedCityBuildings,
+    isOnline,
+    persistTutorialProgress,
+    residentialBuildings,
+    savedTutorialProgress,
+  ]);
 
   useEffect(() => {
     if (
@@ -1262,6 +1357,64 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   const selectedResidenceKey = selectedResidence && !selectedResidence.id.startsWith('pending-')
     ? selectedResidence.id
     : null;
+  const tutorialOwnedBuildings = useMemo(
+    () =>
+      visibleResidentialBuildings.filter(
+        (building) =>
+          building.isOwnedByCurrentUser && !building.id.startsWith('pending-'),
+      ),
+    [visibleResidentialBuildings],
+  );
+  const tutorialOwnedFullBuildings = useMemo(
+    () =>
+      tutorialOwnedBuildings.filter(
+        (building): building is ResidentialBuilding =>
+          !isResidentialBuildingSummary(building),
+      ),
+    [tutorialOwnedBuildings],
+  );
+  const tutorialProgress = useMemo<NewPlayerTutorialProgress>(() => {
+    const ownedBuildingCounts = tutorialOwnedBuildings.reduce<
+      Partial<Record<ResidenceType, number>>
+    >((counts, building) => {
+      counts[building.type] = (counts[building.type] ?? 0) + 1;
+      return counts;
+    }, {});
+    const ownedWarehouseIds = new Set(
+      tutorialOwnedFullBuildings
+        .filter((building) => building.type === 'warehouse')
+        .map((building) => building.id),
+    );
+    const hasLinkedBuilding = (type: ResidenceType) =>
+      tutorialOwnedFullBuildings.some(
+        (building) =>
+          building.type === type &&
+          building.warehouseIds.some((warehouseId) =>
+            ownedWarehouseIds.has(warehouseId),
+          ),
+      );
+
+    return {
+      activeCategory,
+      placementType: residencePlacementType,
+      selectedBuildingType: selectedResidence?.type ?? null,
+      isWarehouseOpen,
+      isLinkingWarehouse: linkingFromId !== null,
+      isPlacingRoads,
+      ownedBuildingCounts,
+      hasLinkedChacara: hasLinkedBuilding('chacara'),
+      hasLinkedRiceShop: hasLinkedBuilding('shop_rice'),
+    };
+  }, [
+    activeCategory,
+    isPlacingRoads,
+    isWarehouseOpen,
+    linkingFromId,
+    residencePlacementType,
+    selectedResidence?.type,
+    tutorialOwnedBuildings,
+    tutorialOwnedFullBuildings,
+  ]);
 
   useEffect(() => {
     setResidenceBenefit(null);
@@ -3243,6 +3396,40 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     }
   };
 
+  const startTutorial = () => {
+    const shouldResume =
+      savedTutorialProgress?.status === 'paused' ||
+      savedTutorialProgress?.status === 'in-progress';
+    const nextStepIndex = shouldResume ? savedTutorialProgress.stepIndex : 0;
+    setTutorialStepIndex(nextStepIndex);
+    setIsTutorialOpen(true);
+    persistTutorialProgress({
+      status: 'in-progress',
+      stepIndex: nextStepIndex,
+    });
+  };
+  const pauseTutorial = () => {
+    setIsTutorialOpen(false);
+    persistTutorialProgress({
+      status: 'paused',
+      stepIndex: tutorialStepIndex,
+    });
+  };
+  const dismissTutorial = () => {
+    setIsTutorialOpen(false);
+    persistTutorialProgress({
+      status: 'dismissed',
+      stepIndex: tutorialStepIndex,
+    });
+  };
+  const completeTutorial = () => {
+    setIsTutorialOpen(false);
+    persistTutorialProgress({
+      status: 'completed',
+      stepIndex: tutorialStepIndex,
+    });
+  };
+
   return (
     <main className="realm-shell">
       <header className="topbar">
@@ -3258,6 +3445,22 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
             <Radio size={14} />
             {isOnline ? 'MUNDO AO VIVO' : 'CONECTANDO'}
           </span>
+          <button
+            type="button"
+            className="tutorial-launch-button"
+            onClick={startTutorial}
+            aria-label={
+              savedTutorialProgress?.status === 'paused' ||
+              savedTutorialProgress?.status === 'in-progress'
+                ? 'Retomar tutorial'
+                : 'Iniciar tutorial'
+            }
+          >
+            {savedTutorialProgress?.status === 'paused' ||
+            savedTutorialProgress?.status === 'in-progress'
+              ? 'Tutorial · Retomar'
+              : 'Tutorial'}
+          </button>
           <button
             type="button"
             className={`ranking-button${isRankingOpen ? ' active' : ''}`}
@@ -3845,7 +4048,12 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
                   <span><strong>Assembleia</strong><small>Ocupa 3 × 3 tiles · Área municipal 303 × 303</small></span>
                 </button>
               )}
-              <button className="construction-card" type="button" onClick={startRoadPlacement}>
+              <button
+                className="construction-card"
+                data-tutorial-target="road-card"
+                type="button"
+                onClick={startRoadPlacement}
+              >
                 <img src="/buildings/roads/grass_dirt1.jxl?v=12" alt="" />
                 <span>
                   <strong>Estrada de Terra</strong>
@@ -3903,6 +4111,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
               {getConstructionMenuDefinitions(activeCategory).map((residence) => (
                 <button
                   className={`construction-card${residencePlacementType === residence.type ? ' active' : ''}`}
+                  data-tutorial-target={`building-${residence.type}`}
                   key={residence.type}
                   type="button"
                   onClick={() => startResidencePlacement(residence.type)}
@@ -4048,6 +4257,19 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
               changeMunicipalityAccess(selectedCity.id);
             }
           }}
+        />
+      )}
+      {isTutorialOpen && (
+        <NewPlayerTutorial
+          stepIndex={tutorialStepIndex}
+          progress={tutorialProgress}
+          onStepChange={(stepIndex) => {
+            setTutorialStepIndex(stepIndex);
+            persistTutorialProgress({ status: 'in-progress', stepIndex });
+          }}
+          onPause={pauseTutorial}
+          onDismiss={dismissTutorial}
+          onComplete={completeTutorial}
         />
       )}
     </main>

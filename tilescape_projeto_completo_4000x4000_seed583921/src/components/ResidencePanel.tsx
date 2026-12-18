@@ -915,7 +915,7 @@ export default function ResidencePanel({
   ];
 
   return (
-    <aside className="realm-panel">
+    <aside className="realm-panel" data-tutorial-target="building-panel">
       <div className="panel-title">
         <div className="eyebrow">
           {building.status === 'under_construction'
@@ -1158,7 +1158,12 @@ export default function ResidencePanel({
         </button>
       )}
       {definition.kind === 'warehouse' && building.status === 'completed' && (
-        <button type="button" className="warehouse-open" onClick={onOpenWarehouse}>
+        <button
+          type="button"
+          className="warehouse-open"
+          data-tutorial-target="warehouse-open"
+          onClick={onOpenWarehouse}
+        >
           Produtos e estoque
         </button>
       )}
@@ -1410,7 +1415,12 @@ export default function ResidencePanel({
                 {isWarehouseExtension(building.type) ? 'um armazém' : 'um armazém ou silo'} no mapa…
               </button>
             ) : (
-              <button type="button" disabled={isSaving} onClick={onStartLink}>
+              <button
+                type="button"
+                data-tutorial-target="warehouse-link-button"
+                disabled={isSaving}
+                onClick={onStartLink}
+              >
                 {isWarehouseExtension(building.type)
                   ? 'Trocar armazém vinculado'
                   : 'Ligar a outro armazém ou silo'}

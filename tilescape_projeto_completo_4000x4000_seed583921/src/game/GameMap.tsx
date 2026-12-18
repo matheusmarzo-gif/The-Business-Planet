@@ -1524,6 +1524,7 @@ export function GameMap({
     <div
       ref={hostRef}
       className={`game-map${placementMode || residencePlacementType ? ' placement-mode' : ''}${roadMode ? ' road-mode' : ''}${demolitionMode ? ' demolition-mode' : ''}${zoneDrawingType ? ' zone-mode' : ''}`}
+      data-tutorial-map=""
       aria-label="Mapa interativo do mundo"
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}

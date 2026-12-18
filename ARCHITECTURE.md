@@ -19,6 +19,14 @@ carteira a fornece ao cliente, que exibe a informação do jogador e centraliza 
 mapa nessa cidade ao entrar. A conta municipal continua priorizando sua própria
 cidade ao abrir.
 
+A interface ativa inclui um tutorial interativo de 21 etapas conduzido pelo
+Téo. O cliente acompanha as ações da sessão para destacar categorias, cartões,
+mapa, painéis de construção e estoque; a validação do jogo e a persistência das
+construções continuam sob responsabilidade do servidor. As quatro ilustrações
+do personagem são servidas de `public/tutorial/`. O índice e o estado do
+tutorial (em andamento, pausado, dispensado ou concluído) são armazenados no
+`localStorage`, com chave separada por conta, sem alterar banco ou API.
+
 Os parâmetros de custos, capacidades, estoques, receitas de produção e taxas de
 venda são definidos nos arquivos de `config/construcoes/` e validados pelo
 gerador de configuração compartilhada. Nas construções artesanais, de recursos

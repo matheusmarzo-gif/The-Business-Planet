@@ -10246,7 +10246,7 @@ async function checkRoadConnectivityThroughYear(currentYear: number): Promise<bo
       x: number;
       y: number;
       city_id: string;
-    }>('SELECT x, y, city_id FROM road_tiles');
+    }>('SELECT tile_x AS x, tile_y AS y, city_id FROM road_tiles');
     const { rows: buildings } = await client.query<{
       id: string;
       building_type: ResidenceType;

@@ -434,7 +434,11 @@ button { color: inherit; }
 .city-stat-list dd { margin: 0; color: #eee8d8; font: 600 14px 'Manrope', sans-serif; }
 .city-details-form .auth-submit { width: 100%; }
 .city-modal>.auth-mode-toggle { margin-top: 8px; }
-.city-zone-manage-button { margin-top: 10px; }
+.city-zone-manage-button, .city-zones-view-button { margin-top: 10px; }
+.city-zones-close-map { position: absolute; z-index: 6; top: 20px; right: 22px; padding: 9px 14px; border: 1px solid rgba(237,211,137,.7); border-radius: 8px; color: #201b11; background: #d7bd81; box-shadow: 0 5px 18px rgba(0,0,0,.32); cursor: pointer; font-size: 11px; font-weight: 700; }
+.city-zones-close-map:hover { background: #e5ce96; }
+.city-zones-close-map:focus-visible { outline: 2px solid #f5e3ad; outline-offset: 3px; }
+.city-zones-notice { position: absolute; z-index: 5; top: 108px; left: 28px; max-width: min(440px, calc(100% - 56px)); padding: 9px 12px; border: 1px solid rgba(237,211,137,.35); border-radius: 8px; color: #eee8d8; background: rgba(19,28,23,.9); font-size: 11px; line-height: 1.45; }
 .municipal-governance { display: grid; gap: 9px; margin-top: 18px; padding-top: 16px; border-top: 1px solid rgba(219,201,158,.14); color: #bfc2b0; font-size: 11px; }
 .municipal-governance h3, .municipal-governance h4 { margin: 0; color: #ead9a6; font: 600 13px 'Manrope', sans-serif; }
 .municipal-governance h4 { margin-top: 5px; font-size: 11px; }
@@ -616,6 +620,8 @@ button { color: inherit; }
   .world-stats>div { padding: 7px; }
   .map-heading { left: 14px; top: 15px; }
   .time-card { right: 10px; top: 15px; padding: 8px; }
+  .city-zones-close-map { top: 64px; right: 10px; }
+  .city-zones-notice { top: 96px; left: 14px; max-width: calc(100% - 28px); }
   .time-icon { display: none; }
   .time-copy strong { font-size: 10px; }
   .time-copy small { font-size: 8px; }

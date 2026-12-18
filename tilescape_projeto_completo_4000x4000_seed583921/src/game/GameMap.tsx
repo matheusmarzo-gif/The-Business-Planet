@@ -316,6 +316,7 @@ interface GameMapProps {
   ownedRoadPositions: RoadPosition[];
   zoneOverlay: CityZoneType | 'all' | null;
   zoneEditorCityId: string | null;
+  zoneViewCityId: string | null;
   zoneDrawingType: CityZoneType | null;
   residentialBuildings: WorldBuilding[];
   residencePlacementType: ResidenceType | null;
@@ -356,6 +357,7 @@ export function GameMap({
   ownedRoadPositions,
   zoneOverlay,
   zoneEditorCityId,
+  zoneViewCityId,
   zoneDrawingType,
   residentialBuildings,
   residencePlacementType,
@@ -524,6 +526,7 @@ export function GameMap({
 
     const municipalAreas = new PIXI.Graphics();
     for (const city of cities) {
+      if (zoneViewCityId && city.id !== zoneViewCityId) continue;
       municipalAreas.beginFill(0xd5c08b, 0.1);
       municipalAreas.lineStyle(1 / tilePixels, 0xd5c08b, 0.82);
       municipalAreas.drawRect(
@@ -538,8 +541,9 @@ export function GameMap({
 
     if (zoneOverlay) {
       const zoneGraphics = new PIXI.Graphics();
+      const onlyCityId = zoneEditorCityId ?? zoneViewCityId;
       for (const city of cities) {
-        if (zoneEditorCityId && city.id !== zoneEditorCityId) continue;
+        if (onlyCityId && city.id !== onlyCityId) continue;
         for (const zone of city.zones) {
           if (zoneOverlay !== 'all' && zone.type !== zoneOverlay) continue;
           const color = zone.type === 'urban' ? 0x59a8eb : 0xffd447;
@@ -576,7 +580,16 @@ export function GameMap({
     border.drawRect(0, 0, generator.config.width, generator.config.height);
     layer.addChild(border);
 
-  }, [camera, cities, generator, getViewport, influenceBuilding, zoneEditorCityId, zoneOverlay]);
+  }, [
+    camera,
+    cities,
+    generator,
+    getViewport,
+    influenceBuilding,
+    zoneEditorCityId,
+    zoneOverlay,
+    zoneViewCityId,
+  ]);
 
   useEffect(() => {
     renderTerrain();

@@ -50,6 +50,7 @@ interface CityAssemblyModalProps {
   onSaveMinimumWage: (minimumWage: number) => void;
   onChooseLocation: () => void;
   onManageZones: () => void;
+  onViewZones: (city: CityAssembly) => void;
   onOpenConsumption: () => void;
   onLoadMunicipalLaws: (cityId: string) => Promise<MunicipalLawsPanelData>;
   onSaveMunicipalLaws: (cityId: string, laws: MunicipalLaws) => Promise<MunicipalLawsPanelData>;
@@ -79,6 +80,7 @@ export default function CityAssemblyModal({
   onSaveMinimumWage,
   onChooseLocation,
   onManageZones,
+  onViewZones,
   onOpenConsumption,
   onLoadMunicipalLaws,
   onSaveMunicipalLaws,
@@ -251,6 +253,17 @@ export default function CityAssemblyModal({
               }}
             >
               Salvar salário mínimo
+            </button>
+          )}
+
+          {city && (
+            <button
+              className="auth-submit city-zones-view-button"
+              data-tutorial-target="city-zones-button"
+              type="button"
+              onClick={() => onViewZones(city)}
+            >
+              Zonas
             </button>
           )}
 

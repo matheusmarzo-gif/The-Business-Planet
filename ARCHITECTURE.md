@@ -19,9 +19,14 @@ carteira a fornece ao cliente, que exibe a informação do jogador e centraliza 
 mapa nessa cidade ao entrar. A conta municipal continua priorizando sua própria
 cidade ao abrir.
 
-A interface ativa inclui um tutorial interativo de 21 etapas conduzido pelo
+A interface ativa inclui um tutorial interativo de 24 etapas conduzido pelo
 Téo. O cliente acompanha as ações da sessão para destacar categorias, cartões,
-mapa, painéis de construção e estoque; a validação do jogo e a persistência das
+mapa, painéis de construção e estoque. Ao apresentar a cidade, centraliza a
+câmera na cidade escolhida (ou na mais populosa) e conduz o jogador da
+Assembleia à visualização somente leitura das zonas; esse modo mostra apenas
+as zonas da cidade selecionada e, ao fechar, retorna o zoom à Assembleia. A
+visualização não altera as zonas nem requer permissão de gestão; edição continua
+no fluxo existente da prefeitura. A validação do jogo e a persistência das
 construções continuam sob responsabilidade do servidor. As quatro ilustrações
 do personagem são servidas de `public/tutorial/`. O índice e o estado do
 tutorial (em andamento, pausado, dispensado ou concluído) são armazenados no
@@ -416,11 +421,12 @@ Os comandos de npm devem ser executados nessa pasta.
 | `src/main.tsx` | Monta o React, envolve o jogo com autenticação e carrega o CSS. |
 | `src/auth/` | Neon Auth, recuperação de senha, confirmação de e-mail e restauração de sessão. |
 | `src/GameApp.tsx` | Tela ativa do mundo, interface, estado de interação, comandos de reset na barra superior e chamadas da API. |
-| `src/game/GameMap.tsx` | Renderização PixiJS, câmera, seleção de tiles, prévias e interação com cidades, estradas e residências. Usa camadas separadas para terreno, estradas, construções e etiquetas; construções fora do viewport não são anexadas à camada visível, sprites são reutilizados por ID e texturas são cacheadas por asset. A etiqueta de obras consulta o relógio e a velocidade sincronizados para atualizar a ETA uma vez por segundo sem redesenhar as demais camadas; etiquetas de alerta usam os estoques locais da construção. |
+| `src/game/GameMap.tsx` | Renderização PixiJS, câmera, seleção de tiles, prévias e interação com cidades, estradas e residências. A visualização pública de zonas pode filtrar o overlay à cidade selecionada. Usa camadas separadas para terreno, estradas, construções e etiquetas; construções fora do viewport não são anexadas à camada visível, sprites são reutilizados por ID e texturas são cacheadas por asset. A etiqueta de obras consulta o relógio e a velocidade sincronizados para atualizar a ETA uma vez por segundo sem redesenhar as demais camadas; etiquetas de alerta usam os estoques locais da construção. |
 | `src/game/worldClient.ts` | Autentica o WebSocket, valida mensagens recebidas e atualiza o estado compartilhado, incluindo estradas e construções da cidade atual. |
 | `src/components/BuildingSummaryPanel.tsx` | Exibe os dados públicos básicos de uma construção que pertence a outro jogador. |
 | `src/components/ConstructionBar.tsx` | Barra inferior de categorias; a seleção abre o catálogo de construções no painel lateral direito. |
-| `src/components/CityAssemblyModal.tsx` | Informações da cidade, arrecadação anual de impostos, mandato, candidaturas, votação e acesso do prefeito à conta municipal. |
+| `src/components/CityAssemblyModal.tsx` | Informações da cidade, visualização pública das zonas, arrecadação anual de impostos, mandato, candidaturas, votação e acesso do prefeito à conta municipal. |
+| `src/components/NewPlayerTutorial.tsx` | Diálogo e destaques do tutorial; avança com ações do jogador, incluindo seleção da Assembleia e abertura/fechamento do mapa de zonas. |
 | `src/components/WarehousePanel.tsx` | Produtos e estoque de armazéns e silos, com custo estimado unitário; tooltip nos ícones mostra peso e volume unitários e totais. |
 | `src/types/city.ts` | Tipos, dimensões e regras geométricas de cidades/Assembleias. |
 | `src/types/municipality.ts` | Calendário eleitoral sincronizado, regras de elegibilidade e tipos da governança municipal. |

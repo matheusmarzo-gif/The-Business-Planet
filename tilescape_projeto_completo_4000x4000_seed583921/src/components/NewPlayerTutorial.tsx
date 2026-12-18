@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BookOpen, Check, ChevronLeft, ChevronRight, Pause, X } from 'lucide-react';
 import type { ConstructionCategory } from '../types/city';
@@ -6,6 +6,9 @@ import type { ResidenceType } from '../types/residence';
 
 type TutorialCondition =
   | { kind: 'always' }
+  | { kind: 'city-selected' }
+  | { kind: 'city-zones-visible' }
+  | { kind: 'city-zones-hidden' }
   | { kind: 'road-mode' }
   | { kind: 'placement'; type: ResidenceType }
   | { kind: 'building'; type: ResidenceType; count: number }
@@ -30,6 +33,7 @@ type TutorialStep = {
   focus: TutorialFocus;
   condition: TutorialCondition;
   pose: 'explain' | 'point' | 'celebrate';
+  autoAdvance?: boolean;
 };
 
 export interface NewPlayerTutorialProgress {
@@ -42,6 +46,8 @@ export interface NewPlayerTutorialProgress {
   ownedBuildingCounts: Partial<Record<ResidenceType, number>>;
   hasLinkedChacara: boolean;
   hasLinkedRiceShop: boolean;
+  isCitySelected: boolean;
+  areCityZonesVisible: boolean;
 }
 
 interface NewPlayerTutorialProps {
@@ -68,12 +74,44 @@ const steps: TutorialStep[] = [
     id: 'city',
     title: 'Conheça a cidade',
     dialogue:
-      'A Assembleia é o ponto de referência da cidade. As áreas azuis são urbanas; as amarelas são rurais. Para este passeio, procure as duas perto uma da outra.',
-    hint:
-      'Se uma das zonas não existir, escolha outra cidade ou fale com o prefeito. Você não precisa ser prefeito para construir.',
+      'A Assembleia é o ponto de referência da cidade. A cidade se divide em zonas urbanas e rurais. Clique na Assembleia para que possamos conhecê-las!',
     focus: { kind: 'map' },
-    condition: { kind: 'always' },
+    condition: { kind: 'city-selected' },
     pose: 'point',
+    autoAdvance: true,
+  },
+  {
+    id: 'city-zones-button',
+    title: 'Vamos olhar o mapa',
+    dialogue:
+      'Muito bem! No painel da Assembleia, clique em Zonas. Vou mostrar a cidade por inteiro para enxergarmos como ela está organizada.',
+    hint:
+      'Esse botão só mostra as áreas no mapa; para desenhar ou alterar zonas, é preciso ter permissão de gestão da cidade.',
+    focus: { kind: 'fixed', target: 'city-zones-button' },
+    condition: { kind: 'city-zones-visible' },
+    pose: 'point',
+    autoAdvance: true,
+  },
+  {
+    id: 'city-zones-explained',
+    title: 'Zonas urbanas e rurais',
+    dialogue:
+      'Quando definidas, as áreas azuis são urbanas: é onde ficam as moradias e lojas. As amarelas são rurais: é onde construímos Chácaras, Casas Rurais e outras produções. Se alguma cor não aparece, esta cidade ainda não tem aquela zona configurada.',
+    hint:
+      'As zonas são configuradas pelo prefeito. Você pode construir em uma cidade sem ser prefeito, desde que ela já tenha a zona necessária.',
+    focus: { kind: 'map' },
+    condition: { kind: 'city-zones-visible' },
+    pose: 'explain',
+  },
+  {
+    id: 'city-zones-close',
+    title: 'Voltar à Assembleia',
+    dialogue:
+      'Quando terminar de observar, clique em Fechar mapa. As zonas vão desaparecer e a câmera voltará para a Assembleia.',
+    focus: { kind: 'fixed', target: 'close-zones-map' },
+    condition: { kind: 'city-zones-hidden' },
+    pose: 'point',
+    autoAdvance: true,
   },
   {
     id: 'roads',
@@ -290,6 +328,12 @@ function isConditionComplete(
   switch (condition.kind) {
     case 'always':
       return true;
+    case 'city-selected':
+      return progress.isCitySelected;
+    case 'city-zones-visible':
+      return progress.areCityZonesVisible;
+    case 'city-zones-hidden':
+      return !progress.areCityZonesVisible;
     case 'road-mode':
       return progress.isPlacingRoads;
     case 'placement':
@@ -373,6 +417,7 @@ export default function NewPlayerTutorial({
     width: window.innerWidth,
     height: window.innerHeight,
   });
+  const previousStepConditionsRef = useRef(new Map<string, boolean>());
   const step = steps[Math.max(0, Math.min(stepIndex, steps.length - 1))];
   const focusTarget = getFocusTarget(step.focus, progress);
   const isComplete = isConditionComplete(step.condition, progress);
@@ -429,6 +474,12 @@ export default function NewPlayerTutorial({
       onStepChange(stepIndex + 1);
     }
   };
+
+  useEffect(() => {
+    const wasComplete = previousStepConditionsRef.current.get(step.id) ?? false;
+    previousStepConditionsRef.current.set(step.id, isComplete);
+    if (step.autoAdvance && isComplete && !wasComplete) advance();
+  }, [isComplete, onComplete, onStepChange, step.autoAdvance, stepIndex]);
 
   const back = () => onStepChange(Math.max(0, stepIndex - 1));
   const showRight = focusRect !== null && focusRect.left + focusRect.width / 2 < viewport.width / 2;

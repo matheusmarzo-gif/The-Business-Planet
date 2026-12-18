@@ -1,6 +1,6 @@
 VALDORA — ROTEIRO DE TUTORIAL PARA NOVOS JOGADORES
-Documento de roteiro e especificação para avaliação
-Status: proposta de conteúdo; ainda não implementada no jogo
+Documento de roteiro e especificação do tutorial implementado
+Status: roteiro atualizado com a interação da Assembleia e a visualização das zonas
 
 ========================================================================
 1. OBJETIVO E TOM
@@ -38,14 +38,10 @@ cidade e do processamento diário.
 
 Personagem proposto: Téo, o Cartógrafo.
 
-Direção de arte para avaliação:
-- Ícone original, simpático e facilmente reconhecível em tamanho pequeno.
-- Cartógrafo viajante com roupa verde, mapa dobrado e bússola; aparência
-  acolhedora, sem parecer um administrador que toma decisões pelo jogador.
-- Expressões/poses úteis: neutro (explicar), apontando à esquerda, apontando à
-  direita e comemoração discreta.
-- O arquivo de arte ainda não faz parte deste roteiro. Na implementação,
-  preparar uma ilustração transparente e fallback para ícone estático.
+Imagens integradas em `public/tutorial/`:
+- `teo_explicar.jxl`: explicar e apresentar uma fala.
+- `teo_esquerda.jxl` e `teo_direita.jxl`: apontar para alvos de interface e mapa.
+- `teo_comemorar.jxl`: comemorar a conclusão do tutorial.
 
 Composição:
 - Na introdução, mostrar Téo no centro da tela, acima do balão de fala.
@@ -62,11 +58,11 @@ Composição:
 - A câmera pode centralizar suavemente a região, mas não deve continuar
   recentralizando se o jogador a mover manualmente.
 
-Botões do diálogo:
-- "Continuar": avançar quando a explicação estiver concluída.
-- "Mostrar no mapa": recentralizar a região indicada, sem fazer a ação.
-- "Uma dica": abrir uma frase curta com o motivo da regra.
-- "Pausar tutorial" e "Sair": disponíveis sem perder o progresso.
+Controles do diálogo implementados:
+- "Continuar": avançar quando a ação exigida estiver concluída.
+- "Fazer depois": pular uma etapa quando ela não estiver concluída.
+- "Uma dica": abrir uma explicação curta da regra.
+- "Pausar tutorial" e "Sair": pausar ou dispensar sem apagar o passo salvo.
 - O tutorial não deve clicar, construir, gastar dinheiro ou escolher
   configurações pelo jogador.
 
@@ -203,37 +199,83 @@ Ação do jogador: clicar em "Continuar".
 Conclusão: abrir a etapa de orientação para a cidade atual.
 
 
-PASSO 01 — ENCONTRAR UMA CIDADE ADEQUADA
+PASSO 01 — CONHECER A CIDADE
+
+Ao entrar nesta etapa:
+- Centralizar a câmera na cidade já escolhida pelo jogador, se houver.
+- Sem cidade escolhida, usar a cidade com mais moradores; em empate, manter
+  um desempate determinístico.
+- Ajustar o zoom para deixar a Assembleia no centro e visível.
+- Ainda não mostrar o mapa de zonas; primeiro, deixar o jogador conhecer a
+  Assembleia.
+- Destacar a região central do mapa com o círculo/seta de foco do tutorial.
+
+Téo:
+"A Assembleia é o ponto de referência da cidade. A cidade se divide em zonas
+urbanas e rurais. Clique na Assembleia para que possamos conhecê-las!"
+
+Ação do jogador: clicar na Assembleia centralizada.
+Conclusão automática: abrir o painel da Assembleia e avançar para o botão
+"Zonas".
+
+Se não houver cidade:
+- Manter o mapa como foco e permitir "Fazer depois".
+- Não inventar coordenadas nem mostrar um botão de Assembleia inexistente.
+
+
+PASSO 01A — ABRIR A VISUALIZAÇÃO DAS ZONAS
 
 Visual:
-- Centralizar suavemente a câmera em uma cidade.
-- Marcar a Assembleia com um círculo dourado.
-- Sugerir, sem selecionar automaticamente, uma cidade com zonas urbana e rural
-  definidas e estrada válida próxima da transição entre as zonas.
+- Manter o painel da Assembleia aberto.
+- Destacar somente o botão "Zonas", visível para qualquer jogador.
+- Diferenciar claramente esse botão de "Configurar áreas urbanas e rurais",
+  que continua restrito a quem pode administrar a cidade.
 
 Téo:
-"Primeiro, vamos escolher uma cidade que tenha espaço para os dois lados da
-vida da cidade: a área rural, para produzir, e a área urbana, para morar e
-comercializar."
+"Muito bem! No painel da Assembleia, clique em Zonas. Vou mostrar a cidade por
+inteiro para enxergarmos como ela está organizada."
+
+Ação do jogador: clicar em "Zonas".
+Conclusão automática: fechar o painel da Assembleia, diminuir o zoom para
+mostrar a área municipal completa e exibir somente as zonas da cidade
+selecionada.
+
+
+PASSO 01B — ENTENDER AS ZONAS URBANAS E RURAIS
+
+Visual:
+- Escurecer o restante da tela e deixar o mapa municipal visível.
+- Destacar as zonas somente da cidade em foco: azul para urbana e amarelo para
+  rural.
+- Mostrar a seta de Téo apontando para o mapa.
+- Exibir o botão "Fechar mapa" fora da área escurecida, com destaque próprio.
 
 Téo:
-"A Assembleia é o ponto de referência da cidade. As áreas azuis são urbanas;
-as amarelas são rurais. Para este passeio, procure as duas perto uma da outra."
-
-Ação do jogador: navegar/centralizar a cidade sugerida. Quando a Assembleia e
-as duas zonas estiverem visíveis, confirmar "Continuar nesta cidade" no diálogo.
-Esse botão confirma o passo do tutorial; não pressupõe um seletor de cidades
-separado na interface atual.
-Conclusão: cidade atual confirmada para o exercício, com ambas as zonas
-acessíveis no mapa.
+"As áreas azuis são urbanas: é onde ficam as moradias e lojas. As amarelas são
+rurais: é onde construímos Chácaras, Casas Rurais e outras produções. A cor
+ajuda a conferir se cada construção está no lugar certo."
 
 Dica opcional:
-"Não é preciso ser prefeito para construir. Mas, se uma zona não existir, só
-quem administra a cidade pode configurá-la."
+"As zonas são configuradas pelo prefeito. Você pode construir em uma cidade sem
+ser prefeito, desde que ela já tenha a zona necessária."
 
-Se não houver cidade adequada:
-- Apresentar a ramificação "Cidade sem zonas" ou "Cidade sem estrada conectada".
-- Não avançar para o clique de construção em um local impossível.
+Ação do jogador: ler a explicação e clicar em "Continuar".
+Conclusão: mostrar o passo para fechar a visualização das zonas.
+
+
+PASSO 01C — FECHAR O MAPA DE ZONAS
+
+Visual:
+- Destacar o botão "Fechar mapa".
+- Manter as zonas visíveis até o jogador clicar no botão.
+
+Téo:
+"Quando terminar de observar, clique em Fechar mapa. As zonas vão desaparecer e
+a câmera voltará para a Assembleia."
+
+Ação do jogador: clicar em "Fechar mapa".
+Conclusão automática: remover a visualização das zonas, centralizar novamente
+na Assembleia e retornar ao roteiro de estradas.
 
 
 PASSO 02 — LER O MAPA E A ESTRADA

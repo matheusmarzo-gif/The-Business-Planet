@@ -7,9 +7,10 @@ como sua cidade preferencial. Ela aparece nas informações da conta e é o pont
 central do mapa ao entrar no mundo.
 
 Novos jogadores podem seguir o tutorial interativo guiado pelo Téo, que destaca
-controles e construções enquanto apresenta estradas, armazéns, moradias,
-produção e comércio. O tutorial pode ser pausado, retomado ou dispensado; seu
-progresso é salvo localmente por conta neste navegador.
+controles e construções enquanto apresenta a Assembleia, a visualização das
+zonas urbanas e rurais, estradas, armazéns, moradias, produção e comércio. O
+tutorial pode ser pausado, retomado ou dispensado; seu progresso é salvo
+localmente por conta neste navegador.
 
 O catálogo de construções inclui receitas industriais com custos de construção,
 capacidades de trabalhadores, estoques e insumos atualizados. Consumos

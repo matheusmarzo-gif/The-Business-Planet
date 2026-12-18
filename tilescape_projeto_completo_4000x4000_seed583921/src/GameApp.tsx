@@ -60,6 +60,7 @@ import {
   getCityZoneOverlay,
   getCityZonePlacementError,
   MAX_CITY_ZONES,
+  MUNICIPAL_AREA_SIZE,
 } from './types/city';
 import {
   DEFAULT_SHOP_PRICE,
@@ -132,6 +133,7 @@ import { WORLD_CONFIG } from './utils/worldConfig';
 const SPAWN = { x: 2000, y: 2000 };
 const BASE_TILE_SIZE = 24;
 const DEMOLITION_DRAWER_WIDTH = 320;
+const TUTORIAL_PROGRESS_VERSION = 'v2';
 const generator = createMapGenerator(WORLD_CONFIG, DEFAULT_TILE_LIST);
 const formatter = new Intl.DateTimeFormat('pt-BR', {
   day: '2-digit',
@@ -157,12 +159,19 @@ type TutorialProgressRecord = {
 };
 
 function getTutorialProgressKey(email: string): string {
-  return `valdora:new-player-tutorial:v1:${email.trim().toLocaleLowerCase('en-US')}`;
+  return `valdora:new-player-tutorial:${TUTORIAL_PROGRESS_VERSION}:${email.trim().toLocaleLowerCase('en-US')}`;
 }
 
 function readTutorialProgress(key: string): TutorialProgressRecord | null {
   try {
-    const stored = window.localStorage.getItem(key);
+    let stored = window.localStorage.getItem(key);
+    let migratedFromPreviousVersion = false;
+    if (!stored) {
+      stored = window.localStorage.getItem(
+        key.replace(`:${TUTORIAL_PROGRESS_VERSION}:`, ':v1:'),
+      );
+      migratedFromPreviousVersion = stored !== null;
+    }
     if (!stored) return null;
     const parsed: unknown = JSON.parse(stored);
     if (
@@ -176,10 +185,21 @@ function readTutorialProgress(key: string): TutorialProgressRecord | null {
     ) {
       return null;
     }
-    return {
+    const progress = {
       status: parsed.status as TutorialProgressRecord['status'],
-      stepIndex: Number(parsed.stepIndex),
+      stepIndex:
+        Number(parsed.stepIndex) > 1 && migratedFromPreviousVersion
+          ? Number(parsed.stepIndex) + 3
+          : Number(parsed.stepIndex),
     };
+    if (migratedFromPreviousVersion) {
+      try {
+        window.localStorage.setItem(key, JSON.stringify(progress));
+      } catch (error) {
+        console.error('Não foi possível migrar o progresso do tutorial:', error);
+      }
+    }
+    return progress;
   } catch (error) {
     console.error('Não foi possível carregar o progresso do tutorial:', error);
     return null;
@@ -589,6 +609,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   const synchronizedCitiesRef = useRef<CityAssembly[]>([]);
   const focusedMunicipalityIdRef = useRef<string | null>(null);
   const preferredCityFocusedRef = useRef(false);
+  const tutorialCityFocusRef = useRef<string | null>(null);
   const lastRoadViewCityIdRef = useRef<string | null | undefined>(undefined);
   const worldConnectionRef = useRef<ReturnType<typeof connectToWorld> | null>(null);
   const currentRoadViewRef = useRef<{ cityId: string; x: number; y: number } | null>(null);
@@ -623,6 +644,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   const [cityError, setCityError] = useState('');
   const [isCitySaving, setIsCitySaving] = useState(false);
   const [zoneEditorCityId, setZoneEditorCityId] = useState<string | null>(null);
+  const [zoneViewCityId, setZoneViewCityId] = useState<string | null>(null);
   const [zoneDrawingType, setZoneDrawingType] = useState<CityZoneType | null>(null);
   const [zoneEditorError, setZoneEditorError] = useState('');
   const [isSavingZones, setIsSavingZones] = useState(false);
@@ -644,6 +666,25 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   });
   const [viewport, setViewport] = useState({ width: window.innerWidth, height: window.innerHeight });
   const worldStageRef = useRef<HTMLElement | null>(null);
+  const focusCityOnMap = useCallback(
+    (city: Pick<CityAssembly, 'centerX' | 'centerY'>, widthInTiles: number) => {
+      const stage = worldStageRef.current;
+      const width = Math.max(1, stage?.clientWidth ?? viewport.width);
+      const height = Math.max(1, stage?.clientHeight ?? viewport.height);
+      const zoom = Math.min(
+        0.75,
+        width / (widthInTiles * BASE_TILE_SIZE),
+        height / (widthInTiles * BASE_TILE_SIZE),
+      );
+      const tilePixels = BASE_TILE_SIZE * zoom;
+      setCamera({
+        x: width / 2 - (city.centerX + 0.5) * tilePixels,
+        y: height / 2 - (city.centerY + 0.5) * tilePixels,
+        zoom,
+      });
+    },
+    [viewport.height, viewport.width],
+  );
   const localResourceRequestRef = useRef(0);
   const consumptionRequestRef = useRef(0);
   const localDemandRequestRef = useRef(0);
@@ -739,6 +780,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   const [showInfluence, setShowInfluence] = useState(false);
   const [balance, setBalance] = useState<number | null>(null);
   const [preferredCity, setPreferredCity] = useState<PlayerPreferredCity | null>(null);
+  const [hasLoadedPreferredCity, setHasLoadedPreferredCity] = useState(false);
   const gameTime = useWorldClock(snapshot);
   const [isMasterPanelOpen, setIsMasterPanelOpen] = useState(false);
   const [onlinePlayers, setOnlinePlayers] = useState<OnlinePlayer[]>([]);
@@ -933,7 +975,10 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
             setPreferredCity(wallet.preferredCity);
           }
         })
-        .catch((error: unknown) => console.error('Não foi possível carregar o dinheiro:', error));
+        .catch((error: unknown) => console.error('Não foi possível carregar o dinheiro:', error))
+        .finally(() => {
+          if (!cancelled) setHasLoadedPreferredCity(true);
+        });
     void loadBalance();
     const timer = window.setInterval(() => void loadBalance(), 30000);
     return () => {
@@ -1093,7 +1138,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     if (
       !isOnline ||
       !hasLoadedCityBuildings ||
-      !activeMunicipalityId ||
+      activeMunicipalityId !== null ||
       tutorialAutoStartRef.current
     ) {
       return;
@@ -1118,6 +1163,46 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     persistTutorialProgress,
     residentialBuildings,
     savedTutorialProgress,
+  ]);
+
+  useEffect(() => {
+    if (!isTutorialOpen || tutorialStepIndex !== 1) {
+      tutorialCityFocusRef.current = null;
+      return;
+    }
+    if (!selectedCity && !activeMunicipalityId && !hasLoadedPreferredCity) return;
+    if (tutorialCityFocusRef.current) return;
+
+    const mostPopulatedCity = cities
+      .filter((city) => !city.id.startsWith('pending-'))
+      .reduce<CityAssembly | null>(
+        (current, city) =>
+          current === null ||
+          city.population > current.population ||
+          (city.population === current.population &&
+            city.id.localeCompare(current.id) < 0)
+            ? city
+            : current,
+        null,
+      );
+    const city =
+      cities.find((item) => item.id === selectedCity?.id) ??
+      cities.find((item) => item.id === activeMunicipalityId) ??
+      cities.find((item) => item.id === preferredCity?.id) ??
+      mostPopulatedCity;
+    if (!city) return;
+
+    tutorialCityFocusRef.current = city.id;
+    focusCityOnMap(city, ASSEMBLY_SIZE * 1.35);
+  }, [
+    activeMunicipalityId,
+    cities,
+    focusCityOnMap,
+    hasLoadedPreferredCity,
+    isTutorialOpen,
+    preferredCity?.id,
+    selectedCity?.id,
+    tutorialStepIndex,
   ]);
 
   useEffect(() => {
@@ -1213,8 +1298,13 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   const cityZoneEditorCity = zoneEditorCityId
     ? visibleCities.find((city) => city.id === zoneEditorCityId) ?? null
     : null;
+  const zoneViewCity = zoneViewCityId
+    ? visibleCities.find((city) => city.id === zoneViewCityId) ?? null
+    : null;
+  const hasUrbanZone = zoneViewCity?.zones.some((zone) => zone.type === 'urban') ?? false;
+  const hasRuralZone = zoneViewCity?.zones.some((zone) => zone.type === 'rural') ?? false;
   const zoneOverlay: CityZoneType | 'all' | null = getCityZoneOverlay(
-    zoneEditorCityId !== null,
+    zoneEditorCityId !== null || zoneViewCityId !== null,
     isPlacingRoads,
     residencePlacementType ? RESIDENCES[residencePlacementType].requiredZone : null,
     activeCategory,
@@ -1404,16 +1494,21 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       ownedBuildingCounts,
       hasLinkedChacara: hasLinkedBuilding('chacara'),
       hasLinkedRiceShop: hasLinkedBuilding('shop_rice'),
+      isCitySelected: isCityModalOpen && selectedCity !== null,
+      areCityZonesVisible: zoneViewCityId !== null,
     };
   }, [
     activeCategory,
+    isCityModalOpen,
     isPlacingRoads,
     isWarehouseOpen,
     linkingFromId,
     residencePlacementType,
+    selectedCity?.id,
     selectedResidence?.type,
     tutorialOwnedBuildings,
     tutorialOwnedFullBuildings,
+    zoneViewCityId,
   ]);
 
   useEffect(() => {
@@ -2868,6 +2963,10 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
 
   const openCityDetails = (city: CityAssembly) => {
     closeCityZoneEditor();
+    if (zoneViewCityId) {
+      setZoneViewCityId(null);
+      focusCityOnMap(city, ASSEMBLY_SIZE * 1.35);
+    }
     setSelectedCity(city);
     setCityName(city.name);
     setCityError('');
@@ -3288,6 +3387,25 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     setIsDemolitionMode(false);
   };
 
+  const openCityZonesView = (city: CityAssembly) => {
+    closeCityZoneEditor();
+    setSelectedCity(city);
+    setZoneViewCityId(city.id);
+    setZoneDrawingType(null);
+    setIsCityModalOpen(false);
+    setActiveCategory(null);
+    setIsPlacingCity(false);
+    setIsPlacingRoads(false);
+    setIsDemolitionMode(false);
+    focusCityOnMap(city, MUNICIPAL_AREA_SIZE * 1.12);
+  };
+
+  const closeCityZonesView = () => {
+    const city = cities.find((item) => item.id === zoneViewCityId);
+    setZoneViewCityId(null);
+    if (city) focusCityOnMap(city, ASSEMBLY_SIZE * 1.35);
+  };
+
   const closeCityZoneEditor = () => {
     setZoneEditorCityId(null);
     setZoneDrawingType(null);
@@ -3596,6 +3714,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
           demolitionSelection={selectedDemolitionItem}
           ownedRoadPositions={ownedRoadPositions}
           zoneOverlay={zoneOverlay}
+          zoneViewCityId={zoneViewCityId}
           influenceBuilding={showInfluence ? selectedResidence : null}          zoneEditorCityId={zoneEditorCityId}
           zoneDrawingType={isSavingZones ? null : zoneDrawingType}
           residentialBuildings={visibleResidentialBuildings}
@@ -3626,9 +3745,31 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
 
         <div className="map-heading">
           <div className="map-heading-icon"><MapIcon size={17} /></div>
-          <div><span>MAPA DO MUNDO</span><strong>Terras conhecidas</strong></div>
+          <div>
+            <span>{zoneViewCity ? 'ZONAS DA CIDADE' : 'MAPA DO MUNDO'}</span>
+            <strong>{zoneViewCity?.name ?? 'Terras conhecidas'}</strong>
+          </div>
         </div>
         <div className="map-scale"><span /><span /><span /> 4.000 × 4.000 tiles</div>
+        {zoneViewCity && (!hasUrbanZone || !hasRuralZone) && (
+          <div className="city-zones-notice" role="status">
+            {!hasUrbanZone && !hasRuralZone
+              ? 'Esta cidade ainda não tem zonas urbanas ou rurais definidas.'
+              : !hasUrbanZone
+                ? 'Esta cidade ainda não tem uma zona urbana definida.'
+                : 'Esta cidade ainda não tem uma zona rural definida.'}
+          </div>
+        )}
+        {zoneViewCityId && (
+          <button
+            className="city-zones-close-map"
+            data-tutorial-target="close-zones-map"
+            type="button"
+            onClick={closeCityZonesView}
+          >
+            Fechar mapa
+          </button>
+        )}
 
         <div className="time-card">
           <div className="time-icon"><Clock3 size={17} /></div>
@@ -4244,6 +4385,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
           onSaveMinimumWage={(minimumWage) => void saveCityMinimumWage(minimumWage)}
           onChooseLocation={chooseCityLocation}
           onManageZones={openCityZoneEditor}
+          onViewZones={openCityZonesView}
           onOpenConsumption={() => {
             if (selectedCity) void openCityConsumption(selectedCity);
           }}

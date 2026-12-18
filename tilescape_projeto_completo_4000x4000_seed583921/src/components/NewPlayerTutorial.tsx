@@ -1,8 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { BookOpen, Check, ChevronLeft, ChevronRight, Pause, X } from 'lucide-react';
+import {
+  BookOpen,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Pause,
+  X,
+} from 'lucide-react';
 import type { ConstructionCategory } from '../types/city';
-import type { ResidenceType } from '../types/residence';
+import type {
+  ResidentialBuildingStatus,
+  ResidenceType,
+} from '../types/residence';
 
 type TutorialCondition =
   | { kind: 'always' }
@@ -13,6 +24,9 @@ type TutorialCondition =
   | { kind: 'placement'; type: ResidenceType }
   | { kind: 'building'; type: ResidenceType; count: number }
   | { kind: 'warehouse-open' }
+  | { kind: 'home-selected' }
+  | { kind: 'home-workers-configured' }
+  | { kind: 'home-worker-hired' }
   | { kind: 'chacara-linked' }
   | { kind: 'rice-shop-linked' };
 
@@ -20,6 +34,7 @@ type TutorialFocus =
   | { kind: 'none' }
   | { kind: 'map' }
   | { kind: 'selection'; category: ConstructionCategory; cardTarget: string }
+  | { kind: 'selection-scroll'; category: ConstructionCategory }
   | { kind: 'warehouse' }
   | { kind: 'building-panel' }
   | { kind: 'warehouse-link' }
@@ -40,6 +55,12 @@ export interface NewPlayerTutorialProgress {
   activeCategory: ConstructionCategory | null;
   placementType: ResidenceType | null;
   selectedBuildingType: ResidenceType | null;
+  selectedBuildingStatus: ResidentialBuildingStatus | null;
+  selectedBuildingIsOwned: boolean;
+  selectedBuildingDesiredWorkers: number;
+  selectedBuildingEmployed: number;
+  isBuildingPanelOpen: boolean;
+  isConstructionDrawerOpen: boolean;
   isWarehouseOpen: boolean;
   isLinkingWarehouse: boolean;
   isPlacingRoads: boolean;
@@ -173,7 +194,7 @@ const steps: TutorialStep[] = [
     dialogue:
       'Encontre um espaço inteiramente azul, em terra, sem sobrepor estrada ou prédio e com um lado junto à estrada. Mantenha-o perto do Armazém.',
     hint:
-      'A obra exige 10.000 Work Points e avança com funcionários. Se não houver trabalhadores, você pode seguir e voltar depois.',
+      'Depois de posicionar a residência, vamos abrir seu painel, configurar funcionários e esperar a contratação diária das 12:00.',
     focus: { kind: 'map' },
     condition: { kind: 'building', type: 'house_poor1', count: 1 },
     pose: 'point',
@@ -182,10 +203,10 @@ const steps: TutorialStep[] = [
     id: 'chacara-choice',
     title: 'Escolha uma Chácara',
     dialogue:
-      'A Chácara aparece em Residências, mas ocupa a zona rural. Ela acomoda até 4 moradores, que trabalham nela, e não cobra aluguel.',
+      'A Chácara aparece em Residências, mas ocupa a zona rural. Ela acomoda até 4 moradores, que trabalham nela, e não cobra aluguel. Além disso, pode produzir qualquer alimento básico sem custos de insumos.',
     hint:
       'Cada Chácara custa 30 Madeiras, 20 Pedras e 1.000 Work Points. Sua produção pode variar de um dia para outro.',
-    focus: { kind: 'selection', category: 'residencias', cardTarget: 'building-chacara' },
+    focus: { kind: 'selection-scroll', category: 'residencias' },
     condition: { kind: 'placement', type: 'chacara' },
     pose: 'point',
   },
@@ -342,11 +363,109 @@ function isConditionComplete(
       return (progress.ownedBuildingCounts[condition.type] ?? 0) >= condition.count;
     case 'warehouse-open':
       return progress.isWarehouseOpen;
+    case 'home-selected':
+      return (
+        progress.isBuildingPanelOpen &&
+        progress.selectedBuildingType === 'house_poor1' &&
+        progress.selectedBuildingIsOwned
+      );
+    case 'home-workers-configured':
+      return (
+        progress.selectedBuildingType === 'house_poor1' &&
+        progress.selectedBuildingStatus === 'under_construction' &&
+        progress.selectedBuildingIsOwned &&
+        progress.selectedBuildingDesiredWorkers > 0
+      );
+    case 'home-worker-hired':
+      return (
+        progress.selectedBuildingType === 'house_poor1' &&
+        progress.selectedBuildingStatus === 'under_construction' &&
+        progress.selectedBuildingIsOwned &&
+        progress.selectedBuildingEmployed > 0
+      );
     case 'chacara-linked':
       return progress.hasLinkedChacara;
     case 'rice-shop-linked':
       return progress.hasLinkedRiceShop;
   }
+}
+
+function getCurrentStep(
+  step: TutorialStep,
+  progress: NewPlayerTutorialProgress,
+): TutorialStep {
+  if (
+    step.id !== 'simple-home-place' ||
+    (progress.ownedBuildingCounts.house_poor1 ?? 0) === 0
+  ) {
+    return step;
+  }
+
+  const hasSelectedHome =
+    progress.isBuildingPanelOpen &&
+    progress.selectedBuildingType === 'house_poor1' &&
+    progress.selectedBuildingIsOwned;
+  if (!hasSelectedHome) {
+    return {
+      ...step,
+      id: 'simple-home-open-panel',
+      title: 'Abra o painel da residência',
+      dialogue:
+        'A residência já está no mapa. Clique nela para abrir o painel e acompanhar a obra.',
+      hint:
+        'O painel de construções será fechado durante o posicionamento para deixar o mapa livre.',
+      focus: { kind: 'map' },
+      condition: { kind: 'home-selected' },
+    };
+  }
+
+  if (
+    progress.selectedBuildingStatus === 'under_construction' &&
+    progress.selectedBuildingDesiredWorkers === 0
+  ) {
+    return {
+      ...step,
+      id: 'simple-home-workers',
+      title: 'Work Points e contratação',
+      dialogue:
+        'Esta residência precisa de 10.000 Work Points. Os funcionários geram esses pontos de acordo com jornada, saúde e técnica. No painel, peça 1 funcionário, confira o salário e a jornada e clique em Salvar.',
+      hint:
+        'O número desejado abre vagas; a contratação não acontece imediatamente. A obra só progride quando houver funcionários.',
+      focus: { kind: 'fixed', target: 'building-workers-input' },
+      condition: { kind: 'home-workers-configured' },
+    };
+  }
+
+  if (
+    progress.selectedBuildingStatus === 'under_construction' &&
+    progress.selectedBuildingEmployed === 0
+  ) {
+    return {
+      ...step,
+      id: 'simple-home-hiring',
+      title: 'Aguarde a contratação',
+      dialogue:
+        'A contratação diária acontece às 12:00 no horário do jogo. Espere até esse horário para os funcionários aparecerem; se o meio-dia já passou, eles entram no próximo ciclo diário.',
+      hint:
+        'Acompanhe o relógio no alto do mapa. Quando houver funcionário, a obra poderá gerar Work Points.',
+      focus: { kind: 'fixed', target: 'game-clock' },
+      condition: { kind: 'home-worker-hired' },
+      pose: 'explain',
+    };
+  }
+
+  return {
+    ...step,
+    id: 'simple-home-timer',
+    title: 'Acompanhe o timer da obra',
+    dialogue:
+      'Com funcionários, aparece um timer acima da residência. Ele estima quanto falta para concluir, com base nos Work Points que a equipe consegue gerar; o prazo pode mudar.',
+    hint:
+      'Se o timer indicar que não há produção, confira funcionários, jornada e estado da construção no painel.',
+    focus: { kind: 'map' },
+    condition: { kind: 'always' },
+    pose: 'explain',
+  };
 }
 
 function getFocusTarget(
@@ -359,14 +478,21 @@ function getFocusTarget(
     case 'map':
       return 'map-center';
     case 'selection':
-      return progress.activeCategory === focus.category
+      return progress.activeCategory === focus.category &&
+        progress.isConstructionDrawerOpen
         ? focus.cardTarget
+        : `bar-${focus.category}`;
+    case 'selection-scroll':
+      return progress.activeCategory === focus.category &&
+        progress.isConstructionDrawerOpen
+        ? 'construction-drawer'
         : `bar-${focus.category}`;
     case 'warehouse':
       if (progress.selectedBuildingType !== 'warehouse') return 'map-center';
+      if (progress.isConstructionDrawerOpen) return 'building-panel';
       return progress.isWarehouseOpen ? 'warehouse-panel' : 'warehouse-open';
     case 'building-panel':
-      return progress.selectedBuildingType ? 'building-panel' : 'map-center';
+      return progress.isBuildingPanelOpen ? 'building-panel' : 'map-center';
     case 'warehouse-link':
       if (progress.isLinkingWarehouse) return 'map-center';
       return progress.selectedBuildingType ? 'warehouse-link-button' : 'map-center';
@@ -418,11 +544,18 @@ export default function NewPlayerTutorial({
     height: window.innerHeight,
   });
   const previousStepConditionsRef = useRef(new Map<string, boolean>());
-  const step = steps[Math.max(0, Math.min(stepIndex, steps.length - 1))];
+  const step = getCurrentStep(
+    steps[Math.max(0, Math.min(stepIndex, steps.length - 1))],
+    progress,
+  );
   const focusTarget = getFocusTarget(step.focus, progress);
   const isComplete = isConditionComplete(step.condition, progress);
   const isLastStep = stepIndex >= steps.length - 1;
   const stepNumber = Math.min(stepIndex + 1, steps.length);
+  const showScrollCue =
+    step.id === 'chacara-choice' &&
+    progress.activeCategory === 'residencias' &&
+    focusRect !== null;
   const imageName = useMemo(() => {
     if (step.pose === 'celebrate') return 'teo_comemorar';
     if (step.pose === 'explain' || !focusRect) return 'teo_explicar';
@@ -460,6 +593,15 @@ export default function NewPlayerTutorial({
   }, [focusTarget]);
 
   useEffect(() => {
+    if (step.id !== 'simple-home-workers') return;
+    document
+      .querySelector<HTMLElement>(
+        `[data-tutorial-target="${focusTarget}"]`,
+      )
+      ?.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
+  }, [focusTarget, step.id]);
+
+  useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onPause();
     };
@@ -486,34 +628,36 @@ export default function NewPlayerTutorial({
 
   return createPortal(
     <div className="new-player-tutorial" data-testid="new-player-tutorial">
-      <svg
-        className="tutorial-shade"
-        viewBox={`0 0 ${viewport.width} ${viewport.height}`}
-        preserveAspectRatio="none"
-        aria-hidden="true"
-      >
-        <defs>
-          <mask id="new-player-tutorial-mask">
-            <rect width={viewport.width} height={viewport.height} fill="white" />
-            {focusRect && (
-              <rect
-                x={focusRect.left}
-                y={focusRect.top}
-                width={focusRect.width}
-                height={focusRect.height}
-                rx="14"
-                fill="black"
-              />
-            )}
-          </mask>
-        </defs>
-        <rect
-          width={viewport.width}
-          height={viewport.height}
-          fill="rgba(5, 9, 7, .78)"
-          mask="url(#new-player-tutorial-mask)"
-        />
-      </svg>
+      {progress.placementType === null && (
+        <svg
+          className="tutorial-shade"
+          viewBox={`0 0 ${viewport.width} ${viewport.height}`}
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <defs>
+            <mask id="new-player-tutorial-mask">
+              <rect width={viewport.width} height={viewport.height} fill="white" />
+              {focusRect && (
+                <rect
+                  x={focusRect.left}
+                  y={focusRect.top}
+                  width={focusRect.width}
+                  height={focusRect.height}
+                  rx="14"
+                  fill="black"
+                />
+              )}
+            </mask>
+          </defs>
+          <rect
+            width={viewport.width}
+            height={viewport.height}
+            fill="rgba(5, 9, 7, .78)"
+            mask="url(#new-player-tutorial-mask)"
+          />
+        </svg>
+      )}
       {focusRect && (
         <div
           className="tutorial-focus-ring"
@@ -525,6 +669,21 @@ export default function NewPlayerTutorial({
           }}
           aria-hidden="true"
         />
+      )}
+      {showScrollCue && focusRect && (
+        <div
+          className="tutorial-scroll-cue"
+          style={{
+            left: `${focusRect.left + focusRect.width / 2}px`,
+            top: `${Math.min(
+              focusRect.top + focusRect.height * 0.62,
+              viewport.height - 64,
+            )}px`,
+          }}
+          aria-hidden="true"
+        >
+          <ChevronDown size={17} /> Role para baixo para encontrar a Chácara
+        </div>
       )}
       <section
         className={[

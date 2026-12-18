@@ -1543,6 +1543,7 @@ export default function ResidencePanel({
                       : `Funcionários desejados (0 a ${maxDesiredWorkers})`}
                     <input
                       type="number"
+                      data-tutorial-target="building-workers-input"
                       min={0}
                       max={desiredByWorkPoints ? 1_000_000_000 : maxDesiredWorkers}
                       step={1}
@@ -1669,7 +1670,11 @@ export default function ResidencePanel({
             </>
           )}
           {isOwner ? (
-            <button type="submit" disabled={isSaving}>
+            <button
+              type="submit"
+              data-tutorial-target="building-work-settings-save"
+              disabled={isSaving}
+            >
               {isSaving ? 'Salvando…' : 'Salvar'}
             </button>
           ) : (

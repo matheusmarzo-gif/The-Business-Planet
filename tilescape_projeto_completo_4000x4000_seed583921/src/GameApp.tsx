@@ -128,6 +128,7 @@ import type {
 } from './types/municipality';
 import type { MunicipalLaws } from './types/municipalLaws';
 import { DEFAULT_TILE_LIST } from './utils/tileAssets';
+import { findTutorialPlacementPosition } from './utils/tutorialPlacement';
 import { WORLD_CONFIG } from './utils/worldConfig';
 
 const SPAWN = { x: 2000, y: 2000 };
@@ -135,6 +136,9 @@ const BASE_TILE_SIZE = 24;
 const DEMOLITION_DRAWER_WIDTH = 320;
 const TUTORIAL_PROGRESS_VERSION = 'v2';
 const generator = createMapGenerator(WORLD_CONFIG, DEFAULT_TILE_LIST);
+const LAND_TILE_IDS = new Set(
+  DEFAULT_TILE_LIST.filter((tile) => tile.category === 'land').map((tile) => tile.id),
+);
 const formatter = new Intl.DateTimeFormat('pt-BR', {
   day: '2-digit',
   month: 'long',
@@ -610,6 +614,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   const focusedMunicipalityIdRef = useRef<string | null>(null);
   const preferredCityFocusedRef = useRef(false);
   const tutorialCityFocusRef = useRef<string | null>(null);
+  const tutorialPlacementFocusKeyRef = useRef<string | null>(null);
   const lastRoadViewCityIdRef = useRef<string | null | undefined>(undefined);
   const worldConnectionRef = useRef<ReturnType<typeof connectToWorld> | null>(null);
   const currentRoadViewRef = useRef<{ cityId: string; x: number; y: number } | null>(null);
@@ -666,8 +671,8 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   });
   const [viewport, setViewport] = useState({ width: window.innerWidth, height: window.innerHeight });
   const worldStageRef = useRef<HTMLElement | null>(null);
-  const focusCityOnMap = useCallback(
-    (city: Pick<CityAssembly, 'centerX' | 'centerY'>, widthInTiles: number) => {
+  const focusLocationOnMap = useCallback(
+    (centerX: number, centerY: number, widthInTiles: number) => {
       const stage = worldStageRef.current;
       const width = Math.max(1, stage?.clientWidth ?? viewport.width);
       const height = Math.max(1, stage?.clientHeight ?? viewport.height);
@@ -678,12 +683,18 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       );
       const tilePixels = BASE_TILE_SIZE * zoom;
       setCamera({
-        x: width / 2 - (city.centerX + 0.5) * tilePixels,
-        y: height / 2 - (city.centerY + 0.5) * tilePixels,
+        x: width / 2 - centerX * tilePixels,
+        y: height / 2 - centerY * tilePixels,
         zoom,
       });
     },
     [viewport.height, viewport.width],
+  );
+  const focusCityOnMap = useCallback(
+    (city: Pick<CityAssembly, 'centerX' | 'centerY'>, widthInTiles: number) => {
+      focusLocationOnMap(city.centerX + 0.5, city.centerY + 0.5, widthInTiles);
+    },
+    [focusLocationOnMap],
   );
   const localResourceRequestRef = useRef(0);
   const consumptionRequestRef = useRef(0);
@@ -1488,6 +1499,12 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       activeCategory,
       placementType: residencePlacementType,
       selectedBuildingType: selectedResidence?.type ?? null,
+      selectedBuildingStatus: selectedResidence?.status ?? null,
+      selectedBuildingIsOwned: selectedResidence?.isOwnedByCurrentUser ?? false,
+      selectedBuildingDesiredWorkers: selectedResidence?.desiredWorkers ?? 0,
+      selectedBuildingEmployed: selectedResidence?.employed ?? 0,
+      isBuildingPanelOpen: selectedResidence !== null,
+      isConstructionDrawerOpen: activeCategory !== null,
       isWarehouseOpen,
       isLinkingWarehouse: linkingFromId !== null,
       isPlacingRoads,
@@ -1505,10 +1522,130 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     linkingFromId,
     residencePlacementType,
     selectedCity?.id,
+    selectedResidence?.employed,
+    selectedResidence?.id,
+    selectedResidence?.isOwnedByCurrentUser,
+    selectedResidence?.desiredWorkers,
+    selectedResidence?.status,
     selectedResidence?.type,
     tutorialOwnedBuildings,
     tutorialOwnedFullBuildings,
     zoneViewCityId,
+  ]);
+
+  useEffect(() => {
+    const type =
+      tutorialStepIndex === 7
+        ? 'warehouse'
+        : tutorialStepIndex === 10
+          ? 'house_poor1'
+          : null;
+    if (
+      !isTutorialOpen ||
+      !type ||
+      residencePlacementType !== type
+    ) {
+      tutorialPlacementFocusKeyRef.current = null;
+      return;
+    }
+
+    const focusKey = `${tutorialStepIndex}:${type}`;
+    if (tutorialPlacementFocusKeyRef.current === focusKey) return;
+    if (!selectedCity && !activeMunicipalityId && !hasLoadedPreferredCity) return;
+
+    const availableCities = visibleCities.filter(
+      (city) => !city.id.startsWith('pending-'),
+    );
+    const mostPopulatedCity = availableCities.reduce<CityAssembly | null>(
+      (current, city) =>
+        current === null ||
+        city.population > current.population ||
+        (city.population === current.population &&
+          city.id.localeCompare(current.id) < 0)
+          ? city
+          : current,
+      null,
+    );
+    const city =
+      availableCities.find((item) => item.id === selectedCity?.id) ??
+      availableCities.find((item) => item.id === activeMunicipalityId) ??
+      availableCities.find((item) => item.id === preferredCity?.id) ??
+      mostPopulatedCity;
+    if (!city) return;
+
+    let anchor = { x: city.centerX, y: city.centerY };
+    if (type === 'house_poor1') {
+      const warehouse = tutorialOwnedFullBuildings
+        .filter(
+          (building) =>
+            building.type === 'warehouse' && building.cityId === city.id,
+        )
+        .sort(
+          (first, second) =>
+            Math.hypot(
+              first.x + RESIDENCES[first.type].width / 2 - city.centerX,
+              first.y + RESIDENCES[first.type].height / 2 - city.centerY,
+            ) -
+            Math.hypot(
+              second.x + RESIDENCES[second.type].width / 2 - city.centerX,
+              second.y + RESIDENCES[second.type].height / 2 - city.centerY,
+            ),
+        )[0];
+      if (!warehouse) return;
+      anchor = {
+        x: warehouse.x + RESIDENCES.warehouse.width / 2,
+        y: warehouse.y + RESIDENCES.warehouse.height / 2,
+      };
+    }
+
+    const position = findTutorialPlacementPosition(
+      type,
+      city,
+      visibleCities,
+      visibleResidentialBuildings,
+      visibleRoads,
+      (x, y) => LAND_TILE_IDS.has(generator.getTileAt(x, y).tileId),
+      generator.config,
+      anchor,
+    );
+    if (!position) return;
+
+    const definition = RESIDENCES[type];
+    focusLocationOnMap(
+      position.x + definition.width / 2,
+      position.y + definition.height / 2,
+      Math.max(definition.width, definition.height) * 3 + 6,
+    );
+    tutorialPlacementFocusKeyRef.current = focusKey;
+  }, [
+    activeMunicipalityId,
+    focusLocationOnMap,
+    hasLoadedPreferredCity,
+    isTutorialOpen,
+    preferredCity?.id,
+    residencePlacementType,
+    selectedCity?.id,
+    tutorialOwnedFullBuildings,
+    tutorialStepIndex,
+    visibleCities,
+    visibleResidentialBuildings,
+    visibleRoads,
+  ]);
+
+  useEffect(() => {
+    if (
+      isTutorialOpen &&
+      tutorialStepIndex === 8 &&
+      selectedResidence?.type === 'warehouse' &&
+      activeCategory !== null
+    ) {
+      setActiveCategory(null);
+    }
+  }, [
+    activeCategory,
+    isTutorialOpen,
+    selectedResidence?.type,
+    tutorialStepIndex,
   ]);
 
   useEffect(() => {
@@ -3119,7 +3256,11 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     setIsDemolitionMode(false);
     setIsPlacingCity(false);
     setIsPlacingRoads(false);
-    setActiveCategory(KIND_CATEGORY[RESIDENCES[type].kind]);
+    setSelectedResidenceId(null);
+    setIsWarehouseOpen(false);
+    setActiveCategory(
+      isTutorialOpen ? null : KIND_CATEGORY[RESIDENCES[type].kind],
+    );
     setResidencePlacementType(type);
     setResidencePlacementMessage('');
     setConstructionMessage('');
@@ -3228,6 +3369,23 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
         current.filter((item) => item.id !== pending.id),
       );
       void refreshLocalResources();
+      if (
+        isTutorialOpen &&
+        ((tutorialStepIndex === 7 && type === 'warehouse') ||
+          (tutorialStepIndex === 10 && type === 'house_poor1'))
+      ) {
+        setResidencePlacementType(null);
+        setResidencePlacementMessage('');
+        setActiveCategory(null);
+        if (type === 'house_poor1') {
+          const definition = RESIDENCES.house_poor1;
+          focusLocationOnMap(
+            position.x + definition.width / 2,
+            position.y + definition.height / 2,
+            Math.max(definition.width, definition.height) * 3 + 6,
+          );
+        }
+      }
     } catch (error) {
       setPendingResidentialBuildings((current) =>
         current.filter((item) => item.id !== pending.id),
@@ -3771,7 +3929,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
           </button>
         )}
 
-        <div className="time-card">
+        <div className="time-card" data-tutorial-target="game-clock">
           <div className="time-icon"><Clock3 size={17} /></div>
           <div className="time-copy">
             <span>HORA DO REINO <i className={isOnline ? 'live-dot' : ''} /></span>
@@ -4162,7 +4320,11 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
         />
       )}
       {activeCategory && (
-        <section className="construction-drawer" aria-label={CATEGORY_LABELS[activeCategory]}>
+        <section
+          className="construction-drawer"
+          data-tutorial-target="construction-drawer"
+          aria-label={CATEGORY_LABELS[activeCategory]}
+        >
           <div className="construction-drawer-heading">
             <h2>{CATEGORY_LABELS[activeCategory]}</h2>
             <button type="button" aria-label="Fechar categoria" onClick={() => setActiveCategory(null)}>

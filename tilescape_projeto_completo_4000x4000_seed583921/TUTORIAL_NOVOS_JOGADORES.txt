@@ -245,8 +245,8 @@ PASSO 01B — ENTENDER AS ZONAS URBANAS E RURAIS
 
 Visual:
 - Escurecer o restante da tela e deixar o mapa municipal visível.
-- Destacar as zonas somente da cidade em foco: azul para urbana e amarelo para
-  rural.
+- Destacar as zonas somente da cidade em foco: azul royal saturado para urbana
+  (bem diferente da água) e amarelo para rural.
 - Mostrar a seta de Téo apontando para o mapa.
 - Exibir o botão "Fechar mapa" fora da área escurecida, com destaque próprio.
 
@@ -326,7 +326,11 @@ PASSO 03 — ESCOLHER O LUGAR DO PRIMEIRO ARMAZÉM
 Visual:
 - Destacar a categoria "Indústrias" na barra inferior.
 - Após o clique, destacar o cartão "Armazém".
-- Depois de escolhido, realçar apenas a parte rural amarela junto à estrada.
+- Ao escolher o Armazém, fechar o painel de construções e centralizar em um
+  espaço rural livre válido, com estrada ao lado e o mais próximo possível da
+  Assembleia.
+- Durante o posicionamento, manter o mapa sem escurecimento; deixar apenas o
+  anel/seta do tutorial e a prévia verde/vermelha.
 - Acompanhar o cursor com a prévia verde/vermelha que já existe no jogo.
 
 Téo:
@@ -355,6 +359,8 @@ construções deste passeio. Vamos manter o Armazém por perto para que as obras
 possam usar esse estoque."
 
 Conclusão: primeiro Armazém próprio concluído e visível no mapa.
+Depois da confirmação, encerrar o modo de posicionamento e fechar o painel de
+construções para que o jogador possa selecionar o Armazém.
 
 Se o jogador já possui um Armazém:
 - Apontar para um Armazém próprio elegível.
@@ -366,6 +372,8 @@ PASSO 04 — CONHECER O ESTOQUE E O ORÇAMENTO DO PASSEIO
 
 Visual:
 - Apontar para o Armazém e iluminar o clique.
+- Se o painel de construções ainda estiver aberto após selecionar o Armazém,
+  fechá-lo e deixar visível o painel de informações do prédio.
 - Depois, destacar "Produtos e estoque" no painel lateral e as linhas de
   Madeira e Pedra.
 - Mostrar um quadro compacto com o total planejado, sem cobrir o painel:
@@ -392,8 +400,12 @@ PASSO 05 — CONSTRUIR UMA CASA SIMPLES
 
 Visual:
 - Destacar "Residências" e o cartão "Residência simples 1".
-- Desenhar a máscara azul da zona urbana.
-- Apontar para um footprint de 2 x 2, totalmente azul e encostado na estrada.
+- Depois da escolha, fechar o painel de construções e centralizar em um espaço
+  urbano livre válido, o mais próximo possível do Armazém.
+- Apontar para um footprint de 2 x 2, totalmente dentro da zona urbana e
+  encostado na estrada.
+- Durante o posicionamento, manter o mapa sem escurecimento; deixar o terreno e
+  a prévia de construção claramente visíveis.
 - Mostrar balão com custo e capacidade:
   "2 x 2 tiles · até 4 pessoas · 60 Madeiras · 10 Pedras · 10.000 Work Points".
 
@@ -409,10 +421,27 @@ do Armazém."
 Ação do jogador: posicionar uma Residência simples 1.
 Conclusão: obra iniciada e custo mostrado no painel.
 
+Continuação deste mesmo passo, antes de seguir para o próximo:
+- Após iniciar a obra, sair do modo de posicionamento, fechar o painel de
+  construções e centralizar na residência criada.
+- Pedir ao jogador que clique na residência e abra o painel de informações.
+- Destacar o campo "Funcionários desejados" e o botão "Salvar".
+
 Téo:
-"A obra não termina só com o clique: ela avança com Work Points de funcionários.
-O painel mostra o progresso. Se ainda não houver trabalhadores, podemos seguir
-com as explicações e voltar depois."
+"A obra precisa de 10.000 Work Points. Cada funcionário gera pontos conforme a
+jornada, a saúde e a técnica. Peça pelo menos 1 funcionário, confira o salário
+ofertado e a carga horária e clique em Salvar."
+
+Téo:
+"A contratação não acontece na hora: o jogo distribui trabalhadores às 12:00.
+Espere até o meio-dia no relógio do jogo. Se esse horário já passou, a próxima
+contratação será no ciclo do dia seguinte."
+
+Quando houver funcionário:
+- Mostrar e destacar o timer acima da residência.
+- Explicar que é uma estimativa do tempo restante, calculada a partir dos Work
+  Points que a equipe consegue gerar, e que o valor pode mudar.
+- Somente depois dessa explicação permitir seguir para a etapa da Chácara.
 
 Dica opcional:
 "As residências podem receber moradores conforme as regras de imigração da
@@ -423,13 +452,16 @@ PASSO 06 — PRIMEIRA CHÁCARA: PRODUZIR ARROZ
 
 Visual:
 - Destacar o cartão "Chácara" na categoria Residências.
+- Como a Chácara fica abaixo dos primeiros cartões, mostrar uma seta para baixo
+  sobre o painel e a instrução "Role para baixo para encontrar a Chácara".
 - Realçar a área rural amarela, sem esconder os lotes vizinhos.
 - Mostrar um selo "5 x 5 · capacidade para 4 moradores · 30 Madeiras · 20 Pedras".
 
 Téo:
 "A Chácara aparece na categoria Residências, mas ocupa a zona rural. Ela
 acomoda até quatro moradores e eles trabalham nela. A Chácara não cobra
-aluguel."
+aluguel. Ela também pode produzir arroz, trigo, cevada, milho ou batata sem
+insumos."
 
 Téo:
 "Vamos começar com arroz: assim, mais adiante, teremos um produto que combina
@@ -438,7 +470,8 @@ estrada."
 
 Ação do jogador: escolher Chácara, posicionar dentro da zona rural, junto à
 estrada e a até 60 tiles do Armazém.
-Conclusão: obra iniciada.
+Conclusão: obra iniciada. Durante o posicionamento, manter o mapa sem
+escurecimento para que a prévia e a zona rural fiquem visíveis.
 
 Quando a Chácara estiver concluída, se a seleção de produto ainda não estiver
 configurada:

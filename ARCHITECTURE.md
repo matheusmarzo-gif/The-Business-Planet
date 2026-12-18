@@ -26,11 +26,16 @@ câmera na cidade escolhida (ou na mais populosa) e conduz o jogador da
 Assembleia à visualização somente leitura das zonas; esse modo mostra apenas
 as zonas da cidade selecionada e, ao fechar, retorna o zoom à Assembleia. A
 visualização não altera as zonas nem requer permissão de gestão; edição continua
-no fluxo existente da prefeitura. A validação do jogo e a persistência das
-construções continuam sob responsabilidade do servidor. As quatro ilustrações
-do personagem são servidas de `public/tutorial/`. O índice e o estado do
-tutorial (em andamento, pausado, dispensado ou concluído) são armazenados no
-`localStorage`, com chave separada por conta, sem alterar banco ou API.
+no fluxo existente da prefeitura. Durante o posicionamento, o mapa não é
+escurecido e a câmera procura espaços rurais e urbanos livres, próximos da
+Assembleia e do Armazém, usando as regras compartilhadas de posicionamento. A
+etapa da residência orienta a configuração de funcionários, a contratação
+diária às 12:00 e o timer de conclusão. A zona urbana usa azul royal saturado
+para se distinguir da água. A validação do jogo e a persistência das construções
+continuam sob responsabilidade do servidor. As quatro ilustrações do personagem
+são servidas de `public/tutorial/`. O índice e o estado do tutorial (em
+andamento, pausado, dispensado ou concluído) são armazenados no `localStorage`,
+com chave separada por conta, sem alterar banco ou API.
 
 Os parâmetros de custos, capacidades, estoques, receitas de produção e taxas de
 venda são definidos nos arquivos de `config/construcoes/` e validados pelo
@@ -427,6 +432,7 @@ Os comandos de npm devem ser executados nessa pasta.
 | `src/components/ConstructionBar.tsx` | Barra inferior de categorias; a seleção abre o catálogo de construções no painel lateral direito. |
 | `src/components/CityAssemblyModal.tsx` | Informações da cidade, visualização pública das zonas, arrecadação anual de impostos, mandato, candidaturas, votação e acesso do prefeito à conta municipal. |
 | `src/components/NewPlayerTutorial.tsx` | Diálogo e destaques do tutorial; avança com ações do jogador, incluindo seleção da Assembleia e abertura/fechamento do mapa de zonas. |
+| `src/utils/tutorialPlacement.ts` | Busca posições livres para construções do tutorial, reaproveitando as validações compartilhadas de zona, terreno, estrada e colisão. |
 | `src/components/WarehousePanel.tsx` | Produtos e estoque de armazéns e silos, com custo estimado unitário; tooltip nos ícones mostra peso e volume unitários e totais. |
 | `src/types/city.ts` | Tipos, dimensões e regras geométricas de cidades/Assembleias. |
 | `src/types/municipality.ts` | Calendário eleitoral sincronizado, regras de elegibilidade e tipos da governança municipal. |

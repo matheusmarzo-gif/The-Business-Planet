@@ -10,11 +10,17 @@ Novos jogadores podem seguir o tutorial interativo guiado pelo Téo, que destaca
 controles e construções enquanto apresenta a Assembleia, a visualização das
 zonas urbanas e rurais, estradas, armazéns, moradias, produção e comércio. O
 tutorial pode ser pausado, retomado ou dispensado; seu progresso é salvo
-localmente por conta neste navegador. Durante o posicionamento, o mapa permanece
-sem escurecimento e o Téo centraliza áreas livres e válidas para o Armazém e a
-primeira residência. A orientação da residência explica Work Points, vagas,
-contratação diária às 12:00 e o timer da obra. As zonas urbanas usam um azul
-royal mais saturado para se distinguirem melhor da água.
+localmente por conta neste navegador, inclusive ao fechar e abrir o jogo. Durante
+o posicionamento, o mapa permanece sem escurecimento; o Téo centraliza footprints
+livres e válidos para o Armazém, residência, Chácaras e Casas Rurais. Depois de
+posicionar o Armazém, o tutorial orienta a selecionar o prédio e mostrar sua
+zona de influência antes de conferir os materiais. A orientação da residência
+explica Work Points, vagas, contratação diária às 12:00 e o timer da obra. Se a
+contratação já tiver passado ou ainda for cedo, o tutorial continua e volta
+brevemente ao meio-dia para explicar os trabalhadores. Ele aguarda a conclusão
+da primeira Chácara antes da próxima e da segunda Casa Rural antes de concluir
+essa etapa. As zonas urbanas usam um azul royal mais saturado para se
+distinguirem melhor da água.
 
 O catálogo de construções inclui receitas industriais com custos de construção,
 capacidades de trabalhadores, estoques e insumos atualizados. Consumos

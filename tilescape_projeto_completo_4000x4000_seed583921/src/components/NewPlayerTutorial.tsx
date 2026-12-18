@@ -20,10 +20,13 @@ type TutorialCondition =
   | { kind: 'city-selected' }
   | { kind: 'city-zones-visible' }
   | { kind: 'city-zones-hidden' }
-  | { kind: 'road-mode' }
+  | { kind: 'road-ready' }
   | { kind: 'placement'; type: ResidenceType }
   | { kind: 'building'; type: ResidenceType; count: number }
+  | { kind: 'completed-building'; type: ResidenceType; count: number }
   | { kind: 'warehouse-open' }
+  | { kind: 'warehouse-selected' }
+  | { kind: 'warehouse-influence-visible' }
   | { kind: 'home-selected' }
   | { kind: 'home-workers-configured' }
   | { kind: 'home-worker-hired' }
@@ -49,6 +52,7 @@ type TutorialStep = {
   condition: TutorialCondition;
   pose: 'explain' | 'point' | 'celebrate';
   autoAdvance?: boolean;
+  allowSkip?: boolean;
 };
 
 export interface NewPlayerTutorialProgress {
@@ -62,19 +66,32 @@ export interface NewPlayerTutorialProgress {
   isBuildingPanelOpen: boolean;
   isConstructionDrawerOpen: boolean;
   isWarehouseOpen: boolean;
+  isInfluenceVisible: boolean;
   isLinkingWarehouse: boolean;
   isPlacingRoads: boolean;
+  hasRoadNextToAssembly: boolean;
   ownedBuildingCounts: Partial<Record<ResidenceType, number>>;
+  ownedCompletedBuildingCounts: Partial<Record<ResidenceType, number>>;
   hasLinkedChacara: boolean;
   hasLinkedRiceShop: boolean;
   isCitySelected: boolean;
   areCityZonesVisible: boolean;
+  worldTime: string | null;
+  deferredWorkforceExplanationAt: string | null;
+  tutorialPlacementFocusRect: {
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  } | null;
 }
 
 interface NewPlayerTutorialProps {
   stepIndex: number;
   progress: NewPlayerTutorialProgress;
   onStepChange: (stepIndex: number) => void;
+  onDeferWorkforceExplanation: (stepIndex: number, targetTime: string) => void;
+  onResolveDeferredWorkforceExplanation: () => void;
   onPause: () => void;
   onDismiss: () => void;
   onComplete: () => void;
@@ -142,8 +159,9 @@ const steps: TutorialStep[] = [
     hint:
       'Estradas novas precisam se ligar ortogonalmente à Assembleia ou a uma estrada já conectada. Para jogadores comuns, os primeiros tiles custam C$ 100 cada.',
     focus: { kind: 'selection', category: 'prefeitura', cardTarget: 'road-card' },
-    condition: { kind: 'road-mode' },
+    condition: { kind: 'road-ready' },
     pose: 'point',
+    autoAdvance: true,
   },
   {
     id: 'warehouse-choice',
@@ -155,6 +173,7 @@ const steps: TutorialStep[] = [
     focus: { kind: 'selection', category: 'industrias', cardTarget: 'building-warehouse' },
     condition: { kind: 'placement', type: 'warehouse' },
     pose: 'point',
+    autoAdvance: true,
   },
   {
     id: 'warehouse-place',
@@ -187,6 +206,7 @@ const steps: TutorialStep[] = [
     focus: { kind: 'selection', category: 'residencias', cardTarget: 'building-house_poor1' },
     condition: { kind: 'placement', type: 'house_poor1' },
     pose: 'point',
+    autoAdvance: true,
   },
   {
     id: 'simple-home-place',
@@ -209,6 +229,7 @@ const steps: TutorialStep[] = [
     focus: { kind: 'selection-scroll', category: 'residencias' },
     condition: { kind: 'placement', type: 'chacara' },
     pose: 'point',
+    autoAdvance: true,
   },
   {
     id: 'chacara-first',
@@ -231,6 +252,7 @@ const steps: TutorialStep[] = [
     focus: { kind: 'map' },
     condition: { kind: 'building', type: 'chacara', count: 2 },
     pose: 'point',
+    allowSkip: false,
   },
   {
     id: 'casa-rural-choice',
@@ -241,6 +263,7 @@ const steps: TutorialStep[] = [
     focus: { kind: 'selection', category: 'residencias', cardTarget: 'building-casa_rural' },
     condition: { kind: 'placement', type: 'casa_rural' },
     pose: 'point',
+    autoAdvance: true,
   },
   {
     id: 'casa-rural-first',
@@ -260,8 +283,9 @@ const steps: TutorialStep[] = [
       'Vamos colocar outra Casa Rural e experimentar Pedra. Alterar o produto descarta o estoque que já estiver guardado nela.',
     hint: 'Pedra exige mais Work Points por unidade do que Madeira.',
     focus: { kind: 'map' },
-    condition: { kind: 'building', type: 'casa_rural', count: 2 },
+    condition: { kind: 'completed-building', type: 'casa_rural', count: 2 },
     pose: 'point',
+    allowSkip: false,
   },
   {
     id: 'link-chacara',
@@ -355,14 +379,31 @@ function isConditionComplete(
       return progress.areCityZonesVisible;
     case 'city-zones-hidden':
       return !progress.areCityZonesVisible;
-    case 'road-mode':
-      return progress.isPlacingRoads;
+    case 'road-ready':
+      return progress.isPlacingRoads && progress.hasRoadNextToAssembly;
     case 'placement':
       return progress.placementType === condition.type;
     case 'building':
       return (progress.ownedBuildingCounts[condition.type] ?? 0) >= condition.count;
+    case 'completed-building':
+      return (
+        (progress.ownedCompletedBuildingCounts[condition.type] ?? 0) >=
+        condition.count
+      );
     case 'warehouse-open':
       return progress.isWarehouseOpen;
+    case 'warehouse-selected':
+      return (
+        progress.isBuildingPanelOpen &&
+        progress.selectedBuildingType === 'warehouse' &&
+        progress.selectedBuildingIsOwned
+      );
+    case 'warehouse-influence-visible':
+      return (
+        progress.selectedBuildingType === 'warehouse' &&
+        progress.selectedBuildingIsOwned &&
+        progress.isInfluenceVisible
+      );
     case 'home-selected':
       return (
         progress.isBuildingPanelOpen &&
@@ -390,10 +431,170 @@ function isConditionComplete(
   }
 }
 
+function getNextHiringNoon(worldTime: string | null): string | null {
+  if (!worldTime) return null;
+  const current = new Date(worldTime);
+  if (!Number.isFinite(current.getTime())) return null;
+  const nextNoon = new Date(current);
+  nextNoon.setUTCHours(12, 0, 0, 0);
+  if (nextNoon.getTime() <= current.getTime()) {
+    nextNoon.setUTCDate(nextNoon.getUTCDate() + 1);
+  }
+  return nextNoon.toISOString();
+}
+
+const deferredWorkforceExplanationStep: TutorialStep = {
+  id: 'deferred-workforce-explanation',
+  title: 'Contratação ao meio-dia',
+  dialogue:
+    'Chegou a hora da contratação diária! Às 12:00 o jogo distribui trabalhadores para as vagas. Quando forem contratados, eles geram Work Points e a obra pode avançar.',
+  hint:
+    'Se ninguém for contratado, confira o salário, as vagas e as condições da cidade. O timer aparece acima da construção quando ela recebe funcionários.',
+  focus: { kind: 'fixed', target: 'game-clock' },
+  condition: { kind: 'always' },
+  pose: 'explain',
+};
+
 function getCurrentStep(
   step: TutorialStep,
   progress: NewPlayerTutorialProgress,
 ): TutorialStep {
+  if (
+    step.id === 'warehouse-place' &&
+    (progress.ownedBuildingCounts.warehouse ?? 0) > 0
+  ) {
+    if (!isConditionComplete({ kind: 'warehouse-selected' }, progress)) {
+      return {
+        ...step,
+        id: 'warehouse-influence-select',
+        title: 'Veja o alcance do Armazém',
+        dialogue:
+          'O Armazém está pronto. Clique nele para abrir o painel de informações; vamos conferir até onde ele consegue transportar insumos.',
+        hint: 'O painel de construções será fechado para mostrar as informações do Armazém.',
+        focus: { kind: 'map' },
+        condition: { kind: 'warehouse-selected' },
+        pose: 'point',
+      };
+    }
+
+    if (!progress.isInfluenceVisible) {
+      return {
+        ...step,
+        id: 'warehouse-influence-button',
+        title: 'Mostrar a zona de influência',
+        dialogue:
+          'Clique em Ver Influência para verificar em qual região o Armazém poderá transportar insumos.',
+        focus: { kind: 'fixed', target: 'warehouse-influence-button' },
+        condition: { kind: 'warehouse-influence-visible' },
+        pose: 'point',
+      };
+    }
+
+    return {
+      ...step,
+      id: 'warehouse-influence-explained',
+      title: 'Entenda o alcance do Armazém',
+      dialogue:
+        'A área dourada mostra a zona de influência do Armazém. Construções dentro dela podem participar do transporte, conforme o estoque disponível e os Work Points.',
+      hint: 'Quando terminar, continue para conferir os materiais iniciais.',
+      focus: { kind: 'map' },
+      condition: { kind: 'always' },
+      pose: 'explain',
+    };
+  }
+
+  if (step.id === 'chacara-second') {
+    const chacaraCount = progress.ownedBuildingCounts.chacara ?? 0;
+    const completedChacaraCount =
+      progress.ownedCompletedBuildingCounts.chacara ?? 0;
+    if (completedChacaraCount === 0) {
+      return {
+        ...step,
+        id: 'chacara-first-wait',
+        title: 'Aguarde a primeira Chácara',
+        dialogue:
+          'Vamos esperar a primeira Chácara terminar a obra antes de iniciar outra. Você pode acompanhar o progresso no mapa.',
+        hint: 'A produção também depende de funcionários e Work Points.',
+        focus: { kind: 'map' },
+        condition: { kind: 'completed-building', type: 'chacara', count: 1 },
+        allowSkip: false,
+        pose: 'explain',
+      };
+    }
+    if (chacaraCount < 2 && progress.placementType !== 'chacara') {
+      return {
+        ...step,
+        id: 'chacara-second-choice',
+        title: 'Escolha a segunda Chácara',
+        dialogue:
+          'A primeira Chácara está concluída. Escolha Residências e selecione outra Chácara para experimentar uma segunda produção.',
+        focus: { kind: 'selection-scroll', category: 'residencias' },
+        condition: { kind: 'placement', type: 'chacara' },
+        allowSkip: false,
+        pose: 'point',
+      };
+    }
+    if (chacaraCount < 2) {
+      return {
+        ...step,
+        id: 'chacara-second-place',
+        title: 'Posicione a segunda Chácara',
+        dialogue:
+          'Escolha um espaço rural livre, dentro da zona amarela e ao lado de uma estrada. Mantemos a Chácara perto do Armazém.',
+        focus: { kind: 'map' },
+        condition: { kind: 'building', type: 'chacara', count: 2 },
+        allowSkip: false,
+        pose: 'point',
+      };
+    }
+  }
+
+  if (step.id === 'casa-rural-second') {
+    const casaRuralCount = progress.ownedBuildingCounts.casa_rural ?? 0;
+    const completedCasaRuralCount =
+      progress.ownedCompletedBuildingCounts.casa_rural ?? 0;
+    if (casaRuralCount < 2 && progress.placementType !== 'casa_rural') {
+      return {
+        ...step,
+        id: 'casa-rural-second-choice',
+        title: 'Escolha a segunda Casa Rural',
+        dialogue:
+          'Escolha Residências e selecione Casa Rural para começar a segunda construção.',
+        focus: { kind: 'selection', category: 'residencias', cardTarget: 'building-casa_rural' },
+        condition: { kind: 'placement', type: 'casa_rural' },
+        allowSkip: false,
+        pose: 'point',
+      };
+    }
+    if (casaRuralCount < 2) {
+      return {
+        ...step,
+        id: 'casa-rural-second-place',
+        title: 'Posicione a segunda Casa Rural',
+        dialogue:
+          'Centralizamos em um espaço rural livre. Posicione a casa inteira dentro da zona amarela e ao lado de uma estrada.',
+        focus: { kind: 'map' },
+        condition: { kind: 'building', type: 'casa_rural', count: 2 },
+        allowSkip: false,
+        pose: 'point',
+      };
+    }
+    if (completedCasaRuralCount < 2) {
+      return {
+        ...step,
+        id: 'casa-rural-second-wait',
+        title: 'Aguarde a segunda Casa Rural',
+        dialogue:
+          'A segunda Casa Rural já está no mapa. O passo seguinte só será liberado quando esta obra terminar.',
+        hint: 'Acompanhe o timer acima da construção; ele muda conforme os Work Points gerados.',
+        focus: { kind: 'map' },
+        condition: { kind: 'completed-building', type: 'casa_rural', count: 2 },
+        allowSkip: false,
+        pose: 'explain',
+      };
+    }
+  }
+
   if (
     step.id !== 'simple-home-place' ||
     (progress.ownedBuildingCounts.house_poor1 ?? 0) === 0
@@ -440,6 +641,39 @@ function getCurrentStep(
     progress.selectedBuildingStatus === 'under_construction' &&
     progress.selectedBuildingEmployed === 0
   ) {
+    const worldTime = progress.worldTime ? new Date(progress.worldTime) : null;
+    const worldHour = worldTime && Number.isFinite(worldTime.getTime())
+      ? worldTime.getUTCHours()
+      : null;
+    const isAfterNoon =
+      worldTime !== null &&
+      worldHour === 12 &&
+      (worldTime.getUTCMinutes() > 0 ||
+        worldTime.getUTCSeconds() > 0 ||
+        worldTime.getUTCMilliseconds() > 0);
+    const outsideHiringWaitWindow =
+      worldHour !== null &&
+      (worldHour < 10 ||
+        worldHour > 12 ||
+        isAfterNoon);
+    if (outsideHiringWaitWindow) {
+      const alreadyPastNoon =
+        worldHour !== null && (worldHour > 12 || isAfterNoon);
+      return {
+        ...step,
+        id: 'simple-home-hiring-deferred',
+        title: 'Continue por enquanto',
+        dialogue: alreadyPastNoon
+          ? 'A contratação deste dia já passou. Vamos seguir para a Chácara; quando chegar o próximo meio-dia, volto brevemente para explicar os trabalhadores.'
+          : 'Ainda é cedo para a contratação. Vamos seguir para a Chácara; quando o relógio chegar às 12:00, volto brevemente para explicar os trabalhadores.',
+        hint:
+          'Você poderá continuar o tutorial sem esperar. A explicação dos funcionários aparecerá no próximo meio-dia do jogo.',
+        focus: { kind: 'fixed', target: 'game-clock' },
+        condition: { kind: 'always' },
+        pose: 'explain',
+      };
+    }
+
     return {
       ...step,
       id: 'simple-home-hiring',
@@ -476,7 +710,7 @@ function getFocusTarget(
     case 'none':
       return null;
     case 'map':
-      return 'map-center';
+      return progress.placementType ? 'placement-footprint' : 'map-center';
     case 'selection':
       return progress.activeCategory === focus.category &&
         progress.isConstructionDrawerOpen
@@ -501,8 +735,17 @@ function getFocusTarget(
   }
 }
 
-function measureFocus(target: string | null): DOMRect | null {
+function measureFocus(
+  target: string | null,
+  progress: NewPlayerTutorialProgress,
+): DOMRect | null {
   if (!target) return null;
+  if (target === 'placement-footprint') {
+    const footprint = progress.tutorialPlacementFocusRect;
+    return footprint
+      ? new DOMRect(footprint.left, footprint.top, footprint.width, footprint.height)
+      : null;
+  }
   if (target === 'map-center') {
     const map = document.querySelector<HTMLElement>('[data-tutorial-map]');
     if (!map) return null;
@@ -534,6 +777,8 @@ export default function NewPlayerTutorial({
   stepIndex,
   progress,
   onStepChange,
+  onDeferWorkforceExplanation,
+  onResolveDeferredWorkforceExplanation,
   onPause,
   onDismiss,
   onComplete,
@@ -544,13 +789,21 @@ export default function NewPlayerTutorial({
     height: window.innerHeight,
   });
   const previousStepConditionsRef = useRef(new Map<string, boolean>());
-  const step = getCurrentStep(
+  const currentStep = getCurrentStep(
     steps[Math.max(0, Math.min(stepIndex, steps.length - 1))],
     progress,
   );
+  const deferredWorkforceExplanationReady =
+    progress.deferredWorkforceExplanationAt !== null &&
+    progress.worldTime !== null &&
+    Date.parse(progress.worldTime) >=
+      Date.parse(progress.deferredWorkforceExplanationAt);
+  const step = deferredWorkforceExplanationReady
+    ? deferredWorkforceExplanationStep
+    : currentStep;
   const focusTarget = getFocusTarget(step.focus, progress);
   const isComplete = isConditionComplete(step.condition, progress);
-  const isLastStep = stepIndex >= steps.length - 1;
+  const isLastStep = !deferredWorkforceExplanationReady && stepIndex >= steps.length - 1;
   const stepNumber = Math.min(stepIndex + 1, steps.length);
   const showScrollCue =
     step.id === 'chacara-choice' &&
@@ -569,7 +822,7 @@ export default function NewPlayerTutorial({
       window.cancelAnimationFrame(frame);
       frame = window.requestAnimationFrame(() => {
         setViewport({ width: window.innerWidth, height: window.innerHeight });
-        setFocusRect(measureFocus(focusTarget));
+        setFocusRect(measureFocus(focusTarget, progress));
       });
     };
 
@@ -590,10 +843,15 @@ export default function NewPlayerTutorial({
       window.removeEventListener('scroll', updateFocus, true);
       observer.disconnect();
     };
-  }, [focusTarget]);
+  }, [focusTarget, progress.tutorialPlacementFocusRect]);
 
   useEffect(() => {
-    if (step.id !== 'simple-home-workers') return;
+    if (
+      step.id !== 'simple-home-workers' &&
+      step.id !== 'warehouse-influence-button'
+    ) {
+      return;
+    }
     document
       .querySelector<HTMLElement>(
         `[data-tutorial-target="${focusTarget}"]`,
@@ -610,6 +868,17 @@ export default function NewPlayerTutorial({
   }, [onPause]);
 
   const advance = () => {
+    if (deferredWorkforceExplanationReady) {
+      onResolveDeferredWorkforceExplanation();
+      return;
+    }
+    if (step.id === 'simple-home-hiring-deferred') {
+      const targetTime = getNextHiringNoon(progress.worldTime);
+      if (targetTime) {
+        onDeferWorkforceExplanation(stepIndex + 1, targetTime);
+        return;
+      }
+    }
     if (isLastStep) {
       onComplete();
     } else {
@@ -623,7 +892,10 @@ export default function NewPlayerTutorial({
     if (step.autoAdvance && isComplete && !wasComplete) advance();
   }, [isComplete, onComplete, onStepChange, step.autoAdvance, stepIndex]);
 
-  const back = () => onStepChange(Math.max(0, stepIndex - 1));
+  const back = () => {
+    if (deferredWorkforceExplanationReady) return;
+    onStepChange(Math.max(0, stepIndex - 1));
+  };
   const showRight = focusRect !== null && focusRect.left + focusRect.width / 2 < viewport.width / 2;
 
   return createPortal(
@@ -713,7 +985,9 @@ export default function NewPlayerTutorial({
           />
           <div className="tutorial-copy">
             <div className="tutorial-progress-label">
-              PASSO {stepNumber} DE {steps.length}
+              {deferredWorkforceExplanationReady
+                ? 'LEMBRETE · PASSO 11'
+                : `PASSO ${stepNumber} DE ${steps.length}`}
             </div>
             <h2>{step.title}</h2>
             <p>{step.dialogue}</p>
@@ -737,11 +1011,11 @@ export default function NewPlayerTutorial({
             className="tutorial-secondary"
             type="button"
             onClick={back}
-            disabled={stepIndex === 0}
+            disabled={stepIndex === 0 || deferredWorkforceExplanationReady}
           >
             <ChevronLeft size={16} /> Voltar
           </button>
-          {!isComplete && (
+          {!isComplete && step.allowSkip !== false && (
             <button className="tutorial-secondary tutorial-skip" type="button" onClick={advance}>
               Fazer depois
             </button>
@@ -752,7 +1026,12 @@ export default function NewPlayerTutorial({
             onClick={advance}
             disabled={!isComplete}
           >
-            {isLastStep ? 'Concluir' : 'Continuar'} <ChevronRight size={16} />
+            {deferredWorkforceExplanationReady
+              ? 'Entendi'
+              : isLastStep
+                ? 'Concluir'
+                : 'Continuar'}{' '}
+            <ChevronRight size={16} />
           </button>
         </footer>
         <div className="tutorial-progress-track" aria-hidden="true">

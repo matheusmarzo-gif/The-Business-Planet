@@ -102,6 +102,7 @@ import {
 import type { RoadPlacementError, RoadPosition, RoadTile } from './types/road';
 import { TileInfo } from './types/map';
 import { formatMoney, RESET_BALANCE, STARTING_BALANCE } from './types/wallet';
+import { hasRoadConnectedToAssembly } from './types/road';
 import type {
   StockCapacityKey,
   StockCapacityUpgradeQuote,
@@ -157,9 +158,18 @@ const CATEGORY_LABELS: Record<ConstructionCategory, string> = {
   industrias: 'Indústrias',
   prefeitura: 'Prefeitura',
 };
+const TUTORIAL_PLACEMENT_TYPE_BY_STEP: Partial<Record<number, ResidenceType>> = {
+  7: 'warehouse',
+  10: 'house_poor1',
+  12: 'chacara',
+  13: 'chacara',
+  15: 'casa_rural',
+  16: 'casa_rural',
+};
 type TutorialProgressRecord = {
   status: 'in-progress' | 'paused' | 'dismissed' | 'completed';
   stepIndex: number;
+  deferredWorkforceExplanationAt: string | null;
 };
 
 function getTutorialProgressKey(email: string): string {
@@ -189,12 +199,23 @@ function readTutorialProgress(key: string): TutorialProgressRecord | null {
     ) {
       return null;
     }
+    let deferredWorkforceExplanationAt: string | null = null;
+    if ('deferredWorkforceExplanationAt' in parsed) {
+      if (typeof parsed.deferredWorkforceExplanationAt === 'string') {
+        const deferredTime = Date.parse(parsed.deferredWorkforceExplanationAt);
+        if (!Number.isFinite(deferredTime)) return null;
+        deferredWorkforceExplanationAt = new Date(deferredTime).toISOString();
+      } else if (parsed.deferredWorkforceExplanationAt !== null) {
+        return null;
+      }
+    }
     const progress = {
       status: parsed.status as TutorialProgressRecord['status'],
       stepIndex:
         Number(parsed.stepIndex) > 1 && migratedFromPreviousVersion
           ? Number(parsed.stepIndex) + 3
           : Number(parsed.stepIndex),
+      deferredWorkforceExplanationAt,
     };
     if (migratedFromPreviousVersion) {
       try {
@@ -655,6 +676,10 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   const [isSavingZones, setIsSavingZones] = useState(false);
   const [isPlacingCity, setIsPlacingCity] = useState(false);
   const [residencePlacementType, setResidencePlacementType] = useState<ResidenceType | null>(null);
+  const [tutorialPlacementFocus, setTutorialPlacementFocus] = useState<{
+    position: RoadPosition;
+    type: ResidenceType;
+  } | null>(null);
   const [residencePlacementMessage, setResidencePlacementMessage] = useState('');
   const [constructionMessage, setConstructionMessage] = useState('');
   const [cityPlacementMessage, setCityPlacementMessage] = useState('');
@@ -967,7 +992,11 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
         if (!canUseMasterTools) {
           setTutorialStepIndex(0);
           setIsTutorialOpen(true);
-          persistTutorialProgress({ status: 'in-progress', stepIndex: 0 });
+          persistTutorialProgress({
+            status: 'in-progress',
+            stepIndex: 0,
+            deferredWorkforceExplanationAt: null,
+          });
         }
         setResetMessage(
           canUseMasterTools
@@ -1171,7 +1200,11 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
 
     setTutorialStepIndex(0);
     setIsTutorialOpen(true);
-    persistTutorialProgress({ status: 'in-progress', stepIndex: 0 });
+    persistTutorialProgress({
+      status: 'in-progress',
+      stepIndex: 0,
+      deferredWorkforceExplanationAt: null,
+    });
   }, [
     activeMunicipalityId,
     hasLoadedCityBuildings,
@@ -1499,6 +1532,54 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
             ownedWarehouseIds.has(warehouseId),
           ),
       );
+    const ownedCompletedBuildingCounts = tutorialOwnedFullBuildings.reduce<
+      Partial<Record<ResidenceType, number>>
+    >((counts, building) => {
+      if (building.status === 'completed') {
+        counts[building.type] = (counts[building.type] ?? 0) + 1;
+      }
+      return counts;
+    }, {});
+    const availableCities = visibleCities.filter(
+      (city) => !city.id.startsWith('pending-'),
+    );
+    const tutorialCity =
+      availableCities.find((city) => city.id === selectedCity?.id) ??
+      availableCities.find((city) => city.id === activeMunicipalityId) ??
+      availableCities.find((city) => city.id === preferredCity?.id) ??
+      availableCities.reduce<CityAssembly | null>(
+        (current, city) =>
+          current === null ||
+          city.population > current.population ||
+          (city.population === current.population &&
+            city.id.localeCompare(current.id) < 0)
+            ? city
+            : current,
+        null,
+      );
+    const stage = worldStageRef.current;
+    const tilePixels = BASE_TILE_SIZE * camera.zoom;
+    const definition = tutorialPlacementFocus
+      ? RESIDENCES[tutorialPlacementFocus.type]
+      : null;
+    const tutorialPlacementFocusRect =
+      stage && tutorialPlacementFocus && definition
+        ? (() => {
+            const bounds = stage.getBoundingClientRect();
+            return {
+              left:
+                bounds.left +
+                camera.x +
+                tutorialPlacementFocus.position.x * tilePixels,
+              top:
+                bounds.top +
+                camera.y +
+                tutorialPlacementFocus.position.y * tilePixels,
+              width: definition.width * tilePixels,
+              height: definition.height * tilePixels,
+            };
+          })()
+        : null;
 
     return {
       activeCategory,
@@ -1511,22 +1592,38 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       isBuildingPanelOpen: selectedResidence !== null,
       isConstructionDrawerOpen: activeCategory !== null,
       isWarehouseOpen,
+      isInfluenceVisible: showInfluence,
       isLinkingWarehouse: linkingFromId !== null,
       isPlacingRoads,
+      hasRoadNextToAssembly:
+        isPlacingRoads &&
+        (tutorialCity ? hasRoadConnectedToAssembly(tutorialCity, visibleRoads) : false),
       ownedBuildingCounts,
+      ownedCompletedBuildingCounts,
       hasLinkedChacara: hasLinkedBuilding('chacara'),
       hasLinkedRiceShop: hasLinkedBuilding('shop_rice'),
       isCitySelected: isCityModalOpen && selectedCity !== null,
       areCityZonesVisible: zoneViewCityId !== null,
+      worldTime: gameTime?.toISOString() ?? null,
+      deferredWorkforceExplanationAt:
+        savedTutorialProgress?.deferredWorkforceExplanationAt ?? null,
+      tutorialPlacementFocusRect,
     };
   }, [
     activeCategory,
+    activeMunicipalityId,
+    camera,
+    gameTime,
     isCityModalOpen,
     isPlacingRoads,
     isWarehouseOpen,
     linkingFromId,
+    preferredCity?.id,
     residencePlacementType,
+    savedTutorialProgress?.deferredWorkforceExplanationAt,
     selectedCity?.id,
+    showInfluence,
+    tutorialPlacementFocus,
     selectedResidence?.employed,
     selectedResidence?.id,
     selectedResidence?.isOwnedByCurrentUser,
@@ -1535,27 +1632,23 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     selectedResidence?.type,
     tutorialOwnedBuildings,
     tutorialOwnedFullBuildings,
+    visibleCities,
+    visibleRoads,
     zoneViewCityId,
   ]);
 
   useEffect(() => {
-    const type =
-      tutorialStepIndex === 7
-        ? 'warehouse'
-        : tutorialStepIndex === 10
-          ? 'house_poor1'
-          : null;
+    const type = TUTORIAL_PLACEMENT_TYPE_BY_STEP[tutorialStepIndex] ?? null;
     if (
       !isTutorialOpen ||
       !type ||
       residencePlacementType !== type
     ) {
       tutorialPlacementFocusKeyRef.current = null;
+      setTutorialPlacementFocus((current) => (current ? null : current));
       return;
     }
 
-    const focusKey = `${tutorialStepIndex}:${type}`;
-    if (tutorialPlacementFocusKeyRef.current === focusKey) return;
     if (!selectedCity && !activeMunicipalityId && !hasLoadedPreferredCity) return;
 
     const availableCities = visibleCities.filter(
@@ -1577,13 +1670,23 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       availableCities.find((item) => item.id === preferredCity?.id) ??
       mostPopulatedCity;
     if (!city) return;
+    const focusKey = `${tutorialStepIndex}:${type}:${city.id}`;
+    if (tutorialPlacementFocusKeyRef.current === focusKey) return;
 
     let anchor = { x: city.centerX, y: city.centerY };
-    if (type === 'house_poor1') {
-      const warehouse = tutorialOwnedFullBuildings
+    const anchorType =
+      type === 'house_poor1' ||
+      (type === 'chacara' && tutorialStepIndex === 12) ||
+      (type === 'casa_rural' && tutorialStepIndex === 15)
+        ? 'warehouse'
+        : type === 'chacara' || type === 'casa_rural'
+          ? type
+          : null;
+    if (anchorType) {
+      const anchorBuilding = tutorialOwnedFullBuildings
         .filter(
           (building) =>
-            building.type === 'warehouse' && building.cityId === city.id,
+            building.type === anchorType && building.cityId === city.id,
         )
         .sort(
           (first, second) =>
@@ -1596,11 +1699,12 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
               second.y + RESIDENCES[second.type].height / 2 - city.centerY,
             ),
         )[0];
-      if (!warehouse) return;
-      anchor = {
-        x: warehouse.x + RESIDENCES.warehouse.width / 2,
-        y: warehouse.y + RESIDENCES.warehouse.height / 2,
-      };
+      if (anchorBuilding) {
+        anchor = {
+          x: anchorBuilding.x + RESIDENCES[anchorType].width / 2,
+          y: anchorBuilding.y + RESIDENCES[anchorType].height / 2,
+        };
+      }
     }
 
     const position = findTutorialPlacementPosition(
@@ -1613,9 +1717,13 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       generator.config,
       anchor,
     );
-    if (!position) return;
+    if (!position) {
+      setTutorialPlacementFocus((current) => (current ? null : current));
+      return;
+    }
 
     const definition = RESIDENCES[type];
+    setTutorialPlacementFocus({ position, type });
     focusLocationOnMap(
       position.x + definition.width / 2,
       position.y + definition.height / 2,
@@ -3263,6 +3371,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     setIsPlacingRoads(false);
     setSelectedResidenceId(null);
     setIsWarehouseOpen(false);
+    setShowInfluence(false);
     setActiveCategory(
       isTutorialOpen ? null : KIND_CATEGORY[RESIDENCES[type].kind],
     );
@@ -3680,13 +3789,18 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   const startTutorial = () => {
     const shouldResume =
       savedTutorialProgress?.status === 'paused' ||
-      savedTutorialProgress?.status === 'in-progress';
+      savedTutorialProgress?.status === 'in-progress' ||
+      savedTutorialProgress?.status === 'dismissed';
     const nextStepIndex = shouldResume ? savedTutorialProgress.stepIndex : 0;
+    const deferredWorkforceExplanationAt = shouldResume
+      ? savedTutorialProgress.deferredWorkforceExplanationAt
+      : null;
     setTutorialStepIndex(nextStepIndex);
     setIsTutorialOpen(true);
     persistTutorialProgress({
       status: 'in-progress',
       stepIndex: nextStepIndex,
+      deferredWorkforceExplanationAt,
     });
   };
   const pauseTutorial = () => {
@@ -3694,6 +3808,8 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     persistTutorialProgress({
       status: 'paused',
       stepIndex: tutorialStepIndex,
+      deferredWorkforceExplanationAt:
+        savedTutorialProgress?.deferredWorkforceExplanationAt ?? null,
     });
   };
   const dismissTutorial = () => {
@@ -3701,6 +3817,8 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     persistTutorialProgress({
       status: 'dismissed',
       stepIndex: tutorialStepIndex,
+      deferredWorkforceExplanationAt:
+        savedTutorialProgress?.deferredWorkforceExplanationAt ?? null,
     });
   };
   const completeTutorial = () => {
@@ -3708,6 +3826,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     persistTutorialProgress({
       status: 'completed',
       stepIndex: tutorialStepIndex,
+      deferredWorkforceExplanationAt: null,
     });
   };
 
@@ -3732,13 +3851,15 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
             onClick={startTutorial}
             aria-label={
               savedTutorialProgress?.status === 'paused' ||
-              savedTutorialProgress?.status === 'in-progress'
+              savedTutorialProgress?.status === 'in-progress' ||
+              savedTutorialProgress?.status === 'dismissed'
                 ? 'Retomar tutorial'
                 : 'Iniciar tutorial'
             }
           >
-            {savedTutorialProgress?.status === 'paused' ||
-            savedTutorialProgress?.status === 'in-progress'
+            {            savedTutorialProgress?.status === 'paused' ||
+            savedTutorialProgress?.status === 'in-progress' ||
+            savedTutorialProgress?.status === 'dismissed'
               ? 'Tutorial · Retomar'
               : 'Tutorial'}
           </button>
@@ -4574,7 +4695,27 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
           progress={tutorialProgress}
           onStepChange={(stepIndex) => {
             setTutorialStepIndex(stepIndex);
-            persistTutorialProgress({ status: 'in-progress', stepIndex });
+            persistTutorialProgress({
+              status: 'in-progress',
+              stepIndex,
+              deferredWorkforceExplanationAt:
+                savedTutorialProgress?.deferredWorkforceExplanationAt ?? null,
+            });
+          }}
+          onDeferWorkforceExplanation={(stepIndex, targetTime) => {
+            setTutorialStepIndex(stepIndex);
+            persistTutorialProgress({
+              status: 'in-progress',
+              stepIndex,
+              deferredWorkforceExplanationAt: targetTime,
+            });
+          }}
+          onResolveDeferredWorkforceExplanation={() => {
+            persistTutorialProgress({
+              status: 'in-progress',
+              stepIndex: tutorialStepIndex,
+              deferredWorkforceExplanationAt: null,
+            });
           }}
           onPause={pauseTutorial}
           onDismiss={dismissTutorial}

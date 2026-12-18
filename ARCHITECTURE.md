@@ -35,8 +35,19 @@ para se distinguir da água. A validação do jogo e a persistência das constru
 continuam sob responsabilidade do servidor. As quatro ilustrações do personagem
 são servidas de `public/tutorial/`. O índice e o estado do tutorial (em
 andamento, pausado, dispensado ou concluído) são armazenados no `localStorage`,
-com chave separada por conta, sem alterar banco ou API. Ao resetar a conta, o
-cliente reinicia o progresso local e abre o tutorial desde o primeiro passo.
+com chave separada por conta, sem alterar banco ou API; dispensar e reabrir
+retoma o passo salvo. Se a explicação de contratação precisar ser adiada para o
+próximo meio-dia, o instante-alvo também é salvo localmente e a fala interrompe
+brevemente a etapa atual, retornando ao mesmo passo após ser reconhecida. A
+checagem de estrada do tutorial usa a rede conectada à Assembleia da cidade
+escolhida (ou da mais populosa) e avança automaticamente quando encontra uma
+estrada válida. Após posicionar o Armazém, o tutorial pede para selecioná-lo e
+mostrar sua zona de influência antes de seguir aos materiais. A câmera encontra
+footprints válidos para cada etapa de construção, e o foco do footprint respeita
+o retângulo real da construção. A primeira Chácara precisa concluir antes da
+segunda escolha; a etapa final da segunda Casa Rural aguarda a conclusão das
+duas obras. Ao resetar a conta, o cliente reinicia o progresso local, limpa o
+lembrete pendente e abre o tutorial desde o primeiro passo.
 
 Os parâmetros de custos, capacidades, estoques, receitas de produção e taxas de
 venda são definidos nos arquivos de `config/construcoes/` e validados pelo

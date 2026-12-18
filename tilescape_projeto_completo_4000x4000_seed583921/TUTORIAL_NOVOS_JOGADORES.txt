@@ -1,6 +1,36 @@
 VALDORA — ROTEIRO DE TUTORIAL PARA NOVOS JOGADORES
 Documento de roteiro e especificação do tutorial implementado
-Status: roteiro atualizado com a interação da Assembleia e a visualização das zonas
+Status: roteiro de referência; fluxo interativo implementado com 24 etapas-base
+
+COMPORTAMENTO IMPLEMENTADO — AJUSTES DO FLUXO
+========================================================================
+
+- As 24 etapas-base e seus índices são mantidos. Seleção, posicionamento e
+  espera pela conclusão podem aparecer como fases temporárias da mesma etapa,
+  sem alterar a numeração persistida.
+- O passo da estrada avança sozinho depois que o jogador ativa o modo de
+  estradas e a cidade do tutorial tem ao menos uma estrada conectada à
+  Assembleia.
+- Depois de posicionar o Armazém, Téo pede para selecioná-lo, fecha eventual
+  painel de construção e orienta o clique em "Ver influência". A zona dourada
+  deve ser observada antes de continuar para os materiais.
+- A prévia de foco usa o footprint válido calculado pelo jogo. No
+  posicionamento, o mapa não é escurecido e a câmera procura, na cidade do
+  tutorial, áreas livres dentro da zona exigida e junto à estrada. As Chácaras
+  e Casas Rurais seguintes são procuradas perto de construções anteriores do
+  mesmo tipo quando possível.
+- A primeira Chácara precisa concluir antes de aparecer a etapa da segunda.
+  A segunda Casa Rural impede avançar até que as duas Casas Rurais estejam
+  concluídas. Essas esperas não oferecem "Fazer depois".
+- Depois de configurar vagas na residência simples, a hora do jogo define o
+  fluxo: entre 10:00 e 12:00 o jogador pode aguardar a contratação; antes das
+  10:00 ou depois das 12:00, pode continuar para a Chácara. Nessa ramificação,
+  o instante do próximo meio-dia é salvo e Téo interrompe brevemente a etapa
+  atual para explicar contratação e Work Points, retornando ao mesmo passo
+  quando o jogador confirmar.
+- O passo salvo e o lembrete de meio-dia são persistidos no localStorage por
+  conta. Fechar o diálogo com X ("dispensar") e abrir o jogo novamente retoma
+  o tutorial; "Resetar conta" limpa o lembrete e volta ao primeiro passo.
 
 ========================================================================
 1. OBJETIVO E TOM
@@ -60,9 +90,11 @@ Composição:
 
 Controles do diálogo implementados:
 - "Continuar": avançar quando a ação exigida estiver concluída.
-- "Fazer depois": pular uma etapa quando ela não estiver concluída.
+- "Fazer depois": pular uma etapa comum quando ela não estiver concluída;
+  etapas de espera por construção não podem ser puladas.
 - "Uma dica": abrir uma explicação curta da regra.
-- "Pausar tutorial" e "Sair": pausar ou dispensar sem apagar o passo salvo.
+- "Pausar tutorial" e "Sair": pausar ou dispensar sem apagar o passo salvo;
+  em ambos os casos, reabrir continua do ponto salvo.
 - Ao concluir "Resetar conta", reabrir o tutorial no primeiro passo; pausar ou
   sair do tutorial, por si só, não deve zerar o progresso.
 - O tutorial não deve clicar, construir, gastar dinheiro ou escolher

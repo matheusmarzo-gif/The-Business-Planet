@@ -1059,7 +1059,12 @@ export default function ResidencePanel({
         </div>
       )}
       <div className="crop-panel">
-        <button type="button" aria-pressed={showInfluence} onClick={onToggleInfluence}>
+        <button
+          type="button"
+          data-tutorial-target="warehouse-influence-button"
+          aria-pressed={showInfluence}
+          onClick={onToggleInfluence}
+        >
           {showInfluence ? 'Ocultar influência' : 'Ver influência'}
         </button>
       </div>

@@ -157,6 +157,13 @@ function getRoadsConnectedToAssemblies(
   return connectedRoadsByCity;
 }
 
+export function hasRoadConnectedToAssembly(
+  city: Pick<CityAssembly, 'id' | 'centerX' | 'centerY'>,
+  roads: readonly RoadTile[],
+): boolean {
+  return (getRoadsConnectedToAssemblies([city], roads).get(city.id)?.size ?? 0) > 0;
+}
+
 export function getRoadConnectedBuildingIds(
   cities: readonly Pick<CityAssembly, 'id' | 'centerX' | 'centerY'>[],
   roads: readonly RoadTile[],

@@ -16636,7 +16636,7 @@ async function start() {
               source_stock_before, source_stock_after, destination_stock_before,
               destination_stock_after, reason)
            VALUES ($1, $2::date, $3, $4, $5, 'in', $6, $6, $7, 'manual_transfer',
-                   'warehouse_and_galpaos', $3, $4, $8, $9, $10, $10 + $6, NULL)`,
+                   'warehouse_and_galpaos', $3, $4, $8, $9, $10, $10::integer + $6::integer, NULL)`,
           [
             request.params.id,
             result.quote.day,

@@ -35,7 +35,8 @@ para se distinguir da água. A validação do jogo e a persistência das constru
 continuam sob responsabilidade do servidor. As quatro ilustrações do personagem
 são servidas de `public/tutorial/`. O índice e o estado do tutorial (em
 andamento, pausado, dispensado ou concluído) são armazenados no `localStorage`,
-com chave separada por conta, sem alterar banco ou API.
+com chave separada por conta, sem alterar banco ou API. Ao resetar a conta, o
+cliente reinicia o progresso local e abre o tutorial desde o primeiro passo.
 
 Os parâmetros de custos, capacidades, estoques, receitas de produção e taxas de
 venda são definidos nos arquivos de `config/construcoes/` e validados pelo
@@ -1641,7 +1642,7 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `POST /api/master/time-scale` | Master | `{ timeScale }` validado por `isValidTimeScale` (`src/types/worldClock.ts`: 15, 30, 60, 240); avança o relógio com a velocidade antiga, grava `world_state.time_scale` e republica o snapshot. |
 | `POST /api/master/grant-money` | Master | `{ amount }` (C$ 0,01 a C$ 1.000.000.000, com até duas casas decimais, `parseMasterGrant`) creditado na carteira do próprio Master; retorna `{ balance }`. |
 | `POST /api/master/reset` | Master | Exige `{ confirmReset: true }`; limpa os dados persistentes do mundo, reinicia o relógio, redefine as carteiras de todas as contas para C$ 75.000 e publica o novo estado. As contas/perfis de login permanecem. |
-| `POST /api/account/reset` | Jogador não-Master | Exige `{ confirmReset: true }`; apaga construções, estradas, históricos e progresso do jogador, redefine sua carteira para C$ 75.000 e publica as alterações. Residências ocupadas só são removidas se os moradores puderem ser realocados a casas concluídas de outros jogadores; sem capacidade livre, retorna `409 residents_need_housing`. A API recusa a conta Master. |
+| `POST /api/account/reset` | Jogador não-Master | Exige `{ confirmReset: true }`; apaga construções, estradas, históricos e progresso do jogador, redefine sua carteira para o saldo inicial de C$ 25.000 e publica as alterações. O cliente reinicia o tutorial local no primeiro passo. Residências ocupadas só são removidas se os moradores puderem ser realocados a casas concluídas de outros jogadores; sem capacidade livre, retorna `409 residents_need_housing`. A API recusa a conta Master. |
 | `POST /api/cities` | Master | Valida e cria Assembleia/cidade. |
 | `PATCH /api/cities/:id` | Master | Altera o nome de uma cidade. |
 | `PUT /api/cities/:id/zones` | Master ou prefeito ativo da cidade | Valida e substitui as regiões urbanas/rurais da cidade. |

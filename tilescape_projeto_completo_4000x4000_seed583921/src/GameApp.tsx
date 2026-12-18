@@ -101,7 +101,7 @@ import {
 } from './types/residence';
 import type { RoadPlacementError, RoadPosition, RoadTile } from './types/road';
 import { TileInfo } from './types/map';
-import { formatMoney, RESET_BALANCE } from './types/wallet';
+import { formatMoney, RESET_BALANCE, STARTING_BALANCE } from './types/wallet';
 import type {
   StockCapacityKey,
   StockCapacityUpgradeQuote,
@@ -946,8 +946,8 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   const resetGame = () => {
     if (activeMunicipalityId) return;
     const confirmation = canUseMasterTools
-      ? 'Você deseja realmente resetar? Isso apagará o mundo, todas as construções, estradas e históricos, redefinirá o relógio e colocará o saldo de todos os jogadores em C$ 75.000. As contas e os perfis de login serão mantidos.'
-      : 'Você deseja realmente resetar? Isso apagará todas as suas construções, estradas e históricos, e redefinirá seu saldo para C$ 75.000. Sua conta e seu perfil de login serão mantidos.';
+      ? `Você deseja realmente resetar? Isso apagará o mundo, todas as construções, estradas e históricos, redefinirá o relógio e colocará o saldo de todos os jogadores em ${formatMoney(RESET_BALANCE)}. As contas e os perfis de login serão mantidos.`
+      : `Você deseja realmente resetar? Isso apagará todas as suas construções, estradas e históricos, e redefinirá seu saldo para ${formatMoney(STARTING_BALANCE)}. Sua conta e seu perfil de login serão mantidos. O tutorial também voltará ao início.`;
     if (!window.confirm(confirmation)) return;
 
     setIsResetting(true);
@@ -964,10 +964,15 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       .then(({ balance: nextBalance }) => {
         setBalance(nextBalance);
         setSelectedResidenceId(null);
+        if (!canUseMasterTools) {
+          setTutorialStepIndex(0);
+          setIsTutorialOpen(true);
+          persistTutorialProgress({ status: 'in-progress', stepIndex: 0 });
+        }
         setResetMessage(
           canUseMasterTools
-            ? `Servidor resetado. Todos os jogadores receberam ${formatMoney(RESET_BALANCE)}.`
-            : `Conta resetada. Seu saldo agora é ${formatMoney(RESET_BALANCE)}.`,
+            ? `Servidor resetado. Todos os jogadores receberam ${formatMoney(nextBalance)}.`
+            : `Conta resetada. Seu saldo agora é ${formatMoney(nextBalance)}. O tutorial voltou ao início.`,
         );
       })
       .catch((error: unknown) => {

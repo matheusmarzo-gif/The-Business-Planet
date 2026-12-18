@@ -11793,7 +11793,7 @@ async function resetPlayerState(userId: string): Promise<{
       `INSERT INTO player_wallets (user_id, balance) VALUES ($1, $2)
        ON CONFLICT (user_id) DO UPDATE
        SET balance = EXCLUDED.balance, preferred_city_id = NULL`,
-      [userId, RESET_BALANCE],
+      [userId, STARTING_BALANCE],
     );
     await client.query('COMMIT');
     return {
@@ -20227,7 +20227,7 @@ async function start() {
           return;
         }
         response.json({
-          balance: RESET_BALANCE,
+          balance: STARTING_BALANCE,
           buildingsRemoved: result.buildingsRemoved,
           roadsRemoved: result.roadsRemoved,
         });

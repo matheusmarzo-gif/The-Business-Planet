@@ -63,6 +63,8 @@ Controles do diálogo implementados:
 - "Fazer depois": pular uma etapa quando ela não estiver concluída.
 - "Uma dica": abrir uma explicação curta da regra.
 - "Pausar tutorial" e "Sair": pausar ou dispensar sem apagar o passo salvo.
+- Ao concluir "Resetar conta", reabrir o tutorial no primeiro passo; pausar ou
+  sair do tutorial, por si só, não deve zerar o progresso.
 - O tutorial não deve clicar, construir, gastar dinheiro ou escolher
   configurações pelo jogador.
 

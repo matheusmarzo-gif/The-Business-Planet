@@ -214,7 +214,7 @@ const steps: TutorialStep[] = [
     dialogue:
       'Encontre um espaço inteiramente azul, em terra, sem sobrepor estrada ou prédio e com um lado junto à estrada. Mantenha-o perto do Armazém.',
     hint:
-      'Depois de posicionar a residência, vamos abrir seu painel, configurar funcionários e esperar a contratação diária das 12:00.',
+      'Depois de posicionar a residência, vamos abrir o painel, configurar funcionários e verificar se alguém é contratado na hora. Se ninguém entrar, seguimos conforme o horário da distribuição diária das 12:00.',
     focus: { kind: 'map' },
     condition: { kind: 'building', type: 'house_poor1', count: 1 },
     pose: 'point',
@@ -348,9 +348,9 @@ const steps: TutorialStep[] = [
     id: 'work-progress',
     title: 'As obras levam tempo',
     dialogue:
-      'As construções regulares avançam com Work Points gerados por funcionários. Abra uma obra para ver o progresso, as vagas e os empregados.',
+      'Enquanto estão em construção, os prédios recebem Work Points em quatro momentos do dia: 00:00, 06:00, 12:00 e 18:00. Cada checkpoint acrescenta 25% do ritmo diário da equipe. Abra uma obra para acompanhar o progresso, as vagas e os empregados.',
     hint:
-      'A contratação acontece no processamento diário. Se uma obra estiver parada por falta de trabalhadores, pause o tutorial e volte depois.',
+      'Ao iniciar uma obra ou ajustar as vagas e o salário, alguns trabalhadores podem ser contratados imediatamente. As vagas restantes ainda podem ser preenchidas na distribuição regular das 12:00. Se uma obra ficar parada, confira equipe e oferta salarial.',
     focus: { kind: 'map' },
     condition: { kind: 'always' },
     pose: 'explain',
@@ -449,9 +449,9 @@ const deferredWorkforceExplanationStep: TutorialStep = {
   id: 'deferred-workforce-explanation',
   title: 'Contratação ao meio-dia',
   dialogue:
-    'Chegou a hora da contratação diária! Às 12:00 o jogo distribui trabalhadores para as vagas. Quando forem contratados, eles geram Work Points e a obra pode avançar.',
+    'Chegou a rodada regular de contratação! Às 12:00, trabalhadores disponíveis podem preencher vagas que continuaram abertas. Ao serem contratados, eles geram Work Points para a obra.',
   hint:
-    'Se ninguém for contratado, confira o salário, as vagas e as condições da cidade. O timer aparece acima da construção quando ela recebe funcionários.',
+    'A obra recebe 25% dos Work Points diários às 00:00, 06:00, 12:00 e 18:00. Se ninguém for contratado, confira o salário, as vagas e a mão de obra da região.',
   focus: { kind: 'fixed', target: 'game-clock' },
   condition: { kind: 'always' },
   pose: 'explain',
@@ -710,7 +710,7 @@ function getCurrentStep(
       dialogue:
         'Esta primeira Residência simples precisa de 1.000 Work Points. Os funcionários geram esses pontos de acordo com jornada, saúde e técnica. No painel, peça 1 funcionário, confira o salário e a jornada e clique em Salvar.',
       hint:
-        'O número desejado abre vagas; a contratação não acontece imediatamente. A obra só progride quando houver funcionários.',
+        'Salvar abre as vagas. Alguns moradores ativos desempregados em até 60 tiles podem ser contratados imediatamente; o salário em relação às ofertas regionais influencia quantos. A cota é diária: só uma proposta que eleve o limite pode liberar um complemento; repetir ou reduzir a oferta não reinicia as contratações. Se ninguém entrar, a distribuição regular acontece às 12:00.',
       focus: { kind: 'fixed', target: 'building-workers-input' },
       condition: { kind: 'home-workers-configured' },
     };
@@ -743,10 +743,10 @@ function getCurrentStep(
         id: 'simple-home-hiring-deferred',
         title: 'Continue por enquanto',
         dialogue: alreadyPastNoon
-          ? 'A contratação deste dia já passou. Vamos seguir para a Chácara; quando chegar o próximo meio-dia, volto brevemente para explicar os trabalhadores.'
-          : 'Ainda é cedo para a contratação. Vamos seguir para a Chácara; quando o relógio chegar às 12:00, volto brevemente para explicar os trabalhadores.',
+          ? 'Ninguém foi contratado imediatamente e a rodada regular das 12:00 já passou. Vamos seguir para a Chácara; no próximo meio-dia, volto brevemente para explicar a distribuição.'
+          : 'Ainda não houve contratação imediata. Vamos seguir para a Chácara; na rodada regular das 12:00, trabalhadores disponíveis podem preencher vagas, e volto brevemente para explicar.',
         hint:
-          'Você poderá continuar o tutorial sem esperar. A explicação dos funcionários aparecerá no próximo meio-dia do jogo.',
+          'Você poderá continuar sem esperar. A explicação da rodada regular aparecerá no próximo meio-dia do jogo.',
         focus: { kind: 'fixed', target: 'game-clock' },
         condition: { kind: 'always' },
         pose: 'explain',
@@ -758,9 +758,9 @@ function getCurrentStep(
       id: 'simple-home-hiring',
       title: 'Aguarde a contratação',
       dialogue:
-        'A contratação diária acontece às 12:00 no horário do jogo. Espere até esse horário para os funcionários aparecerem; se o meio-dia já passou, eles entram no próximo ciclo diário.',
+        'Ainda não houve contratação imediata. Aguarde até às 12:00, quando acontece a distribuição regular de trabalhadores disponíveis para as vagas.',
       hint:
-        'Acompanhe o relógio no alto do mapa. Quando houver funcionário, a obra poderá gerar Work Points.',
+        'Acompanhe o relógio no alto do mapa. Se ninguém estiver disponível, confira o salário e as vagas; a obra só avança quando tiver funcionários.',
       focus: { kind: 'fixed', target: 'game-clock' },
       condition: { kind: 'home-worker-hired' },
       pose: 'explain',
@@ -772,7 +772,7 @@ function getCurrentStep(
     id: 'simple-home-timer',
     title: 'Acompanhe o timer da obra',
     dialogue:
-      'Com funcionários, aparece um timer acima da residência. Ele estima quanto falta para concluir, com base nos Work Points que a equipe consegue gerar; o prazo pode mudar.',
+      'Com funcionários, aparece um timer acima da residência. Ele estima a conclusão com base nos Work Points da equipe e nos próximos checkpoints: 00:00, 06:00, 12:00 e 18:00. O prazo pode mudar.',
     hint:
       'Se o timer indicar que não há produção, confira funcionários, jornada e estado da construção no painel.',
     focus: { kind: 'map' },

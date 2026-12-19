@@ -26,12 +26,15 @@ COMPORTAMENTO IMPLEMENTADO — AJUSTES DO FLUXO
 - A primeira Chácara precisa concluir antes de aparecer a etapa da segunda.
   A segunda Casa Rural impede avançar até que as duas Casas Rurais estejam
   concluídas. Essas esperas não oferecem "Fazer depois".
-- Depois de configurar vagas na residência simples, a hora do jogo define o
-  fluxo: entre 10:00 e 12:00 o jogador pode aguardar a contratação; antes das
-  10:00 ou depois das 12:00, pode continuar para a Chácara. Nessa ramificação,
-  o instante do próximo meio-dia é salvo e Téo interrompe brevemente a etapa
-  atual para explicar contratação e Work Points, retornando ao mesmo passo
-  quando o jogador confirmar.
+- Depois de configurar vagas na residência simples, verificar primeiro se
+  alguém foi contratado imediatamente. Isso pode acontecer ao iniciar a obra
+  ou salvar a oferta, conforme o salário e a mão de obra desempregada elegível
+  próxima. Se já houver funcionário, explicar o timer sem esperar pelo meio-dia.
+  Se ninguém entrar, entre 10:00 e 12:00 o jogador pode aguardar a contratação
+  regular; antes das 10:00 ou depois das 12:00, pode continuar para a Chácara.
+  Nessa ramificação, salvar o próximo meio-dia e interromper brevemente o
+  tutorial para explicar a rodada diária de contratação, retornando ao passo
+  anterior quando o jogador confirmar.
 - O passo salvo e o lembrete de meio-dia são persistidos no localStorage por
   conta. Fechar o diálogo com X ("dispensar") e abrir o jogo novamente retoma
   o tutorial; "Resetar conta" limpa o lembrete e volta ao primeiro passo.
@@ -129,8 +132,9 @@ Controles do diálogo implementados:
   simplificar o roteiro, procurar um trecho onde a zona rural amarela e a zona
   urbana azul estejam próximas, com estrada válida nas duas áreas, e manter
   todas as construções a até 60 tiles do Armazém.
-- A Residência simples 1 mede 2 x 2, acomoda até 4 pessoas, requer zona urbana,
-  estrada, 60 Madeiras, 10 Pedras e 10.000 Work Points.
+- A primeira Residência simples 1 do jogador mede 2 x 2, acomoda até 4 pessoas,
+  requer zona urbana e estrada, custa 60 Madeiras e 10 Pedras e exige 1.000
+  Work Points. As seguintes usam o custo de Work Points normal da construção.
 - A Chácara mede 5 x 5, acomoda até 4 pessoas, requer zona rural e estrada,
   custa 30 Madeiras, 20 Pedras e 1.000 Work Points. Não cobra aluguel.
   Seus moradores ativos trabalham exclusivamente nela. O produto pode ser
@@ -141,8 +145,9 @@ Controles do diálogo implementados:
   produzir Madeira ou Pedra; a produção é probabilística e o estoque máximo
   próprio é de 5 unidades. Moradores, inclusive dependentes, contribuem para
   a produção; dependentes não estudam.
-- A Loja de Arroz mede 2 x 2, requer zona urbana e estrada, custa 20 Madeiras,
-  10 Pedras e 10.000 Work Points, e tem no máximo 1 funcionário. A loja começa
+- A primeira Loja de Arroz do jogador mede 2 x 2, requer zona urbana e estrada,
+  custa 20 Madeiras e 10 Pedras e exige 1.000 Work Points; tem no máximo 1
+  funcionário. As seguintes usam o custo de Work Points normal. A loja começa
   sem estoque; pode ser ligada a um armazém para receber produto. Só vende o
   estoque disponível.
 - Casas urbanas podem receber imigrantes sob as regras populacionais da
@@ -150,9 +155,18 @@ Controles do diálogo implementados:
   e vendas dependem dos trabalhadores, do estoque, da distância e do ciclo do
   jogo.
 - Uma construção regular oferece vagas durante a obra e avança com Work Points
-  de funcionários. A distribuição de trabalhadores acontece no processamento
-  diário; o painel permite consultar vagas, funcionários e progresso. Salários
-  são pagos diariamente.
+  de funcionários. Enquanto está em construção, recebe um quarto dos Work
+  Points diários às 00:00, 06:00, 12:00 e 18:00; o timer estima a conclusão
+  considerando esses checkpoints. O painel permite consultar vagas,
+  funcionários e progresso. Salários são pagos diariamente.
+- Ao iniciar uma obra ou alterar suas vagas desejadas ou salário, o jogo pode
+  contratar imediatamente parte dos moradores ativos desempregados em até 60
+  tiles. O limite usa a relação entre o salário ofertado e a média salarial
+  regional ponderada e nunca passa de 100% do grupo elegível. A cota imediata
+  é controlada por obra e dia: só uma nova oferta que eleve o limite pode
+  liberar um complemento; repetir ou reduzir a proposta não reinicia as
+  contratações. A contagem é zerada diariamente. A distribuição regular de
+  trabalhadores às 12:00 continua existindo.
 - O primeiro armazém mais as seis construções propostas consomem, no total,
   exatamente os materiais iniciais do armazém:
       1 Residência simples 1:  60 Madeiras + 10 Pedras
@@ -450,7 +464,7 @@ Visual:
 - Durante o posicionamento, manter o mapa sem escurecimento; deixar o terreno e
   a prévia de construção claramente visíveis.
 - Mostrar balão com custo e capacidade:
-  "2 x 2 tiles · até 4 pessoas · 60 Madeiras · 10 Pedras · 10.000 Work Points".
+  "2 x 2 tiles · até 4 pessoas · 60 Madeiras · 10 Pedras · 1.000 Work Points".
 
 Téo:
 "Agora vamos abrir espaço para moradores. Esta casa simples é urbana; ela não
@@ -471,19 +485,23 @@ Continuação deste mesmo passo, antes de seguir para o próximo:
 - Destacar o campo "Funcionários desejados" e o botão "Salvar".
 
 Téo:
-"A obra precisa de 10.000 Work Points. Cada funcionário gera pontos conforme a
-jornada, a saúde e a técnica. Peça pelo menos 1 funcionário, confira o salário
-ofertado e a carga horária e clique em Salvar."
+"Esta primeira residência precisa de 1.000 Work Points. Cada funcionário gera
+pontos conforme a jornada, a saúde e a técnica. Peça pelo menos 1 funcionário,
+confira o salário ofertado e a carga horária e clique em Salvar."
 
 Téo:
-"A contratação não acontece na hora: o jogo distribui trabalhadores às 12:00.
-Espere até o meio-dia no relógio do jogo. Se esse horário já passou, a próxima
-contratação será no ciclo do dia seguinte."
+"Ao salvar, alguns moradores desempregados próximos podem ser contratados na
+hora. O salário em relação às ofertas da região influencia quantos podem
+entrar. A cota é diária: só uma oferta que eleve o limite pode liberar um
+complemento; repetir ou reduzir a proposta não reinicia as contratações. Se
+ninguém for contratado agora, a distribuição regular acontece às 12:00."
 
 Quando houver funcionário:
 - Mostrar e destacar o timer acima da residência.
 - Explicar que é uma estimativa do tempo restante, calculada a partir dos Work
-  Points que a equipe consegue gerar, e que o valor pode mudar.
+  Points que a equipe consegue gerar, e que o valor pode mudar. Obras recebem
+  25% do total diário às 00:00, 06:00, 12:00 e 18:00; o timer considera esses
+  checkpoints.
 - Somente depois dessa explicação permitir seguir para a etapa da Chácara.
 
 Dica opcional:
@@ -636,8 +654,8 @@ Téo:
 ocupa só 2 x 2 tiles e pode ter um funcionário."
 
 Téo:
-"Ela custa 20 Madeiras e 10 Pedras, e a obra exige 10.000 Work Points. Vamos
-colocá-la em uma rua perto das casas e do Armazém."
+"Ela custa 20 Madeiras e 10 Pedras, e a primeira obra exige 1.000 Work Points.
+Vamos colocá-la em uma rua perto das casas e do Armazém."
 
 Ação do jogador: posicionar a Loja de Arroz em terreno urbano válido.
 
@@ -696,14 +714,16 @@ Visual:
 - Não exigir que o jogador espere com o tutorial aberto.
 
 Téo:
-"As obras regulares avançam quando os funcionários geram Work Points. Você
-pode abrir uma construção para acompanhar o progresso e ver quantas vagas
-estão preenchidas."
+"As obras recebem Work Points em quatro momentos do dia: 00:00, 06:00, 12:00 e
+18:00. Cada etapa acrescenta 25% do ritmo diário da equipe. Você pode abrir uma
+construção para acompanhar o progresso, as vagas e os empregados."
 
 Téo:
-"Se uma obra estiver parada, confira se há trabalhadores disponíveis na
-cidade. A contratação é processada diariamente; se não houver mão de obra,
-pause o tutorial e volte mais tarde."
+"Ao iniciar uma obra ou ajustar as vagas e o salário, alguns trabalhadores
+podem entrar imediatamente, conforme a oferta salarial e a mão de obra próxima.
+As vagas restantes podem receber trabalhadores na distribuição regular das
+12:00. Se uma obra continuar parada, confira a equipe e pause o tutorial para
+voltar mais tarde."
 
 Nota de implementação:
 - Deixar as etapas de obra como tarefas que podem ficar pendentes.
@@ -834,6 +854,10 @@ Acessibilidade e ritmo:
     do Armazém.
 [ ] O tutorial demonstra Chácaras, Casas Rurais e produção sem garantir
     produção diária certa.
+[ ] O tutorial explica as contratações imediatas possíveis, a rodada regular
+    das 12:00 e o limite diário para tentativas repetidas.
+[ ] O tutorial explica os quatro checkpoints de Work Points das obras e seus
+    intervalos de seis horas.
 [ ] A Loja de Arroz começa sem estoque e é ligada ao Armazém sem prometer vendas.
 [ ] Falta de zonas, estradas, materiais ou mão de obra oferece uma saída clara.
 [ ] A sequência pode ser pausada, retomada, ignorada e concluída.

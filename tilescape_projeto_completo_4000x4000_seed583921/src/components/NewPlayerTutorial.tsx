@@ -297,6 +297,7 @@ const steps: TutorialStep[] = [
     focus: { kind: 'warehouse-link' },
     condition: { kind: 'chacara-linked' },
     pose: 'point',
+    autoAdvance: true,
   },
   {
     id: 'shop-choice',
@@ -304,10 +305,11 @@ const steps: TutorialStep[] = [
     dialogue:
       'Agora vamos abrir um ponto de venda. Escolha Comerciais e depois Loja de Arroz, na área urbana.',
     hint:
-      'A loja mede 2 x 2 tiles, custa 20 Madeiras e 10 Pedras, exige 10.000 Work Points e pode ter 1 funcionário.',
+      'A primeira Loja de Arroz mede 2 x 2 tiles, custa 20 Madeiras e 10 Pedras, exige 1.000 Work Points e pode ter 1 funcionário.',
     focus: { kind: 'selection', category: 'comerciais', cardTarget: 'building-shop_rice' },
     condition: { kind: 'placement', type: 'shop_rice' },
     pose: 'point',
+    autoAdvance: true,
   },
   {
     id: 'shop-place',
@@ -431,7 +433,7 @@ function isConditionComplete(
   }
 }
 
-function getNextHiringNoon(worldTime: string | null): string | null {
+export function getNextHiringNoon(worldTime: string | null): string | null {
   if (!worldTime) return null;
   const current = new Date(worldTime);
   if (!Number.isFinite(current.getTime())) return null;
@@ -547,6 +549,83 @@ function getCurrentStep(
         pose: 'point',
       };
     }
+    if (completedChacaraCount < 2) {
+      return {
+        ...step,
+        id: 'chacara-second-wait',
+        title: 'Aguarde as duas Chácaras',
+        dialogue:
+          'As duas Chácaras já estão no mapa. Vamos esperar ambas concluírem antes de abrir o painel e mostrar como trocar o produto produzido.',
+        hint: 'O progresso depende dos funcionários e dos Work Points de cada obra.',
+        focus: { kind: 'map' },
+        condition: { kind: 'completed-building', type: 'chacara', count: 2 },
+        allowSkip: false,
+        pose: 'explain',
+      };
+    }
+    const hasSelectedChacara =
+      progress.isBuildingPanelOpen &&
+      progress.selectedBuildingType === 'chacara' &&
+      progress.selectedBuildingIsOwned;
+    if (!hasSelectedChacara) {
+      return {
+        ...step,
+        id: 'chacara-production-select',
+        title: 'Abra uma Chácara concluída',
+        dialogue:
+          'Agora que as duas Chácaras estão prontas, clique em uma delas para abrir o painel e conhecermos a opção de produção.',
+        focus: { kind: 'map' },
+        condition: { kind: 'always' },
+        allowSkip: false,
+        pose: 'point',
+      };
+    }
+    return {
+      ...step,
+      id: 'chacara-production-change',
+      title: 'Como trocar a produção',
+      dialogue:
+        'Aqui você escolhe o alimento produzido pela Chácara. Selecione outro produto e salve a alteração; a produção e o estoque atual podem ser afetados.',
+      hint:
+        'Trocar o produto descarta o estoque guardado na Chácara. Você não precisa mudar a produção agora.',
+      focus: { kind: 'fixed', target: 'building-output-product' },
+      condition: { kind: 'always' },
+      allowSkip: false,
+      pose: 'point',
+    };
+  }
+
+  if (step.id === 'link-shop') {
+    const shopCount = progress.ownedBuildingCounts.shop_rice ?? 0;
+    const completedShopCount =
+      progress.ownedCompletedBuildingCounts.shop_rice ?? 0;
+    if (shopCount === 0) {
+      return {
+        ...step,
+        id: 'shop-await-placement',
+        title: 'Construa a Loja de Arroz',
+        dialogue:
+          'Antes de ligarmos a loja, precisamos posicionar uma Loja de Arroz. Vamos voltar ao mapa e concluir essa construção.',
+        focus: { kind: 'map' },
+        condition: { kind: 'building', type: 'shop_rice', count: 1 },
+        allowSkip: false,
+        pose: 'point',
+      };
+    }
+    if (completedShopCount === 0) {
+      return {
+        ...step,
+        id: 'shop-wait-for-completion',
+        title: 'Aguarde a Loja ficar pronta',
+        dialogue:
+          'A Loja de Arroz está em construção. Este passo só continua quando a obra terminar.',
+        hint: 'Acompanhe o timer e os Work Points da construção.',
+        focus: { kind: 'map' },
+        condition: { kind: 'completed-building', type: 'shop_rice', count: 1 },
+        allowSkip: false,
+        pose: 'explain',
+      };
+    }
   }
 
   if (step.id === 'casa-rural-second') {
@@ -629,7 +708,7 @@ function getCurrentStep(
       id: 'simple-home-workers',
       title: 'Work Points e contratação',
       dialogue:
-        'Esta residência precisa de 10.000 Work Points. Os funcionários geram esses pontos de acordo com jornada, saúde e técnica. No painel, peça 1 funcionário, confira o salário e a jornada e clique em Salvar.',
+        'Esta primeira Residência simples precisa de 1.000 Work Points. Os funcionários geram esses pontos de acordo com jornada, saúde e técnica. No painel, peça 1 funcionário, confira o salário e a jornada e clique em Salvar.',
       hint:
         'O número desejado abre vagas; a contratação não acontece imediatamente. A obra só progride quando houver funcionários.',
       focus: { kind: 'fixed', target: 'building-workers-input' },
@@ -699,6 +778,21 @@ function getCurrentStep(
     focus: { kind: 'map' },
     condition: { kind: 'always' },
     pose: 'explain',
+  };
+}
+
+export function getTutorialStepState(
+  stepIndex: number,
+  progress: NewPlayerTutorialProgress,
+): { id: string; isComplete: boolean; autoAdvance: boolean } {
+  const step = getCurrentStep(
+    steps[Math.max(0, Math.min(stepIndex, steps.length - 1))],
+    progress,
+  );
+  return {
+    id: step.id,
+    isComplete: isConditionComplete(step.condition, progress),
+    autoAdvance: step.autoAdvance === true,
   };
 }
 
@@ -848,7 +942,8 @@ export default function NewPlayerTutorial({
   useEffect(() => {
     if (
       step.id !== 'simple-home-workers' &&
-      step.id !== 'warehouse-influence-button'
+      step.id !== 'warehouse-influence-button' &&
+      step.id !== 'chacara-production-change'
     ) {
       return;
     }

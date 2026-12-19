@@ -197,6 +197,22 @@ export const RESIDENCE_STATS = GAME_RULES.work.residentStats;
 // Raio (em tiles) em que uma obra ou fazenda procura trabalhadores.
 export const WORKER_SEARCH_RADIUS = GAME_RULES.work.workerSearchRadiusTiles;
 
+export function getRequiredConstructionWorkPoints(
+  type: ResidenceType,
+  buildingNumber: number,
+): number {
+  if (!Number.isSafeInteger(buildingNumber) || buildingNumber < 1) {
+    throw new RangeError('O número da construção é inválido.');
+  }
+  if (
+    buildingNumber === 1 &&
+    (type === 'house_poor1' || type === 'shop_rice')
+  ) {
+    return 1_000;
+  }
+  return RESIDENCES[type].workPoints;
+}
+
 export function isPlayerBuildableConstructionType(type: unknown): type is ResidenceType {
   return typeof type === 'string' && Object.prototype.hasOwnProperty.call(RESIDENCES, type);
 }

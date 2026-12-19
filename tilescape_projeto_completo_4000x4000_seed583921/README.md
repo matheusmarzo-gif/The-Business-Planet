@@ -14,12 +14,16 @@ localmente por conta neste navegador, inclusive ao fechar e abrir o jogo. Durant
 o posicionamento, o mapa permanece sem escurecimento; o Téo centraliza footprints
 livres e válidos para o Armazém, residência, Chácaras e Casas Rurais. Depois de
 posicionar o Armazém, o tutorial orienta a selecionar o prédio e mostrar sua
-zona de influência antes de conferir os materiais. A orientação da residência
-explica Work Points, vagas, contratação diária às 12:00 e o timer da obra. Se a
-contratação já tiver passado ou ainda for cedo, o tutorial continua e volta
-brevemente ao meio-dia para explicar os trabalhadores. Ele aguarda a conclusão
-da primeira Chácara antes da próxima e da segunda Casa Rural antes de concluir
-essa etapa. As zonas urbanas usam um azul royal mais saturado para se
+zona radial de influência de 60 tiles, ajustando o zoom para mostrá-la por
+inteiro antes de conferir os materiais. A orientação da residência explica Work
+Points, vagas, contratação diária às 12:00 e o timer da obra. Se a contratação
+já tiver passado ou ainda for cedo, o tutorial continua e volta brevemente ao
+meio-dia para explicar os trabalhadores, mesmo que o jogador o tenha fechado.
+As posições da câmera são salvas por etapa para restaurar o mesmo enquadramento.
+Depois que as duas Chácaras terminam, o Téo mostra onde trocar o produto; a
+Loja de Arroz também precisa concluir antes de ser ligada ao Armazém. Apenas a
+primeira Residência simples 1 e a primeira Loja de Arroz do jogador exigem
+1.000 Work Points. As zonas urbanas usam um azul royal mais saturado para se
 distinguirem melhor da água.
 
 O catálogo de construções inclui receitas industriais com custos de construção,

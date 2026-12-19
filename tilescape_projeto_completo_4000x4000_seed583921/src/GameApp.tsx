@@ -13,6 +13,8 @@ import MunicipalLawsPanel, {
 } from './components/MunicipalLawsPanel';
 import ConstructionBar, { ConstructionCategory } from './components/ConstructionBar';
 import NewPlayerTutorial, {
+  getNextHiringNoon,
+  getTutorialStepState,
   type NewPlayerTutorialProgress,
 } from './components/NewPlayerTutorial';
 import AccountingPanel from './components/AccountingPanel';
@@ -88,6 +90,7 @@ import {
   DEFAULT_WAGE_PER_TECHNIQUE_RATE,
   DEFAULT_WORK_HOURS,
   RESIDENCES,
+  getRequiredConstructionWorkPoints,
   getConstructionMenuDefinitions,
   getResidentialBuildingName,
   isStorageBuilding,
@@ -165,11 +168,23 @@ const TUTORIAL_PLACEMENT_TYPE_BY_STEP: Partial<Record<number, ResidenceType>> = 
   13: 'chacara',
   15: 'casa_rural',
   16: 'casa_rural',
+  19: 'shop_rice',
+};
+type TutorialCameraRecord = {
+  stepIndex: number;
+  stageId: string;
+  x: number;
+  y: number;
+  zoom: number;
 };
 type TutorialProgressRecord = {
   status: 'in-progress' | 'paused' | 'dismissed' | 'completed';
   stepIndex: number;
   deferredWorkforceExplanationAt: string | null;
+  camera: TutorialCameraRecord | null;
+  dismissedStageId: string | null;
+  dismissedStageComplete: boolean;
+  autoOpenAt: string | null;
 };
 
 function getTutorialProgressKey(email: string): string {
@@ -209,6 +224,63 @@ function readTutorialProgress(key: string): TutorialProgressRecord | null {
         return null;
       }
     }
+
+    let camera: TutorialCameraRecord | null = null;
+    if ('camera' in parsed && parsed.camera !== null) {
+      const savedCamera = parsed.camera;
+      if (
+        typeof savedCamera !== 'object' ||
+        savedCamera === null ||
+        !('stepIndex' in savedCamera) ||
+        !Number.isInteger(savedCamera.stepIndex) ||
+        Number(savedCamera.stepIndex) < 0 ||
+        !('stageId' in savedCamera) ||
+        typeof savedCamera.stageId !== 'string' ||
+        !savedCamera.stageId ||
+        !('x' in savedCamera) ||
+        typeof savedCamera.x !== 'number' ||
+        !Number.isFinite(savedCamera.x) ||
+        !('y' in savedCamera) ||
+        typeof savedCamera.y !== 'number' ||
+        !Number.isFinite(savedCamera.y) ||
+        !('zoom' in savedCamera) ||
+        typeof savedCamera.zoom !== 'number' ||
+        !Number.isFinite(savedCamera.zoom) ||
+        savedCamera.zoom <= 0
+      ) {
+        return null;
+      }
+      camera = {
+        stepIndex: Number(savedCamera.stepIndex),
+        stageId: savedCamera.stageId,
+        x: savedCamera.x,
+        y: savedCamera.y,
+        zoom: savedCamera.zoom,
+      };
+    }
+    let dismissedStageId: string | null = null;
+    if ('dismissedStageId' in parsed) {
+      if (typeof parsed.dismissedStageId === 'string') {
+        dismissedStageId = parsed.dismissedStageId;
+      } else if (parsed.dismissedStageId !== null) {
+        return null;
+      }
+    }
+    const dismissedStageComplete =
+      'dismissedStageComplete' in parsed
+        ? parsed.dismissedStageComplete
+        : false;
+    if (typeof dismissedStageComplete !== 'boolean') return null;
+    let autoOpenAt: string | null = null;
+    if ('autoOpenAt' in parsed) {
+      if (typeof parsed.autoOpenAt === 'string') {
+        const autoOpenTime = Date.parse(parsed.autoOpenAt);
+        if (!Number.isFinite(autoOpenTime)) return null;
+        autoOpenAt = new Date(autoOpenTime).toISOString();
+      } else if (parsed.autoOpenAt !== null) {
+        return null;
+      }
+    }
     const progress = {
       status: parsed.status as TutorialProgressRecord['status'],
       stepIndex:
@@ -216,6 +288,10 @@ function readTutorialProgress(key: string): TutorialProgressRecord | null {
           ? Number(parsed.stepIndex) + 3
           : Number(parsed.stepIndex),
       deferredWorkforceExplanationAt,
+      camera,
+      dismissedStageId,
+      dismissedStageComplete,
+      autoOpenAt,
     };
     if (migratedFromPreviousVersion) {
       try {
@@ -230,6 +306,23 @@ function readTutorialProgress(key: string): TutorialProgressRecord | null {
     return null;
   }
 }
+
+function getTutorialCameraForStage(
+  progress: TutorialProgressRecord | null,
+  stepIndex: number,
+  stageId: string,
+): { x: number; y: number; zoom: number } | null {
+  const camera = progress?.camera;
+  if (
+    !camera ||
+    camera.stepIndex !== stepIndex ||
+    camera.stageId !== stageId
+  ) {
+    return null;
+  }
+  return { x: camera.x, y: camera.y, zoom: camera.zoom };
+}
+
 interface WarehouseTransferFlow {
   sourceId: string;
   productId: string;
@@ -636,6 +729,9 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   const preferredCityFocusedRef = useRef(false);
   const tutorialCityFocusRef = useRef<string | null>(null);
   const tutorialPlacementFocusKeyRef = useRef<string | null>(null);
+  const tutorialWorldFocusRef = useRef<string | null>(null);
+  const tutorialInfluenceFocusRef = useRef<string | null>(null);
+  const tutorialCameraRestoredStepRef = useRef<number | null>(null);
   const lastRoadViewCityIdRef = useRef<string | null | undefined>(undefined);
   const worldConnectionRef = useRef<ReturnType<typeof connectToWorld> | null>(null);
   const currentRoadViewRef = useRef<{ cityId: string; x: number; y: number } | null>(null);
@@ -697,7 +793,12 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   const [viewport, setViewport] = useState({ width: window.innerWidth, height: window.innerHeight });
   const worldStageRef = useRef<HTMLElement | null>(null);
   const focusLocationOnMap = useCallback(
-    (centerX: number, centerY: number, widthInTiles: number) => {
+    (
+      centerX: number,
+      centerY: number,
+      widthInTiles: number,
+      tutorialStageId?: string,
+    ) => {
       const stage = worldStageRef.current;
       const width = Math.max(1, stage?.clientWidth ?? viewport.width);
       const height = Math.max(1, stage?.clientHeight ?? viewport.height);
@@ -707,17 +808,50 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
         height / (widthInTiles * BASE_TILE_SIZE),
       );
       const tilePixels = BASE_TILE_SIZE * zoom;
-      setCamera({
+      const nextCamera = {
         x: width / 2 - centerX * tilePixels,
         y: height / 2 - centerY * tilePixels,
         zoom,
-      });
+      };
+      setCamera(nextCamera);
+      if (tutorialStageId && isTutorialOpen) {
+        persistTutorialProgress({
+          status: 'in-progress',
+          stepIndex: tutorialStepIndex,
+          deferredWorkforceExplanationAt:
+            savedTutorialProgress?.deferredWorkforceExplanationAt ?? null,
+          camera: {
+            stepIndex: tutorialStepIndex,
+            stageId: tutorialStageId,
+            ...nextCamera,
+          },
+          dismissedStageId: null,
+          dismissedStageComplete: false,
+          autoOpenAt: null,
+        });
+      }
     },
-    [viewport.height, viewport.width],
+    [
+      isTutorialOpen,
+      persistTutorialProgress,
+      savedTutorialProgress?.deferredWorkforceExplanationAt,
+      tutorialStepIndex,
+      viewport.height,
+      viewport.width,
+    ],
   );
   const focusCityOnMap = useCallback(
-    (city: Pick<CityAssembly, 'centerX' | 'centerY'>, widthInTiles: number) => {
-      focusLocationOnMap(city.centerX + 0.5, city.centerY + 0.5, widthInTiles);
+    (
+      city: Pick<CityAssembly, 'centerX' | 'centerY'>,
+      widthInTiles: number,
+      tutorialStageId?: string,
+    ) => {
+      focusLocationOnMap(
+        city.centerX + 0.5,
+        city.centerY + 0.5,
+        widthInTiles,
+        tutorialStageId,
+      );
     },
     [focusLocationOnMap],
   );
@@ -996,6 +1130,10 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
             status: 'in-progress',
             stepIndex: 0,
             deferredWorkforceExplanationAt: null,
+            camera: null,
+            dismissedStageId: null,
+            dismissedStageComplete: false,
+            autoOpenAt: null,
           });
         }
         setResetMessage(
@@ -1204,6 +1342,10 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       status: 'in-progress',
       stepIndex: 0,
       deferredWorkforceExplanationAt: null,
+      camera: null,
+      dismissedStageId: null,
+      dismissedStageComplete: false,
+      autoOpenAt: null,
     });
   }, [
     activeMunicipalityId,
@@ -1213,6 +1355,15 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     residentialBuildings,
     savedTutorialProgress,
   ]);
+
+  useEffect(() => {
+    if (
+      tutorialCameraRestoredStepRef.current !== null &&
+      tutorialCameraRestoredStepRef.current !== tutorialStepIndex
+    ) {
+      tutorialCameraRestoredStepRef.current = null;
+    }
+  }, [tutorialStepIndex]);
 
   useEffect(() => {
     if (!isTutorialOpen || tutorialStepIndex !== 1) {
@@ -1242,7 +1393,8 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     if (!city) return;
 
     tutorialCityFocusRef.current = city.id;
-    focusCityOnMap(city, ASSEMBLY_SIZE * 1.35);
+    if (tutorialCameraRestoredStepRef.current === tutorialStepIndex) return;
+    focusCityOnMap(city, ASSEMBLY_SIZE * 1.35, 'city');
   }, [
     activeMunicipalityId,
     cities,
@@ -1638,6 +1790,69 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   ]);
 
   useEffect(() => {
+    const saved = savedTutorialProgress;
+    if (isTutorialOpen || !saved || saved.status !== 'dismissed') return;
+
+    const stage = getTutorialStepState(saved.stepIndex, tutorialProgress);
+    if (!saved.dismissedStageId) {
+      const isHiringWait =
+        stage.id === 'simple-home-hiring' ||
+        stage.id === 'simple-home-hiring-deferred';
+      const deferredWorkforceExplanationAt =
+        saved.deferredWorkforceExplanationAt ??
+        (isHiringWait
+          ? saved.autoOpenAt ??
+            getNextHiringNoon(tutorialProgress.worldTime)
+          : null);
+      persistTutorialProgress({
+        ...saved,
+        deferredWorkforceExplanationAt,
+        dismissedStageId: stage.id,
+        dismissedStageComplete: stage.isComplete,
+        autoOpenAt: saved.autoOpenAt ?? deferredWorkforceExplanationAt,
+      });
+      return;
+    }
+
+    const reachedAutoOpenAt =
+      saved.autoOpenAt !== null &&
+      tutorialProgress.worldTime !== null &&
+      Date.parse(tutorialProgress.worldTime) >= Date.parse(saved.autoOpenAt);
+    const taskCompleted =
+      stage.id !== saved.dismissedStageId ||
+      (!saved.dismissedStageComplete && stage.isComplete);
+    if (!reachedAutoOpenAt && !taskCompleted) return;
+
+    const restoredCamera = getTutorialCameraForStage(
+      saved,
+      saved.stepIndex,
+      stage.id,
+    );
+    setTutorialStepIndex(saved.stepIndex);
+    setIsTutorialOpen(true);
+    tutorialCameraRestoredStepRef.current = restoredCamera
+      ? saved.stepIndex
+      : null;
+    if (restoredCamera) setCamera(restoredCamera);
+    persistTutorialProgress({
+      ...saved,
+      status: 'in-progress',
+      deferredWorkforceExplanationAt: reachedAutoOpenAt
+        ? saved.deferredWorkforceExplanationAt
+        : null,
+      dismissedStageId: null,
+      dismissedStageComplete: false,
+      autoOpenAt: null,
+      camera: restoredCamera ? saved.camera : null,
+    });
+  }, [
+    isTutorialOpen,
+    persistTutorialProgress,
+    savedTutorialProgress,
+    tutorialProgress,
+  ]);
+
+  useEffect(() => {
     const type = TUTORIAL_PLACEMENT_TYPE_BY_STEP[tutorialStepIndex] ?? null;
     if (
       !isTutorialOpen ||
@@ -1677,7 +1892,8 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     const anchorType =
       type === 'house_poor1' ||
       (type === 'chacara' && tutorialStepIndex === 12) ||
-      (type === 'casa_rural' && tutorialStepIndex === 15)
+      (type === 'casa_rural' && tutorialStepIndex === 15) ||
+      type === 'shop_rice'
         ? 'warehouse'
         : type === 'chacara' || type === 'casa_rural'
           ? type
@@ -1724,11 +1940,15 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
 
     const definition = RESIDENCES[type];
     setTutorialPlacementFocus({ position, type });
-    focusLocationOnMap(
-      position.x + definition.width / 2,
-      position.y + definition.height / 2,
-      Math.max(definition.width, definition.height) * 3 + 6,
-    );
+    if (tutorialCameraRestoredStepRef.current !== tutorialStepIndex) {
+      const stageId = getTutorialStepState(tutorialStepIndex, tutorialProgress).id;
+      focusLocationOnMap(
+        position.x + definition.width / 2,
+        position.y + definition.height / 2,
+        Math.max(definition.width, definition.height) * 3 + 6,
+        stageId,
+      );
+    }
     tutorialPlacementFocusKeyRef.current = focusKey;
   }, [
     activeMunicipalityId,
@@ -1740,9 +1960,176 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     selectedCity?.id,
     tutorialOwnedFullBuildings,
     tutorialStepIndex,
+    tutorialProgress,
     visibleCities,
     visibleResidentialBuildings,
     visibleRoads,
+  ]);
+
+  useEffect(() => {
+    if (!isTutorialOpen) {
+      tutorialWorldFocusRef.current = null;
+      return;
+    }
+
+    const stage = getTutorialStepState(tutorialStepIndex, tutorialProgress);
+    const availableCities = visibleCities.filter(
+      (city) => !city.id.startsWith('pending-'),
+    );
+    const city =
+      availableCities.find((item) => item.id === selectedCity?.id) ??
+      availableCities.find((item) => item.id === activeMunicipalityId) ??
+      availableCities.find((item) => item.id === preferredCity?.id) ??
+      availableCities.reduce<CityAssembly | null>(
+        (current, item) =>
+          current === null ||
+          item.population > current.population ||
+          (item.population === current.population &&
+            item.id.localeCompare(current.id) < 0)
+            ? item
+            : current,
+        null,
+      );
+    if (!city) return;
+
+    const cityBuildings = tutorialOwnedFullBuildings.filter(
+      (building) => building.cityId === city.id,
+    );
+    let target: ResidentialBuilding | undefined;
+    if (
+      tutorialStepIndex === 13 &&
+      (stage.id === 'chacara-production-select' ||
+        stage.id === 'chacara-production-change')
+    ) {
+      target = cityBuildings
+        .filter((building) => building.type === 'chacara')
+        .sort(
+          (first, second) =>
+            (first.buildingNumber ?? 0) - (second.buildingNumber ?? 0) ||
+            first.id.localeCompare(second.id),
+        )[0];
+    } else if (
+      tutorialStepIndex === 16 &&
+      (stage.id === 'casa-rural-second-wait' ||
+        stage.id === 'casa-rural-second')
+    ) {
+      target = cityBuildings
+        .filter((building) => building.type === 'casa_rural')
+        .sort(
+          (first, second) =>
+            (second.buildingNumber ?? 0) - (first.buildingNumber ?? 0) ||
+            second.id.localeCompare(first.id),
+        )[0];
+    } else if (tutorialStepIndex === 17 && stage.id === 'link-chacara') {
+      const chacara = cityBuildings
+        .filter((building) => building.type === 'chacara')
+        .sort(
+          (first, second) =>
+            (first.buildingNumber ?? 0) - (second.buildingNumber ?? 0) ||
+            first.id.localeCompare(second.id),
+        )[0];
+      target = cityBuildings
+        .filter((building) => building.type === 'warehouse')
+        .sort((first, second) => {
+          if (!chacara) {
+            return (
+              Math.hypot(
+                first.x + RESIDENCES.warehouse.width / 2 - city.centerX,
+                first.y + RESIDENCES.warehouse.height / 2 - city.centerY,
+              ) -
+              Math.hypot(
+                second.x + RESIDENCES.warehouse.width / 2 - city.centerX,
+                second.y + RESIDENCES.warehouse.height / 2 - city.centerY,
+              )
+            );
+          }
+          return (
+            Math.hypot(
+              first.x + RESIDENCES.warehouse.width / 2 -
+                (chacara.x + RESIDENCES.chacara.width / 2),
+              first.y + RESIDENCES.warehouse.height / 2 -
+                (chacara.y + RESIDENCES.chacara.height / 2),
+            ) -
+            Math.hypot(
+              second.x + RESIDENCES.warehouse.width / 2 -
+                (chacara.x + RESIDENCES.chacara.width / 2),
+              second.y + RESIDENCES.warehouse.height / 2 -
+                (chacara.y + RESIDENCES.chacara.height / 2),
+            )
+          );
+        })[0];
+    } else if (
+      tutorialStepIndex === 20 &&
+      (stage.id === 'shop-wait-for-completion' || stage.id === 'link-shop')
+    ) {
+      target = cityBuildings
+        .filter((building) => building.type === 'shop_rice')
+        .sort(
+          (first, second) =>
+            (second.buildingNumber ?? 0) - (first.buildingNumber ?? 0) ||
+            second.id.localeCompare(first.id),
+        )[0];
+    }
+
+    if (!target) {
+      tutorialWorldFocusRef.current = null;
+      return;
+    }
+    const focusKey = `${tutorialStepIndex}:${stage.id}:${target.id}`;
+    if (tutorialWorldFocusRef.current === focusKey) return;
+    tutorialWorldFocusRef.current = focusKey;
+    if (tutorialCameraRestoredStepRef.current === tutorialStepIndex) return;
+
+    const definition = RESIDENCES[target.type];
+    focusLocationOnMap(
+      target.x + definition.width / 2,
+      target.y + definition.height / 2,
+      Math.max(definition.width, definition.height) * 3 + 6,
+      stage.id,
+    );
+  }, [
+    activeMunicipalityId,
+    focusLocationOnMap,
+    isTutorialOpen,
+    preferredCity?.id,
+    selectedCity?.id,
+    tutorialOwnedFullBuildings,
+    tutorialProgress,
+    tutorialStepIndex,
+    visibleCities,
+  ]);
+
+  useEffect(() => {
+    if (
+      !isTutorialOpen ||
+      tutorialStepIndex !== 7 ||
+      !showInfluence ||
+      selectedResidence?.type !== 'warehouse'
+    ) {
+      tutorialInfluenceFocusRef.current = null;
+      return;
+    }
+    if (tutorialInfluenceFocusRef.current === selectedResidence.id) return;
+    tutorialInfluenceFocusRef.current = selectedResidence.id;
+    if (tutorialCameraRestoredStepRef.current === tutorialStepIndex) return;
+
+    const definition = RESIDENCES.warehouse;
+    focusLocationOnMap(
+      selectedResidence.x + definition.width / 2,
+      selectedResidence.y + definition.height / 2,
+      LINK_RADIUS * 2 + 20,
+      getTutorialStepState(tutorialStepIndex, tutorialProgress).id,
+    );
+  }, [
+    focusLocationOnMap,
+    isTutorialOpen,
+    selectedResidence?.id,
+    selectedResidence?.type,
+    selectedResidence?.x,
+    selectedResidence?.y,
+    showInfluence,
+    tutorialProgress,
+    tutorialStepIndex,
   ]);
 
   useEffect(() => {
@@ -3485,20 +3872,11 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       void refreshLocalResources();
       if (
         isTutorialOpen &&
-        ((tutorialStepIndex === 7 && type === 'warehouse') ||
-          (tutorialStepIndex === 10 && type === 'house_poor1'))
+        TUTORIAL_PLACEMENT_TYPE_BY_STEP[tutorialStepIndex] === type
       ) {
         setResidencePlacementType(null);
         setResidencePlacementMessage('');
         setActiveCategory(null);
-        if (type === 'house_poor1') {
-          const definition = RESIDENCES.house_poor1;
-          focusLocationOnMap(
-            position.x + definition.width / 2,
-            position.y + definition.height / 2,
-            Math.max(definition.width, definition.height) * 3 + 6,
-          );
-        }
       }
     } catch (error) {
       setPendingResidentialBuildings((current) =>
@@ -3791,34 +4169,69 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       savedTutorialProgress?.status === 'paused' ||
       savedTutorialProgress?.status === 'in-progress' ||
       savedTutorialProgress?.status === 'dismissed';
-    const nextStepIndex = shouldResume ? savedTutorialProgress.stepIndex : 0;
-    const deferredWorkforceExplanationAt = shouldResume
-      ? savedTutorialProgress.deferredWorkforceExplanationAt
-      : null;
+    const resumedProgress = shouldResume ? savedTutorialProgress : null;
+    const nextStepIndex = resumedProgress ? resumedProgress.stepIndex : 0;
+    const deferredWorkforceExplanationAt =
+      resumedProgress?.deferredWorkforceExplanationAt ?? null;
+    const stage = getTutorialStepState(nextStepIndex, tutorialProgress);
+    const restoredCamera = getTutorialCameraForStage(
+      resumedProgress,
+      nextStepIndex,
+      stage.id,
+    );
     setTutorialStepIndex(nextStepIndex);
     setIsTutorialOpen(true);
+    tutorialCameraRestoredStepRef.current = restoredCamera
+      ? nextStepIndex
+      : null;
+    tutorialWorldFocusRef.current = null;
+    tutorialPlacementFocusKeyRef.current = null;
+    tutorialInfluenceFocusRef.current = null;
+    if (restoredCamera) setCamera(restoredCamera);
     persistTutorialProgress({
       status: 'in-progress',
       stepIndex: nextStepIndex,
       deferredWorkforceExplanationAt,
+      camera:
+        restoredCamera && resumedProgress ? resumedProgress.camera : null,
+      dismissedStageId: null,
+      dismissedStageComplete: false,
+      autoOpenAt: null,
     });
   };
   const pauseTutorial = () => {
     setIsTutorialOpen(false);
+    const stage = getTutorialStepState(tutorialStepIndex, tutorialProgress);
     persistTutorialProgress({
       status: 'paused',
       stepIndex: tutorialStepIndex,
       deferredWorkforceExplanationAt:
         savedTutorialProgress?.deferredWorkforceExplanationAt ?? null,
+      camera: { stepIndex: tutorialStepIndex, stageId: stage.id, ...camera },
+      dismissedStageId: null,
+      dismissedStageComplete: false,
+      autoOpenAt: null,
     });
   };
   const dismissTutorial = () => {
     setIsTutorialOpen(false);
+    const stage = getTutorialStepState(tutorialStepIndex, tutorialProgress);
+    const isHiringWait =
+      stage.id === 'simple-home-hiring' ||
+      stage.id === 'simple-home-hiring-deferred';
+    const deferredWorkforceExplanationAt =
+      savedTutorialProgress?.deferredWorkforceExplanationAt ??
+      (isHiringWait
+        ? getNextHiringNoon(tutorialProgress.worldTime)
+        : null);
     persistTutorialProgress({
       status: 'dismissed',
       stepIndex: tutorialStepIndex,
-      deferredWorkforceExplanationAt:
-        savedTutorialProgress?.deferredWorkforceExplanationAt ?? null,
+      deferredWorkforceExplanationAt,
+      camera: { stepIndex: tutorialStepIndex, stageId: stage.id, ...camera },
+      dismissedStageId: stage.id,
+      dismissedStageComplete: stage.isComplete,
+      autoOpenAt: deferredWorkforceExplanationAt,
     });
   };
   const completeTutorial = () => {
@@ -3827,6 +4240,10 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       status: 'completed',
       stepIndex: tutorialStepIndex,
       deferredWorkforceExplanationAt: null,
+      camera: null,
+      dismissedStageId: null,
+      dismissedStageComplete: false,
+      autoOpenAt: null,
     });
   };
 
@@ -4537,7 +4954,19 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
             activeCategory === 'comerciais' ||
             activeCategory === 'industrias' ? (
             <>
-              {getConstructionMenuDefinitions(activeCategory).map((residence) => (
+              {getConstructionMenuDefinitions(activeCategory).map((residence) => {
+                const nextBuildingNumber =
+                  visibleResidentialBuildings.filter(
+                    (building) =>
+                      building.type === residence.type &&
+                      building.isOwnedByCurrentUser &&
+                      !building.id.startsWith('pending-'),
+                  ).length + 1;
+                const requiredWorkPoints = getRequiredConstructionWorkPoints(
+                  residence.type,
+                  nextBuildingNumber,
+                );
+                return (
                 <button
                   className={`construction-card${residencePlacementType === residence.type ? ' active' : ''}`}
                   data-tutorial-target={`building-${residence.type}`}
@@ -4567,7 +4996,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
                     <small>
                       {residence.type === 'warehouse'
                         ? `Primeiro armazém: sem espera · seguintes: ${residence.workPoints.toLocaleString('pt-BR')} Work Points`
-                        : `${residence.kind === 'residence' ? `Apreço da construção ${residence.localAppeal} · ` : ''}${residence.workPoints.toLocaleString('pt-BR')} Work Points`}
+                        : `${residence.kind === 'residence' ? `Apreço da construção ${residence.localAppeal} · ` : ''}${requiredWorkPoints.toLocaleString('pt-BR')} Work Points`}
                     </small>
                     {residencePlacementType === residence.type && (
                       <small className="construction-selected-hint">
@@ -4576,7 +5005,8 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
                     )}
                   </span>
                 </button>
-              ))}
+                );
+              })}
             </>
           ) : (
             <p className="construction-empty">
@@ -4695,19 +5125,29 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
           progress={tutorialProgress}
           onStepChange={(stepIndex) => {
             setTutorialStepIndex(stepIndex);
+            tutorialCameraRestoredStepRef.current = null;
             persistTutorialProgress({
               status: 'in-progress',
               stepIndex,
               deferredWorkforceExplanationAt:
                 savedTutorialProgress?.deferredWorkforceExplanationAt ?? null,
+              camera: null,
+              dismissedStageId: null,
+              dismissedStageComplete: false,
+              autoOpenAt: null,
             });
           }}
           onDeferWorkforceExplanation={(stepIndex, targetTime) => {
             setTutorialStepIndex(stepIndex);
+            tutorialCameraRestoredStepRef.current = null;
             persistTutorialProgress({
               status: 'in-progress',
               stepIndex,
               deferredWorkforceExplanationAt: targetTime,
+              camera: null,
+              dismissedStageId: null,
+              dismissedStageComplete: false,
+              autoOpenAt: null,
             });
           }}
           onResolveDeferredWorkforceExplanation={() => {
@@ -4715,6 +5155,10 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
               status: 'in-progress',
               stepIndex: tutorialStepIndex,
               deferredWorkforceExplanationAt: null,
+              camera: null,
+              dismissedStageId: null,
+              dismissedStageComplete: false,
+              autoOpenAt: null,
             });
           }}
           onPause={pauseTutorial}

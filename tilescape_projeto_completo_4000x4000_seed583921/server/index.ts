@@ -56,6 +56,7 @@ import {
   getResidenceProductionDailyPerCapitaIncome,
   getTheoreticalResidenceProductionUnits,
   getProductionRuleForBuilding,
+  getRequiredConstructionWorkPoints,
   getSelectedOutputProductId,
   isPlayerBuildableConstructionType,
   planConstructionMaterialWithdrawals,
@@ -6771,6 +6772,7 @@ async function runDailyEmployment(): Promise<boolean> {
         status: ResidentialBuilding['status'];
         active: boolean;
         building_type: ResidenceType;
+        building_number: number;
         work_hours_per_day: number;
         work_points_done: number;
         tile_x: number;
@@ -6787,7 +6789,7 @@ async function runDailyEmployment(): Promise<boolean> {
         school_min_teacher_qa: number;
         school_cycle_active: boolean;
       }>(
-        `SELECT id, created_by, city_id, desired_workers, wage, status, active, building_type, work_hours_per_day, work_points_done,
+        `SELECT id, created_by, city_id, desired_workers, wage, status, active, building_type, building_number, work_hours_per_day, work_points_done,
                 tile_x, tile_y, price, stock, occupants, wellbeing, rent,
                 residence_production_daily_income, selected_stock_product_id,
                 school_class_size, school_min_student_qa, school_min_teacher_qa,
@@ -7054,7 +7056,10 @@ async function runDailyEmployment(): Promise<boolean> {
           site.occupants,
         );
         if (site.status !== 'under_construction' || count === 0) continue;
-        const needed = RESIDENCES[site.building_type].workPoints;
+        const needed = getRequiredConstructionWorkPoints(
+          site.building_type,
+          site.building_number,
+        );
         const progress = advanceConstruction(
           site.work_points_done,
           needed,

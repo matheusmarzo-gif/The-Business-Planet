@@ -35,9 +35,12 @@ para se distinguir da água. A validação do jogo e a persistência das constru
 continuam sob responsabilidade do servidor. As quatro ilustrações do personagem
 são servidas de `public/tutorial/`. O índice e o estado do tutorial (em
 andamento, pausado, dispensado ou concluído) são armazenados no `localStorage`,
-com chave separada por conta, sem alterar banco ou API; dispensar e reabrir
-retoma o passo salvo. Se a explicação de contratação precisar ser adiada para o
-próximo meio-dia, o instante-alvo também é salvo localmente e a fala interrompe
+com chave separada por conta, sem alterar banco ou API; o enquadramento da
+câmera é salvo junto com o índice e o identificador da etapa, para restaurar
+somente quando continuar na mesma etapa. Após dispensar, o tutorial reabre
+quando a condição da etapa muda ou quando chega um horário de explicação
+agendado. Se a explicação de contratação precisar ser adiada para o próximo
+meio-dia, o instante-alvo também é salvo localmente e a fala interrompe
 brevemente a etapa atual, retornando ao mesmo passo após ser reconhecida. A
 checagem de estrada do tutorial usa a rede conectada à Assembleia da cidade
 escolhida (ou da mais populosa) e avança automaticamente quando encontra uma
@@ -45,8 +48,15 @@ estrada válida. Após posicionar o Armazém, o tutorial pede para selecioná-lo
 mostrar sua zona de influência antes de seguir aos materiais. A câmera encontra
 footprints válidos para cada etapa de construção, e o foco do footprint respeita
 o retângulo real da construção. A primeira Chácara precisa concluir antes da
-segunda escolha; a etapa final da segunda Casa Rural aguarda a conclusão das
-duas obras. Ao resetar a conta, o cliente reinicia o progresso local, limpa o
+segunda escolha; quando ambas estiverem prontas, há uma etapa para abrir o
+painel e mostrar a seleção de produto. A etapa final da segunda Casa Rural
+aguarda a conclusão das duas obras, e a Loja de Arroz precisa concluir antes
+de ser ligada ao Armazém. O helper compartilhado
+`getRequiredConstructionWorkPoints` mantém a primeira Residência simples 1 e
+a primeira Loja de Arroz em 1.000 Work Points; o servidor usa o número da
+construção por jogador e tipo ao avançar a obra, enquanto a interface mostra o
+mesmo total efetivo. As construções seguintes continuam usando a configuração
+global. Ao resetar a conta, o cliente reinicia o progresso local, limpa o
 lembrete pendente e abre o tutorial desde o primeiro passo.
 
 Os parâmetros de custos, capacidades, estoques, receitas de produção e taxas de

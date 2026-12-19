@@ -31,6 +31,7 @@ import {
   UNDER_CONSTRUCTION_ASSET,
   WorldBuilding,
   WORKER_SEARCH_RADIUS,
+  getRequiredConstructionWorkPoints,
   getProductionRuleForBuilding,
   isResidentialBuildingSummary,
 } from '../types/residence';
@@ -40,7 +41,7 @@ import {
   getDailyWorkPoints,
   getWorkPointWorkerCount,
 } from '../types/employment';
-import { isWithinLinkRadius } from '../types/logistics';
+import { isWithinLinkRadius, LINK_RADIUS } from '../types/logistics';
 
 const BASE_TILE_SIZE = 24;
 const MAX_CAMERA_ZOOM = 6;
@@ -565,12 +566,14 @@ export function GameMap({
     if (influenceBuilding) {
       const definition = RESIDENCES[influenceBuilding.type];
       const influence = new PIXI.Graphics();
+      const radius =
+        influenceBuilding.type === 'warehouse' ? LINK_RADIUS : WORKER_SEARCH_RADIUS;
       influence.lineStyle(2 / tilePixels, 0xf2d27a, 0.95);
       influence.beginFill(0xf2d27a, 0.12);
       influence.drawCircle(
         influenceBuilding.x + definition.width / 2,
         influenceBuilding.y + definition.height / 2,
-        WORKER_SEARCH_RADIUS,
+        radius,
       );
       influence.endFill();
       layer.addChild(influence);
@@ -871,7 +874,10 @@ export function GameMap({
           );
           const remainingWorkPoints = Math.max(
             0,
-            definition.workPoints - building.workPointsDone,
+            getRequiredConstructionWorkPoints(
+              building.type,
+              building.buildingNumber ?? 2,
+            ) - building.workPointsDone,
           );
           const updateLabel = (gameTime: Date | null) => {
             if (!gameTime) {

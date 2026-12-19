@@ -15,6 +15,7 @@ import {
   RESIDENCE_STATS,
   WORKER_SEARCH_RADIUS,
   RESIDENCES,
+  getRequiredConstructionWorkPoints,
   getMaxRentForCityPopulation,
   getProductionRuleForBuilding,
   getSelectedOutputProductId,
@@ -822,7 +823,15 @@ export default function ResidencePanel({
     building.status === 'under_construction'
       ? [
           detailRow('Work Points completados', number.format(Math.floor(building.workPointsDone))),
-          detailRow('Work Points necessários', number.format(definition.workPoints)),
+          detailRow(
+            'Work Points necessários',
+            number.format(
+              getRequiredConstructionWorkPoints(
+                building.type,
+                building.buildingNumber ?? 2,
+              ),
+            ),
+          ),
           ...jobRows,
         ]
       : isFixedProductionResidence
@@ -2116,6 +2125,7 @@ export default function ResidencePanel({
           <label>
             Produto produzido
             <select
+              data-tutorial-target="building-output-product"
               value={outputProductId}
               disabled={!isOwner || isSaving || building.status !== 'completed'}
               onChange={(event) => setOutputProductId(event.target.value)}

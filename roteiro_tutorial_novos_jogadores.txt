@@ -1,0 +1,293 @@
+ROTEIRO DE TUTORIAL PARA NOVOS JOGADORES
+Reinos de Valdora - documento de referência para implementação e avaliação
+
+OBJETIVO
+
+Apresentar o primeiro ciclo de jogo sem exigir que o jogador conheça previamente
+as zonas, estradas, materiais, Work Points, contratação ou transporte. Téo é o
+guia: aparece próximo ao centro da tela, fala em frases curtas e aponta para o
+alvo atual. O texto abaixo descreve a experiência, as condições de avanço e o
+comportamento visual desejado; fases condicionais podem surgir dentro de uma
+mesma etapa.
+
+REGRAS VISUAIS E DE INTERAÇÃO
+
+- Quando houver um alvo clicável, escurecer o restante da tela e deixar o alvo
+  claramente visível. Usar uma seta animada curta ou uma linha de indicação,
+  sem cobrir texto nem controles.
+- Posicionar Téo no lado oposto ao alvo. Usar teo_explicar para falas gerais,
+  teo_direita ou teo_esquerda para apontar conforme a posição do alvo e
+  teo_comemorar ao concluir o roteiro.
+- Durante posicionamento de construção, retirar o escurecimento. A prévia do
+  footprint deve continuar visível por inteiro, com cor de válido/inválido e
+  sem bloquear o mapa.
+- Antes de cada fala, conferir os painéis abertos. Se o passo espera o painel
+  de uma construção, destacar esse painel; se espera a lista de construções,
+  destacar a categoria e o cartão; se o jogador precisa selecionar algo no
+  mapa, fechar a lista de construção e destacar o prédio correto.
+- Acompanhar os passos por estado do jogo, não só por clique. Atualizações do
+  servidor e retomadas do jogo devem recalcular a etapa atual.
+- Salvar etapa, identificador da fase, posição e zoom da câmera por conta no
+  navegador. Restaurar a câmera apenas se o jogador retomar a mesma fase.
+- Se o jogador fechar o tutorial, reabri-lo quando a condição da fase for
+  concluída. Se a explicação dos trabalhadores estiver agendada para o meio-dia,
+  abrir o tutorial nessa hora mesmo que esteja fechado.
+- A região destacada deve corresponder ao tipo de zona da construção inteira:
+  footprint urbano totalmente na zona urbana azul; footprint rural totalmente
+  na zona rural amarela. Preferir terrenos livres, em terra, junto à estrada e
+  próximos das construções já feitas.
+
+ROTEIRO
+
+01. BOAS-VINDAS
+Fala de Téo:
+"Olá! Eu sou o Téo, cartógrafo e aprendiz de construtor. Vou acompanhar seus
+primeiros passos. Você escolhe cada lugar; eu mostro onde olhar e explico o que
+acontece."
+Ação/alvo: nenhum; apresentar o mapa e os controles de fechar, pausar e avançar.
+Avanço: jogador escolhe continuar.
+Nota: não escurecer o mapa inteiro por muito tempo; deixar claro que o jogador
+pode interromper ou retomar o passeio.
+
+02. CONHEÇA A CIDADE
+Fala de Téo:
+"A Assembleia é o ponto de referência da cidade. A cidade se divide em zonas
+urbanas e rurais. Clique na Assembleia para que possamos conhecê-las!"
+Ação/alvo: centralizar na cidade escolhida; na ausência de escolha, usar a
+cidade com mais moradores. Ajustar o zoom e destacar a Assembleia.
+Avanço: clicar na Assembleia abre o painel e avança automaticamente.
+Painéis: fechar painel incompatível antes de destacar a Assembleia.
+
+03. MOSTRAR AS ZONAS
+Fala de Téo:
+"Muito bem! No painel da Assembleia, clique em Zonas. Vou mostrar a cidade por
+inteiro para enxergarmos como ela está organizada."
+Ação/alvo: destacar o botão Zonas no painel da Assembleia.
+Avanço: clicar em Zonas fecha o painel, reduz o zoom e revela as zonas da cidade.
+Nota: a visualização é somente leitura; não alterar a configuração da cidade.
+
+04. EXPLICAR AS ZONAS
+Fala de Téo:
+"As áreas azuis são urbanas: é onde ficam as moradias e lojas. As amarelas são
+rurais: é onde construímos Chácaras, Casas Rurais e outras produções."
+Ação/alvo: mostrar o mapa sem o painel, com as zonas em cores contrastantes.
+Avanço: jogador continua quando terminar de observar.
+Nota: explicar que uma cor pode não aparecer se a cidade ainda não possuir
+zonas daquele tipo.
+
+05. VOLTAR À ASSEMBLEIA
+Fala de Téo:
+"Quando terminar de observar, clique em Fechar mapa. As zonas vão desaparecer e
+a câmera voltará para a Assembleia."
+Ação/alvo: destacar o botão Fechar mapa.
+Avanço: fechar a visualização desliga as zonas e restaura zoom/centro na
+Assembleia.
+
+06. A ESTRADA LIGA TUDO
+Fala de Téo:
+"As construções precisam ficar ao lado de uma estrada conectada à Assembleia.
+Se já houver uma estrada válida perto das duas zonas, ótimo; se não, vamos
+traçar um pequeno caminho."
+Ação/alvo: abrir a categoria da prefeitura e apontar a ferramenta de estrada.
+Avanço: avançar automaticamente se já existir estrada válida junto à Assembleia;
+caso contrário, após selecionar a ferramenta, aguardar uma estrada conectada.
+Nota: a rede considerada é a da cidade escolhida. Uma estrada isolada não conta.
+
+07. ESCOLHER O ARMAZÉM
+Fala de Téo:
+"O Armazém será nosso ponto de partida. Ele guarda materiais e produtos.
+Escolha Indústrias e depois Armazém."
+Ação/alvo: destacar a categoria Indústrias e o cartão Armazém, rolando a lista
+se necessário.
+Avanço: selecionar o cartão ativa o posicionamento e avança automaticamente.
+Painéis: fechar qualquer painel de construção aberto.
+
+08. POSICIONAR O ARMAZÉM
+Fala de Téo:
+"Procure um terreno rural livre, junto à estrada e perto da divisa com a área
+urbana. Deixe as próximas construções a até 60 tiles dele."
+Ação/alvo: centralizar em uma região rural próxima à Assembleia e destacar um
+footprint totalmente contido na zona rural.
+Avanço: clicar para construir; em seguida encerrar o modo de posicionamento e
+fechar a lista de construção.
+Nota: o primeiro Armazém é gratuito, conclui imediatamente e recebe materiais
+iniciais. Usar o servidor como fonte de verdade para confirmar a construção.
+
+09. ALCANCE E MATERIAIS DO ARMAZÉM
+Fase A - selecionar:
+"Clique no Armazém para abrir o painel de informações."
+Alvo: Armazém recém-construído. Se a lista de construções estiver aberta,
+fechá-la antes de abrir o painel de informações.
+
+Fase B - influência:
+"Clique em Ver Influência para verificar em qual região o Armazém poderá
+transportar insumos!"
+Alvo: botão Ver Influência no painel. Ao clicar, mostrar um círculo radial de
+60 tiles centrado no Armazém e ajustar o zoom para exibir o círculo inteiro.
+Não usar retângulo como representação do alcance.
+
+Fase C - materiais:
+"Construções regulares retiram os materiais necessários dos seus depósitos
+próximos. Vamos conferir o que temos antes de começar."
+Alvo: seção Produtos e estoque do painel.
+Avanço: após reconhecer o estoque, continuar para a residência.
+
+10. ESCOLHER A PRIMEIRA RESIDÊNCIA
+Fala de Téo:
+"Vamos começar com uma Residência simples 1. Ela fica na zona urbana. Escolha
+Residências e o cartão Residência simples 1."
+Ação/alvo: destacar categoria e cartão; informar que acomoda até quatro pessoas.
+Avanço: selecionar o cartão ativa posicionamento.
+Regra especial: somente a primeira Residência simples 1 do jogador requer 1.000
+Work Points; construções seguintes usam os valores normais.
+
+11. CONSTRUIR E ACOMPANHAR A RESIDÊNCIA
+Fase A - posicionar:
+"Encontre um espaço inteiramente azul, em terra, sem sobrepor estrada ou prédio
+e com um lado junto à estrada. Mantenha-o perto do Armazém."
+Ação: manter o mapa sem escurecimento e destacar um footprint urbano válido.
+Após construir, fechar a lista e sair do modo de posicionamento para permitir
+que o jogador selecione a casa.
+
+Fase B - abrir painel:
+"A residência já está no mapa. Clique nela para abrir o painel e acompanhar a
+obra."
+Alvo: a residência recém-construída. Conferir que o painel de construção não
+esteja cobrindo a informação do prédio.
+
+Fase C - Work Points e vagas:
+"Esta primeira Residência simples precisa de 1.000 Work Points. Os funcionários
+geram esses pontos de acordo com jornada, saúde e técnica. No painel, peça um
+funcionário, confira salário e jornada e clique em Salvar."
+Alvo: campo de funcionários e botão Salvar. Explicar que abrir uma vaga não
+contrata imediatamente.
+
+Fase D - contratação:
+"A contratação diária acontece às 12:00 no horário do jogo. Espere até esse
+horário para os funcionários aparecerem."
+Se ainda for cedo, permitir continuar o roteiro e agendar a explicação para o
+próximo meio-dia. Se o meio-dia já tiver passado, usar o próximo ciclo. Ao
+chegar a hora, reabrir o tutorial e explicar a contratação.
+
+Fase E - timer:
+"Com funcionários, aparece um timer acima da residência. Ele estima quanto
+falta para concluir, com base nos Work Points que a equipe consegue gerar."
+Alvo: timer no mapa e estado da obra no painel. Não prometer prazo fixo.
+
+12. ESCOLHER UMA CHÁCARA
+Fala de Téo:
+"A Chácara aparece em Residências, mas ocupa a zona rural. Ela acomoda até
+quatro moradores, que trabalham nela, e não cobra aluguel. Além disso, pode
+produzir qualquer alimento básico sem custos de insumos."
+Ação/alvo: abrir Residências, rolar a lista para baixo com seta/cue visual e
+destacar o cartão Chácara.
+Avanço: selecionar Chácara avança automaticamente para posicionamento.
+
+13. POSICIONAR A PRIMEIRA CHÁCARA
+Fala de Téo:
+"Posicione a primeira Chácara em uma área amarela válida, perto da estrada e do
+Armazém. Vamos usar arroz para abastecer a loja mais adiante."
+Ação/alvo: centralizar em área rural livre; footprint inteiro amarelo, sem
+interseção com água, estrada ou construção.
+Avanço: após construir, encerrar o modo de posicionamento. A fase seguinte
+aguarda a conclusão da obra.
+
+14. CONCLUIR AS CHÁCARAS E TROCAR A PRODUÇÃO
+Fase A - aguardar a primeira:
+"Vamos esperar a primeira Chácara terminar a obra antes de iniciar outra."
+Condição: primeira Chácara concluída pelo servidor.
+
+Fase B - escolher/posicionar a segunda:
+"A primeira Chácara está concluída. Escolha outra Chácara e coloque-a em um
+espaço rural livre, perto da estrada e do Armazém."
+Condição: a segunda Chácara precisa existir; depois, aguardar as duas obras
+concluírem antes de liberar a próxima fase.
+
+Fase C - ensinar a produção:
+"Agora que as duas Chácaras estão prontas, clique em uma delas para abrir o
+painel. Aqui você escolhe o alimento produzido; selecione outro produto e
+salve a alteração."
+Alvo: primeiro selecionar uma Chácara própria concluída; depois destacar o
+seletor Produto produzido no painel.
+Nota: trocar o produto descarta o estoque guardado na Chácara. Não obrigar o
+jogador a alterar a produção.
+
+15. ESCOLHER A CASA RURAL
+Fala de Téo:
+"A Casa Rural também fica na zona amarela e abriga até quatro moradores. Ela
+pode produzir Madeira ou Pedra; seus moradores ajudam na produção."
+Ação/alvo: destacar o cartão Casa Rural. Selecionar avança automaticamente.
+
+16. POSICIONAR A PRIMEIRA CASA RURAL
+Fala de Téo:
+"Posicione uma Casa Rural em terreno rural livre, junto à estrada. Depois que a
+obra concluir, confira no painel se o produto escolhido é Madeira."
+Ação/alvo: centralizar em zona rural; footprint inteiro válido. Sair do modo de
+posicionamento após construir.
+
+17. POSICIONAR E CONCLUIR A SEGUNDA CASA RURAL
+Fase A:
+"Vamos colocar outra Casa Rural e experimentar Pedra."
+Alvo: espaço rural livre; indicar que alterar produto descarta estoque atual.
+
+Fase B:
+"As duas Casas Rurais precisam terminar antes de seguirmos."
+Condição: duas construções concluídas. Manter a câmera na segunda Casa Rural
+quando apropriado e preservar o foco ao fechar/reabrir.
+
+18. LIGAR A CHÁCARA AO ARMAZÉM
+Fala de Téo:
+"Clique na Chácara de arroz. No painel, escolha Ligar a outro armazém ou silo e
+clique no seu Armazém concluído."
+Ação/alvo: centralizar no Armazém do jogador para facilitar a escolha após
+ativar a ligação.
+Avanço: após o servidor confirmar o vínculo, avançar automaticamente.
+Nota: explicar que transporte depende de estoque, espaço e Work Points.
+
+19. ESCOLHER A LOJA DE ARROZ
+Fala de Téo:
+"Agora vamos abrir um ponto de venda. Escolha Comerciais e depois Loja de Arroz,
+na área urbana."
+Ação/alvo: destacar categoria Comerciais e cartão Loja de Arroz.
+Avanço: selecionar o cartão ativa posicionamento e centraliza em área urbana.
+Regra especial: somente a primeira Loja de Arroz do jogador requer 1.000 Work
+Points; as demais usam a configuração normal.
+
+20. POSICIONAR E CONCLUIR A LOJA
+Fala de Téo:
+"Escolha um espaço azul livre, ao lado da estrada e a até 60 tiles do Armazém.
+A loja começa sem estoque; isso é normal."
+Ação/alvo: footprint inteiro na zona urbana. Após construir, sair do modo de
+posicionamento e aguardar o estado real da obra.
+Avanço: não oferecer ligação enquanto a Loja de Arroz estiver em construção.
+
+21. LIGAR A LOJA AO ARMAZÉM
+Fase A - esperar:
+"A Loja de Arroz está em construção. Vamos acompanhar o timer e os Work Points.
+Este passo continua quando a obra terminar."
+Condição: conclusão confirmada pelo servidor.
+
+Fase B - ligar:
+"Abra o painel da Loja de Arroz, escolha Ligar a outro armazém ou silo e clique
+no seu Armazém."
+Avanço: após vínculo confirmado, explicar que a Chácara precisa produzir arroz
+
+22. OBSERVAR ESTOQUE E PREÇO
+"Confira quanto arroz chegou e qual preço está anunciado. Você decide se quer
+ajustar o preço."
+Nota: estoque, capacidade, funcionários e regras de consumo afetam as vendas.
+
+23. AS OBRAS LEVAM TEMPO
+Fala de Téo:
+"As construções regulares avançam com Work Points gerados por funcionários.
+Abra uma obra para ver o progresso, as vagas e os empregados."
+Nota: se uma obra parar, conferir mão de obra, jornada e estado no painel.
+
+24. SEU PRIMEIRO BAIRRO
+
+Fala de Téo:
+"Você já conhece as zonas, as estradas, as moradias, a produção, o Armazém e
+uma loja. Agora pode expandir com calma e observar o que a cidade precisa."
+Visual: retirar a máscara de foco, mostrar a cidade e usar teo_comemorar.
+Avanço: concluir e salvar o tutorial como finalizado. Resetar a conta deve
+reiniciar também o estado local do tutorial.

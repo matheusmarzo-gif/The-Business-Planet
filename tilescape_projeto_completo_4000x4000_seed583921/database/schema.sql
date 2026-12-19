@@ -352,6 +352,8 @@ ALTER TABLE world_state
 ALTER TABLE world_state
   ADD COLUMN IF NOT EXISTS last_payroll_day DATE;
 ALTER TABLE world_state
+  ADD COLUMN IF NOT EXISTS last_construction_work_period TIMESTAMPTZ;
+ALTER TABLE world_state
   ADD COLUMN IF NOT EXISTS last_warehouse_trade_slot TEXT;
 ALTER TABLE world_state
   ADD COLUMN IF NOT EXISTS last_spoilage_day DATE;
@@ -391,6 +393,14 @@ ALTER TABLE all_buildings
 
 ALTER TABLE all_buildings
   ADD COLUMN IF NOT EXISTS work_points_done DOUBLE PRECISION NOT NULL DEFAULT 0 CHECK (work_points_done >= 0);
+ALTER TABLE all_buildings
+  ADD COLUMN IF NOT EXISTS construction_started_world_time TIMESTAMPTZ;
+ALTER TABLE all_buildings
+  ADD COLUMN IF NOT EXISTS intermittent_hires_today INTEGER NOT NULL DEFAULT 0
+    CHECK (intermittent_hires_today >= 0),
+  ADD COLUMN IF NOT EXISTS intermittent_unemployed_pool_today INTEGER NOT NULL DEFAULT 0
+    CHECK (intermittent_unemployed_pool_today >= 0),
+  ADD COLUMN IF NOT EXISTS intermittent_hiring_day DATE;
 
 ALTER TABLE all_buildings
   ADD COLUMN IF NOT EXISTS price NUMERIC(12, 2) NOT NULL DEFAULT 10 CHECK (price BETWEEN 0.01 AND 100000);

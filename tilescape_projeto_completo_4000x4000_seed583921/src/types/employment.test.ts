@@ -6,6 +6,8 @@ import {
   getFixedResidentWorkplaceIds,
   getMaxDesiredWorkers,
   getInitialDesiredWorkers,
+  getImmediateConstructionHireCount,
+  getWeightedAverageOfferedWage,
   getSameOwnerWorkBenefitTier,
   getTechniqueAdjustedWage,
   getWorkersForWorkPoints,
@@ -31,6 +33,32 @@ test('defaults construction offers and completed shops to their expected workfor
 
 test('starts a completed warehouse with four desired workers', () => {
   assert.equal(getInitialDesiredWorkers('warehouse', 'completed'), 4);
+});
+
+test('caps immediate construction hiring to the wage share and daily hires already made', () => {
+  assert.equal(getImmediateConstructionHireCount(100, 0, 30, 100, 100), 30);
+  assert.equal(getImmediateConstructionHireCount(100, 30, 30, 100, 100), 0);
+  assert.equal(getImmediateConstructionHireCount(100, 30, 50, 100, 100), 20);
+  assert.equal(getImmediateConstructionHireCount(100, 30, 50, 100, 5), 5);
+  assert.equal(getImmediateConstructionHireCount(10, 0, 200, 100, 10), 10);
+});
+
+test('weights regional wage offers by vacancies, proximity, and city', () => {
+  const workplace = {
+    cityId: 'city-a',
+    type: 'furniture_factory' as const,
+    x: 100,
+    y: 100,
+  };
+  assert.equal(
+    getWeightedAverageOfferedWage(workplace, [
+      { ...workplace, wage: 30, vacancies: 1 },
+      { ...workplace, wage: 90, vacancies: 3 },
+      { ...workplace, cityId: 'city-b', wage: 100, vacancies: 100 },
+      { ...workplace, x: 500, wage: 100, vacancies: 100 },
+    ]),
+    75,
+  );
 });
 
 test('identifies residences whose active residents work at home', () => {

@@ -70,6 +70,7 @@ import {
   getAverageIncomes,
   getEmploymentSummary,
   advanceConstruction,
+  advanceConstructionPeriod,
   getConstructionEtaMilliseconds,
   getMaxDesiredWorkers,
   getWorkPointWorkerCount,
@@ -4155,13 +4156,23 @@ describe('obras', () => {
     assert.deepEqual(finished, { done: 6000, completed: true });
   });
 
-  it('estimates completion from daily Work Points, the current game day, and time scale', () => {
+  it('adds one quarter of daily Work Points at each construction period', () => {
+    const dailyWorkPoints = getDailyWorkPoints(8, 100, 10);
+    let done = 0;
+    for (let period = 0; period < 4; period += 1) {
+      done = advanceConstructionPeriod(done, 6000, 2, 8, 100, 10).done;
+    }
+
+    assert.equal(done, 2 * dailyWorkPoints);
+  });
+
+  it('estimates completion from six-hour construction periods and time scale', () => {
     const gameTime = new Date('2026-03-10T12:00:00.000Z');
-    assert.equal(getConstructionEtaMilliseconds(1001, 1000, 15, gameTime), 8_640_000);
-    assert.equal(getConstructionEtaMilliseconds(1001, 1000, 240, gameTime), 540_000);
+    assert.equal(getConstructionEtaMilliseconds(1001, 1000, 15, gameTime), 7_200_000);
+    assert.equal(getConstructionEtaMilliseconds(1001, 1000, 240, gameTime), 450_000);
     assert.equal(
       getConstructionEtaMilliseconds(1000, 1000, 15, new Date('2026-03-10T23:59:00Z')),
-      4_000,
+      4_324_000,
     );
     assert.equal(getConstructionEtaMilliseconds(0, 1000, 15, gameTime), 0);
     assert.equal(getConstructionEtaMilliseconds(1, 0, 15, gameTime), null);

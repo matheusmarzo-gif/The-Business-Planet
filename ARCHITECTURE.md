@@ -30,7 +30,7 @@ no fluxo existente da prefeitura. Durante o posicionamento, o mapa não é
 escurecido e a câmera procura espaços rurais e urbanos livres, próximos da
 Assembleia e do Armazém, usando as regras compartilhadas de posicionamento. A
 etapa da residência orienta a configuração de funcionários, a contratação
-diária às 12:00 e o timer de conclusão. A zona urbana usa azul royal saturado
+regular às 12:00 e o timer de conclusão. A zona urbana usa azul royal saturado
 para se distinguir da água. A validação do jogo e a persistência das construções
 continuam sob responsabilidade do servidor. As quatro ilustrações do personagem
 são servidas de `public/tutorial/`. O índice e o estado do tutorial (em
@@ -1035,12 +1035,15 @@ mapeamento e verificar todas as curvas.
   desativar, remove atribuições de emprego daquele local e o processamento
   diário exclui a construção da contratação, produção, fazendas, transporte,
   abastecimento e recepção de novos moradores.
-- Os funcionários atribuídos a uma obra geram Work Points diários e a conclusão
-  ocorre automaticamente ao atingir o requisito. A conta master também pode
-  dar duplo clique na obra para concluí-la instantaneamente; a rota protege essa
-  operação e recusa uma obra já concluída. Durante a obra, o limite de vagas é
-  100; na conclusão, o servidor reduz atomicamente `desired_workers` e as
-  atribuições existentes ao máximo definitivo do tipo de construção.
+- Cada obra recebe 25% da produção diária de Work Points nos quatro checkpoints
+  UTC do relógio do jogo (00:00, 06:00, 12:00 e 18:00). O marcador
+  `world_state.last_construction_work_period` torna cada período idempotente; uma
+  obra iniciada depois de um checkpoint só começa a progredir no seguinte. A
+  conclusão ocorre ao atingir o requisito. A conta master também pode dar duplo
+  clique na obra para concluí-la instantaneamente; a rota protege essa operação
+  e recusa uma obra já concluída. Durante a obra, o limite de vagas é 100; na
+  conclusão, o servidor reduz atomicamente `desired_workers` e as atribuições
+  existentes ao máximo definitivo do tipo de construção.
 - Estradas também consultam os footprints residenciais para impedir que um
   traçado posterior cubra uma casa. No modo Demolir, clicar em qualquer tile
   do footprint de uma residência a remove sem confirmação; o servidor só
@@ -1123,6 +1126,19 @@ mapeamento e verificar todas as curvas.
   vagas elegíveis. Se uma oferta atingir seu limite, o excedente é redistribuído
   entre as demais; as vagas restantes e os benefícios são recalculados para a
   residência seguinte.
+  Ao iniciar uma obra ou salvar suas configurações de trabalho, o servidor também
+  tenta contratar imediatamente moradores desempregados ativos em residências da
+  mesma cidade e a até 60 tiles. O limite é a parte inteira do total de
+  desempregados registrado na primeira avaliação da obra em cada dia, multiplicado
+  pela razão entre o salário ofertado e a média regional ofertada; a média
+  pondera cada vaga pelo número de vagas e pelo peso de distância já usado no
+  apreço de empregabilidade
+  (2 até 10 tiles, 1,5 até 30 e 1 até 60), e a razão nunca passa de 100%.
+  `all_buildings` persiste, por construção e dia, a população-base do cálculo e
+  a quantidade `intermittent_hires_today`; novos ajustes só completam a
+  contratação quando o novo limite excede essa quantidade. Ambos são zerados
+  quando o dia do jogo muda. As vagas e qualificações continuam respeitando as
+  regras normais de alocação.
   À 00:00 o mesmo job debita de cada dono `salário × empregados` em
   `player_wallets` (o dinheiro some; o saldo pode ficar negativo). Para cada
   residência concluída, calcula `occupants × rent`, credita o total ao dono e
@@ -1680,7 +1696,7 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `POST /api/residential-buildings/:id/complete` | Master | Conclui uma residência instantaneamente. |
 | `DELETE /api/residential-buildings/:id` | Criador da residência | Demole a residência sem confirmação; moradores são transferidos para outras casas concluídas com espaço. Sem capacidade livre, retorna `409 residence_occupied`. |
 | `GET /api/residential-buildings/:id/ownership` | Autenticado | Informa se o usuário é o criador da construção. |
-| `PATCH /api/residential-buildings/:id/work-settings` | Criador; obras e construções não residenciais concluídas | Valida o número fixo de funcionários (0–100 em obras ou 0–máximo após concluídas) ou a meta de Work Points/dia, salário fixo ou C$ por ponto de técnica, jornada (4–14 h) e técnica mínima (10–90); estima a equipe com técnica média atual ou técnica municipal na ausência de empregados e reduz empregados excedentes. Pode ativar a meta automática máxima para produções artesanais/industriais e armazéns/silos; o servidor atualiza a meta na alocação diária a partir dos insumos ou da demanda de transporte do dia anterior. Para escolas, força jornada de 8 horas e modo de equipe/salário fixos; durante um ciclo ativo, rejeita alteração do número desejado de professores, mas permite ajustar o salário ofertado. |
+| `PATCH /api/residential-buildings/:id/work-settings` | Criador; obras e construções não residenciais concluídas | Valida o número fixo de funcionários (0–100 em obras ou 0–máximo após concluídas) ou a meta de Work Points/dia, salário fixo ou C$ por ponto de técnica, jornada (4–14 h) e técnica mínima (10–90); estima a equipe com técnica média atual ou técnica municipal na ausência de empregados e reduz empregados excedentes. Ao salvar uma obra, também tenta a contratação imediata dentro da cota diária persistida. Pode ativar a meta automática máxima para produções artesanais/industriais e armazéns/silos; o servidor atualiza a meta na alocação diária a partir dos insumos ou da demanda de transporte do dia anterior. Para escolas, força jornada de 8 horas e modo de equipe/salário fixos; durante um ciclo ativo, rejeita alteração do número desejado de professores, mas permite ajustar o salário ofertado. |
 | `PATCH /api/residential-buildings/:id/school-settings` | Dono da escola | Salva tamanho de turma e QA mínima de alunos/professores; bloqueia mudanças no tamanho enquanto o ciclo estiver ativo, mas permite ajustar a QA mínima dos alunos. |
 | `PATCH /api/residential-buildings/:id/school-cycle` | Dono da escola concluída | Inicia ou interrompe o ciclo. Interromper desativa-o e apaga coortes/progresso em andamento e alocações de QA das turmas. |
 | `PATCH /api/residential-buildings/:id/price` | Dono de loja ou escola | Atualiza preço de venda ou custo da diária escolar, inclusive durante um ciclo ativo. |
@@ -1980,8 +1996,9 @@ demolições não reutilizam números. O cliente formata esses números em algar
 romanos (`getResidentialBuildingName`) no painel descritivo. O nome do criador é
 obtido de `neon_auth."user"` e aparece no painel de detalhes. A etiqueta de uma
 obra do próprio jogador mostra a ETA calculada com os Work Points diários da
-equipe e o tempo restante até os ciclos diários, convertidos pela velocidade
-atual do relógio global; a contagem é atualizada localmente a cada segundo. Sem
+equipe e o tempo restante até os próximos checkpoints de seis horas, convertidos
+pela velocidade atual do relógio global; a contagem é atualizada localmente a
+cada segundo. Sem
 estrada válida, a etiqueta verde mostra **Sem estrada** com a mesma formatação
 de **Sem mão de obra!**; esse estado tem prioridade sobre as outras etiquetas.
 Sem trabalhadores, a etiqueta informa **Sem mão de obra!**. Lojas sem funcionários
@@ -2043,7 +2060,7 @@ atualizado.
 - O editor de mapa procedural continua no código, mas não está ligado ao fluxo
   de entrada atual.
 
-- Obras e economia diária: às 00:00 o progresso das obras usa `advanceConstruction` (employment.ts; conclui quando Work Points >= necessários, para todos os tipos). Vendas, produção, fazendas e transporte rodam, cada etapa, sob seu próprio SAVEPOINT (`runStage`): se uma falhar, as demais, a folha e as obras do dia são preservadas e o erro é registrado com o nome da etapa. As etapas agrupam leituras e gravações de construções com arrays PostgreSQL, preservando o cálculo e as transações; o transporte continua isolando falhas por armazém.
+- Obras e economia diária: o relógio avança as obras em quatro períodos por dia com `advanceConstructionPeriod` (employment.ts); vendas, produção, fazendas e transporte rodam às 00:00, cada etapa sob seu próprio SAVEPOINT (`runStage`). Se uma etapa econômica falhar, as demais e a folha são preservadas, com o erro registrado pelo nome da etapa. O transporte continua isolando falhas por armazém.
 - Em residências com trabalhadores fixos, a obra usa os funcionários alocados enquanto está em construção; moradores ativos só são considerados trabalhadores fixos após a conclusão.
 - Métricas do processamento diário: as etapas de economia, alocação, imigração, mudanças de residência, crescimento populacional e publicação registram duração, consultas PostgreSQL, espera pelo lock, contagens globais de residências/locais de trabalho/lojas/armazéns e status; a lista Redis tem limite de 100 registros e expira após sete dias.
 - Sincronização diária: a partir de 00:30 UTC do relógio do jogo, uma mensagem completa de cidades e construções é publicada pelo Redis para os jogadores conectados, no máximo uma vez por dia. As estradas não fazem parte dessa mensagem; usam revisões e deltas por cidade. A atualização não recarrega a página; `worldClient.ts` aplica o estado recebido.

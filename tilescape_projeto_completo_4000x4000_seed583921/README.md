@@ -16,9 +16,17 @@ livres e válidos para o Armazém, residência, Chácaras e Casas Rurais. Depois
 posicionar o Armazém, o tutorial orienta a selecionar o prédio e mostrar sua
 zona radial de influência de 60 tiles, ajustando o zoom para mostrá-la por
 inteiro sem escurecer a tela nem exibir retângulo de foco. O primeiro Armazém
-também já começa com quatro funcionários desejados; isso abre vagas, mas não
-garante contratação imediata. A orientação da residência explica Work Points,
-vagas, contratação diária às 12:00 e o timer da obra. Se a contratação
+também já começa com quatro funcionários desejados; isso abre
+vagas, mas a distribuição regular de trabalhadores ocorre às 12:00. Ao iniciar
+uma obra ou alterar nela a quantidade desejada de funcionários ou o salário, o
+jogo pode contratar imediatamente parte dos desempregados ativos em até 60 tiles,
+conforme o salário
+em relação à média regional ponderada; ajustes repetidos no mesmo dia não
+permitem ultrapassar a cota acumulada da obra, reiniciada diariamente. Cada obra
+recebe 25% dos Work Points diários às 00:00, 06:00, 12:00 e 18:00; o timer mostra
+a previsão pelos próximos checkpoints. A
+orientação da residência explica Work Points, vagas, contratação diária às
+12:00 e o timer da obra. Se a contratação
 já tiver passado ou ainda for cedo, o tutorial continua e volta brevemente ao
 meio-dia para explicar os trabalhadores, mesmo que o jogador o tenha fechado.
 As posições da câmera são salvas por etapa para restaurar o mesmo enquadramento.

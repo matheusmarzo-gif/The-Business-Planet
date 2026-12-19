@@ -9,11 +9,14 @@ import {
   MAX_WORK_HOURS,
   MAX_CONSTRUCTION_WORKERS,
   MAX_WORK_POINTS_TARGET,
+  WORKER_SEARCH_RADIUS,
 } from './residence.js';
 import { roundCurrency } from './currency.js';
 import { GAME_RULES } from '../generated/gameConfig.js';
 
 const EXTRAORDINARY_SCHOOL_BENEFIT_MULTIPLIER = 5;
+export const CONSTRUCTION_WORK_PERIOD_HOURS = 6;
+const CONSTRUCTION_WORK_PERIODS_PER_DAY = 24 / CONSTRUCTION_WORK_PERIOD_HOURS;
 
 export interface SameOwnerWorkBenefitTier {
   multiplier: number;
@@ -93,6 +96,15 @@ export interface EmploymentWorkplace {
   status?: ResidentialBuildingStatus;
 }
 
+export interface EmploymentWageOffer {
+  cityId: string;
+  type: ResidenceType;
+  x: number;
+  y: number;
+  wage: number;
+  vacancies: number;
+}
+
 export interface EmploymentSummaryWorkplace {
   type: ResidenceType;
   wage: number;
@@ -150,6 +162,76 @@ export function getDailyWorkPoints(hours: number, health: number, technique = 10
     (technique / 10) *
     getRestFactor(hours)
   );
+}
+
+export function getImmediateConstructionHireCount(
+  unemployedWorkersInDailyPool: number,
+  hiredToday: number,
+  offeredWage: number,
+  regionalAverageOfferedWage: number,
+  vacancies: number,
+): number {
+  if (
+    !Number.isSafeInteger(unemployedWorkersInDailyPool) ||
+    unemployedWorkersInDailyPool < 0 ||
+    !Number.isSafeInteger(hiredToday) ||
+    hiredToday < 0 ||
+    !Number.isFinite(offeredWage) ||
+    offeredWage < 0 ||
+    !Number.isFinite(regionalAverageOfferedWage) ||
+    regionalAverageOfferedWage < 0 ||
+    !Number.isSafeInteger(vacancies) ||
+    vacancies < 0
+  ) {
+    throw new RangeError('Os dados usados para a contratação imediata são inválidos.');
+  }
+  if (vacancies === 0 || offeredWage === 0) return 0;
+  const wageShare = regionalAverageOfferedWage === 0
+    ? 1
+    : Math.min(1, offeredWage / regionalAverageOfferedWage);
+  const eligibleWorkers = Math.floor(unemployedWorkersInDailyPool * wageShare);
+  return Math.min(vacancies, Math.max(0, eligibleWorkers - hiredToday));
+}
+
+export function getWeightedAverageOfferedWage(
+  workplace: Pick<EmploymentWorkplace, 'cityId' | 'type' | 'x' | 'y'>,
+  offers: readonly EmploymentWageOffer[],
+): number {
+  const workplaceDefinition = getResidenceDefinition(workplace.type);
+  if (!workplaceDefinition) {
+    throw new RangeError('O tipo de construção usado para calcular o salário médio é inválido.');
+  }
+  const workplaceCenterX = workplace.x + workplaceDefinition.width / 2;
+  const workplaceCenterY = workplace.y + workplaceDefinition.height / 2;
+  let totalWeight = 0;
+  let weightedWage = 0;
+  for (const offer of offers) {
+    if (
+      !Number.isFinite(offer.x) ||
+      !Number.isFinite(offer.y) ||
+      !Number.isFinite(offer.wage) ||
+      offer.wage < 0 ||
+      !Number.isSafeInteger(offer.vacancies) ||
+      offer.vacancies < 0
+    ) {
+      throw new RangeError('Uma oferta de trabalho usada no salário médio é inválida.');
+    }
+    if (offer.cityId !== workplace.cityId || offer.vacancies === 0) continue;
+    const definition = getResidenceDefinition(offer.type);
+    if (!definition) {
+      throw new RangeError('O tipo de oferta usado para calcular o salário médio é inválido.');
+    }
+    const distance = Math.hypot(
+      offer.x + definition.width / 2 - workplaceCenterX,
+      offer.y + definition.height / 2 - workplaceCenterY,
+    );
+    if (distance > WORKER_SEARCH_RADIUS) continue;
+    const distanceWeight = distance <= 10 ? 2 : distance <= 30 ? 1.5 : 1;
+    const weight = offer.vacancies * distanceWeight;
+    totalWeight += weight;
+    weightedWage += offer.wage * weight;
+  }
+  return totalWeight > 0 ? weightedWage / totalWeight : 0;
 }
 
 export function getWorkersForWorkPoints(
@@ -583,6 +665,20 @@ export function advanceConstruction(
   return { done: Math.min(total, needed), completed: total >= needed };
 }
 
+export function advanceConstructionPeriod(
+  done: number,
+  needed: number,
+  workers: number,
+  hours: number,
+  health: number,
+  technique = 10,
+): { done: number; completed: boolean } {
+  const dailyWorkPoints = getDailyWorkPoints(hours, health, technique);
+  const periodWorkPoints = dailyWorkPoints / CONSTRUCTION_WORK_PERIODS_PER_DAY;
+  const total = done + workers * periodWorkPoints;
+  return { done: Math.min(total, needed), completed: total >= needed };
+}
+
 export function getConstructionEtaMilliseconds(
   remainingWorkPoints: number,
   workPointsPerDay: number,
@@ -603,16 +699,17 @@ export function getConstructionEtaMilliseconds(
   if (remainingWorkPoints === 0) return 0;
   if (workPointsPerDay === 0) return null;
 
-  const gameDayMilliseconds = 24 * 60 * 60 * 1000;
-  const daysUntilCompletion = Math.ceil(remainingWorkPoints / workPointsPerDay);
-  const elapsedGameDayMilliseconds =
-    gameTime.getUTCHours() * 60 * 60 * 1000 +
+  const periodMilliseconds = CONSTRUCTION_WORK_PERIOD_HOURS * 60 * 60 * 1000;
+  const periodWorkPoints = workPointsPerDay / CONSTRUCTION_WORK_PERIODS_PER_DAY;
+  const periodsUntilCompletion = Math.ceil(remainingWorkPoints / periodWorkPoints);
+  const elapsedPeriodMilliseconds =
+    ((gameTime.getUTCHours() % CONSTRUCTION_WORK_PERIOD_HOURS) * 60 * 60 * 1000) +
     gameTime.getUTCMinutes() * 60 * 1000 +
     gameTime.getUTCSeconds() * 1000 +
     gameTime.getUTCMilliseconds();
-  return Math.max(
-    0,
-    daysUntilCompletion * gameDayMilliseconds - elapsedGameDayMilliseconds,
+  const timeUntilNextPeriod = periodMilliseconds - elapsedPeriodMilliseconds;
+  return (
+    timeUntilNextPeriod + (periodsUntilCompletion - 1) * periodMilliseconds
   ) / timeScale;
 }
 

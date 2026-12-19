@@ -182,7 +182,7 @@ import {
   type MunicipalLawEstimateData,
 } from '../src/types/municipalLaws.js';
 import {
-  advanceConstruction,
+  advanceConstructionPeriod,
   allocateWorkers,
   allocateWorkersWithIndividualCandidates,
   getAverageWorkerTechnique,
@@ -191,13 +191,17 @@ import {
   getEmploymentSummary,
   getFixedResidentWorkplaceIds,
   getInitialDesiredWorkers,
+  getImmediateConstructionHireCount,
   getMaxDesiredWorkers,
+  getWeightedAverageOfferedWage,
   getTechniqueAdjustedWage,
   getWorkPointWorkerCount,
   getWorkersForWorkPoints,
   getWarehouseMaximumWorkPointsTarget,
   getPayroll,
   type EmploymentSummaryWorkplace,
+  type EmploymentResidence,
+  type EmploymentWorkplace,
   type JobAssignment,
 } from '../src/types/employment.js';
 import {
@@ -1022,6 +1026,7 @@ type ResidentialBuildingRow = {
   city_id: string;
   status: ResidentialBuilding['status'];
   started_at: Date;
+  construction_started_world_time: Date | null;
   completed_at: Date | null;
   wage: number;
   wage_by_technique: boolean;
@@ -1141,7 +1146,7 @@ const AVERAGE_WORKER_TECHNIQUE_SQL = (buildingId: string) => `(SELECT SUM(j.coun
    JOIN all_buildings home ON home.id = j.residence_id
    WHERE j.workplace_id = ${buildingId})`;
 
-const ALL_BUILDING_COLUMNS = `id, building_type, building_number, tile_x, tile_y, city_id, status, started_at, completed_at, wage, wage_by_technique, wage_per_technique_rate,
+const ALL_BUILDING_COLUMNS = `id, building_type, building_number, tile_x, tile_y, city_id, status, started_at, construction_started_world_time, completed_at, wage, wage_by_technique, wage_per_technique_rate,
   active, road_connected,
   (SELECT minimum_wage FROM city_assemblies WHERE id = all_buildings.city_id) AS city_minimum_wage,
   work_hours_per_day, minimum_worker_technique, rent, occupants, wellbeing, desired_workers,
@@ -5983,6 +5988,548 @@ async function limitJobAssignments(
   }
 }
 
+async function assignIntermittentConstructionWorkers(
+  client: PoolClient,
+  buildingId: string,
+): Promise<number> {
+  const { rows: stateRows } = await client.query<{
+    day: string;
+    status: ResidentialBuilding['status'];
+    active: boolean;
+    city_id: string;
+    intermittent_hires_today: number;
+    intermittent_unemployed_pool_today: number;
+    intermittent_hiring_day: string | null;
+  }>(
+    `SELECT to_char(world.world_time AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
+            building.status, building.active, building.city_id,
+            building.intermittent_hires_today,
+            building.intermittent_unemployed_pool_today,
+            to_char(building.intermittent_hiring_day, 'YYYY-MM-DD') AS intermittent_hiring_day
+     FROM all_buildings building
+     CROSS JOIN world_state world
+     WHERE building.id = $1 AND world.id = 1
+     FOR UPDATE OF building`,
+    [buildingId],
+  );
+  const targetRow = stateRows[0];
+  if (!targetRow) throw new Error(`A obra ${buildingId} não foi encontrada para contratação.`);
+  const isSameHiringDay = targetRow.intermittent_hiring_day === targetRow.day;
+  const currentHires = isSameHiringDay
+    ? targetRow.intermittent_hires_today
+    : 0;
+  const dailyUnemployedPool = isSameHiringDay
+    ? targetRow.intermittent_unemployed_pool_today
+    : 0;
+  if (!isSameHiringDay) {
+    await client.query(
+      `UPDATE all_buildings
+       SET intermittent_hires_today = 0,
+           intermittent_unemployed_pool_today = 0,
+           intermittent_hiring_day = $2::date
+       WHERE id = $1`,
+      [buildingId, targetRow.day],
+    );
+  }
+  if (!targetRow.active || targetRow.status !== 'under_construction') return 0;
+
+  const { rows: buildingRows } = await client.query<
+    ResidentialBuildingRow & { created_by: string }
+  >(
+    `SELECT ${ALL_BUILDING_COLUMNS}, created_by
+     FROM all_buildings
+     WHERE city_id = $1 AND active = TRUE`,
+    [targetRow.city_id],
+  );
+  const buildings = buildingRows.map((row) => ({
+    ...mapResidentialBuilding(row),
+    ownerId: row.created_by,
+  }));
+  const target = buildings.find((building) => building.id === buildingId);
+  if (!target) throw new Error(`A obra ${buildingId} não foi carregada para contratação.`);
+
+  const cityResidences = buildings.filter(
+    (building) =>
+      building.status === 'completed' &&
+      building.occupants > 0 &&
+      getResidenceDefinition(building.type)?.kind === 'residence',
+  );
+  const fixedResidentWorkplaceIds = getFixedResidentWorkplaceIds(cityResidences);
+  const activeResidentsByResidence = await getActiveResidentCounts(client, targetRow.city_id);
+  const { rows: assignmentRows } = cityResidences.length > 0
+    ? await client.query<{ residence_id: string; employed: number }>(
+        `SELECT residence_id, SUM(count)::int AS employed
+         FROM job_assignments
+         WHERE residence_id = ANY($1::uuid[])
+         GROUP BY residence_id`,
+        [cityResidences.map((residence) => residence.id)],
+      )
+    : { rows: [] };
+  const employedByResidence = new Map(
+    assignmentRows.map((row) => [row.residence_id, row.employed]),
+  );
+  const { rows: extraordinaryRows } = await client.query<{
+    id: string;
+    residence_id: string;
+    qualification: number;
+  }>(
+    `SELECT id, residence_id, qualification::float8 AS qualification
+     FROM extraordinary_residents
+     WHERE city_id = $1 AND status = 'active' AND workplace_id IS NULL
+     ORDER BY qualification DESC, id`,
+    [targetRow.city_id],
+  );
+  const { rows: qualificationRows } = await client.query<{
+    residence_id: string;
+    average_qualification: number;
+  }>(
+    `SELECT residence_id,
+            (SUM(people * average_qualification) / NULLIF(SUM(people), 0))::float8
+              AS average_qualification
+     FROM resident_population_groups
+     WHERE status = 'active'
+       AND residence_id = ANY($1::uuid[])
+     GROUP BY residence_id`,
+    [cityResidences.map((residence) => residence.id)],
+  );
+  const qualificationByResidence = new Map(
+    qualificationRows.map((row) => [row.residence_id, row.average_qualification]),
+  );
+  const extraordinaryByResidence = new Map<string, typeof extraordinaryRows>();
+  for (const worker of extraordinaryRows) {
+    const workers = extraordinaryByResidence.get(worker.residence_id) ?? [];
+    workers.push(worker);
+    extraordinaryByResidence.set(worker.residence_id, workers);
+  }
+
+  const ownerPatrimonies = await getPlayerTotalPatrimonies(
+    client,
+    cityResidences.map((residence) => residence.ownerId),
+  );
+  const employmentOffers = buildings.flatMap((building) => {
+    if (
+      !building.active ||
+      (getResidenceDefinition(building.type)?.kind === 'residence' &&
+        building.status !== 'under_construction')
+    ) return [];
+    const vacancies = Math.max(
+      0,
+      Math.min(
+        building.desiredWorkers,
+        getMaxDesiredWorkers(building.type, building.status),
+      ) - building.employed,
+    );
+    return vacancies > 0
+      ? [{
+          cityId: building.cityId,
+          type: building.type,
+          x: building.x,
+          y: building.y,
+          wage: building.wage,
+          vacancies,
+        }]
+      : [];
+  });
+  const regionalAverageWage = getWeightedAverageOfferedWage(target, employmentOffers);
+  const { rows: targetAssignmentRows } = await client.query<{ employed: number }>(
+    `SELECT COALESCE(SUM(count), 0)::int AS employed
+     FROM job_assignments
+     WHERE workplace_id = $1`,
+    [buildingId],
+  );
+  const currentEmployees = targetAssignmentRows[0]?.employed ?? 0;
+  const vacancyCount = Math.max(
+    0,
+    Math.min(
+      target.desiredWorkers,
+      getMaxDesiredWorkers(target.type, target.status),
+    ) - currentEmployees,
+  );
+
+  const candidateHomes = cityResidences
+    .filter(
+      (home) =>
+        !fixedResidentWorkplaceIds.has(home.id) &&
+        isWithinWorkerSearchRadius(
+          { type: target.type, x: target.x, y: target.y },
+          { type: home.type, x: home.x, y: home.y },
+        ),
+    )
+    .map((home) => {
+      const extraordinaryWorkers = extraordinaryByResidence.get(home.id) ?? [];
+      const activeResidents = activeResidentsByResidence.get(home.id) ?? 0;
+      const assignedWorkers = employedByResidence.get(home.id) ?? 0;
+      const ordinaryWorkers = Math.max(
+        0,
+        activeResidents - assignedWorkers - extraordinaryWorkers.length,
+      );
+      return { home, ordinaryWorkers, extraordinaryWorkers };
+    });
+  const unemployedWorkers = candidateHomes.reduce(
+    (total, candidate) =>
+      total + candidate.ordinaryWorkers + candidate.extraordinaryWorkers.length,
+    0,
+  );
+  const unemployedPool = dailyUnemployedPool > 0
+    ? dailyUnemployedPool
+    : unemployedWorkers;
+  if (unemployedPool !== dailyUnemployedPool) {
+    await client.query(
+      `UPDATE all_buildings
+       SET intermittent_unemployed_pool_today = $2
+       WHERE id = $1`,
+      [buildingId, unemployedPool],
+    );
+  }
+  const immediateHireLimit = getImmediateConstructionHireCount(
+    unemployedPool,
+    currentHires,
+    target.wage,
+    regionalAverageWage,
+    vacancyCount,
+  );
+  if (immediateHireLimit === 0) return 0;
+
+  const qualifiedExtraordinaryCandidates = candidateHomes.flatMap(({ home, extraordinaryWorkers }) =>
+    extraordinaryWorkers
+      .filter(
+        (worker) =>
+          getWorkerTechnique(home.wellbeing) >= target.minimumWorkerTechnique &&
+          (!isSchoolType(target.type) ||
+            worker.qualification >= (target.schoolMinimumTeacherQualification ?? 0)),
+      )
+      .map((worker) => ({
+        ownerId: home.ownerId,
+        ownerPatrimony: getPlayerTotalPatrimony(ownerPatrimonies, home.ownerId),
+        cityId: home.cityId,
+        type: home.type,
+        x: home.x,
+        y: home.y,
+        id: `${home.id}:${worker.id}`,
+        assignmentResidenceId: home.id,
+        workerId: worker.id,
+        occupants: 1,
+        availableWorkers: 1,
+        wellbeing: home.wellbeing,
+        internalAppeal: home.wellbeing,
+        technique: getWorkerTechnique(home.wellbeing),
+        qualification: worker.qualification,
+      })),
+  );
+  const selectedExtraordinaryCandidates = qualifiedExtraordinaryCandidates.slice(
+    0,
+    immediateHireLimit,
+  );
+  const selectedExtraordinaryByResidence = new Map<string, number>();
+  for (const candidate of selectedExtraordinaryCandidates) {
+    const residenceId = candidate.assignmentResidenceId ?? candidate.id;
+    selectedExtraordinaryByResidence.set(
+      residenceId,
+      (selectedExtraordinaryByResidence.get(residenceId) ?? 0) + 1,
+    );
+  }
+  let ordinaryCandidateLimit = immediateHireLimit - selectedExtraordinaryCandidates.length;
+  const sortedCandidateHomes = [...candidateHomes].sort(
+    (left, right) =>
+      right.home.wellbeing - left.home.wellbeing ||
+      left.home.id.localeCompare(right.home.id),
+  );
+  const availableHomes: EmploymentResidence[] = [];
+  for (const { home, ordinaryWorkers } of sortedCandidateHomes) {
+    if (
+      getWorkerTechnique(home.wellbeing) < target.minimumWorkerTechnique ||
+      (isSchoolType(target.type) &&
+        (qualificationByResidence.get(home.id) ?? 0) <
+          (target.schoolMinimumTeacherQualification ?? 0))
+    ) continue;
+    const selectedOrdinaryWorkers = Math.min(ordinaryWorkers, ordinaryCandidateLimit);
+    ordinaryCandidateLimit -= selectedOrdinaryWorkers;
+    const selectedExtraordinaryWorkers = selectedExtraordinaryByResidence.get(home.id) ?? 0;
+    const availableWorkers = selectedOrdinaryWorkers + selectedExtraordinaryWorkers;
+    if (availableWorkers === 0) continue;
+    availableHomes.push({
+      id: home.id,
+      ownerId: home.ownerId,
+      ownerPatrimony: getPlayerTotalPatrimony(ownerPatrimonies, home.ownerId),
+      cityId: home.cityId,
+      type: home.type,
+      x: home.x,
+      y: home.y,
+      occupants: home.occupants,
+      availableWorkers,
+      wellbeing: home.wellbeing,
+      internalAppeal: home.wellbeing,
+      technique: getWorkerTechnique(home.wellbeing),
+      qualification: qualificationByResidence.get(home.id) ?? 0,
+    });
+  }
+  const workplace: EmploymentWorkplace = {
+    id: target.id,
+    ownerId: target.ownerId,
+    cityId: target.cityId,
+    type: target.type,
+    x: target.x,
+    y: target.y,
+    wage: target.wage,
+    workHoursPerDay: target.workHoursPerDay,
+    desiredWorkers: immediateHireLimit,
+    minimumWorkerTechnique: target.minimumWorkerTechnique,
+    ...(isSchoolType(target.type)
+      ? { minimumWorkerQualification: target.schoolMinimumTeacherQualification ?? 0 }
+      : {}),
+    status: target.status,
+  };
+  const { individualAssignments, aggregateAssignments } =
+    allocateWorkersWithIndividualCandidates(
+      availableHomes,
+      [workplace],
+      selectedExtraordinaryCandidates,
+    );
+  const additionsByResidence = new Map<string, number>();
+  for (const assignment of [...individualAssignments, ...aggregateAssignments]) {
+    additionsByResidence.set(
+      assignment.residenceId,
+      (additionsByResidence.get(assignment.residenceId) ?? 0) + assignment.count,
+    );
+  }
+  const hiredWorkers = [...additionsByResidence.values()].reduce(
+    (total, count) => total + count,
+    0,
+  );
+  if (hiredWorkers === 0) return 0;
+
+  await client.query(
+    `INSERT INTO job_assignments (workplace_id, residence_id, count)
+     SELECT $1, hires.residence_id, hires.count
+     FROM UNNEST($2::uuid[], $3::integer[]) AS hires(residence_id, count)
+     ON CONFLICT (workplace_id, residence_id)
+     DO UPDATE SET count = job_assignments.count + EXCLUDED.count`,
+    [buildingId, [...additionsByResidence.keys()], [...additionsByResidence.values()]],
+  );
+  const individualWorkerIds = individualAssignments.flatMap((assignment) =>
+    assignment.workerId ? [assignment.workerId] : [],
+  );
+  if (individualWorkerIds.length > 0) {
+    const { rowCount } = await client.query(
+      `UPDATE extraordinary_residents
+       SET workplace_id = $1
+       WHERE id = ANY($2::uuid[]) AND workplace_id IS NULL`,
+      [buildingId, individualWorkerIds],
+    );
+    if (rowCount !== individualWorkerIds.length) {
+      throw new Error(`A contratação individual da obra ${buildingId} mudou durante a alocação.`);
+    }
+  }
+  await client.query(
+    `UPDATE all_buildings
+     SET intermittent_hires_today = $2,
+         intermittent_hiring_day = $3::date
+     WHERE id = $1`,
+    [buildingId, currentHires + hiredWorkers, targetRow.day],
+  );
+  return hiredWorkers;
+}
+
+let constructionWorkRetryAfter = 0;
+
+async function runConstructionWorkPeriod(): Promise<boolean> {
+  if (Date.now() < constructionWorkRetryAfter) return false;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
+    const { rows: stateRows } = await client.query<{
+      world_time: Date;
+      last_construction_work_period: Date | null;
+    }>(
+      `SELECT world_time, last_construction_work_period
+       FROM world_state WHERE id = 1 FOR UPDATE`,
+    );
+    const state = stateRows[0];
+    if (!state) throw new Error('O relógio do mundo não está disponível para o progresso das obras.');
+
+    const periodMilliseconds = 6 * 60 * 60 * 1000;
+    const latestPeriod =
+      Math.floor(state.world_time.getTime() / periodMilliseconds) * periodMilliseconds;
+    const lastPeriod = state.last_construction_work_period?.getTime() ?? null;
+    const firstDuePeriod = lastPeriod === null ? latestPeriod : lastPeriod + periodMilliseconds;
+    if (firstDuePeriod > latestPeriod) {
+      await client.query('COMMIT');
+      constructionWorkRetryAfter = 0;
+      return false;
+    }
+
+    await client.query(
+      `UPDATE all_buildings
+       SET construction_started_world_time = $1::timestamptz
+       WHERE status = 'under_construction'
+         AND construction_started_world_time IS NULL`,
+      [new Date(firstDuePeriod)],
+    );
+    const { rows: constructionRows } = await client.query<
+      ResidentialBuildingRow & { created_by: string }
+    >(
+      `SELECT ${ALL_BUILDING_COLUMNS}, created_by
+       FROM all_buildings
+       WHERE active = TRUE AND status = 'under_construction'
+       ORDER BY started_at, id`,
+    );
+    const { rows: workerRows } = constructionRows.length > 0
+      ? await client.query<{ workplace_id: string; workers: number }>(
+          `SELECT workplace_id, SUM(count)::int AS workers
+           FROM job_assignments
+           WHERE workplace_id = ANY($1::uuid[])
+           GROUP BY workplace_id`,
+          [constructionRows.map((building) => building.id)],
+        )
+      : { rows: [] };
+    const workersByWorkplace = new Map(
+      workerRows.map((row) => [row.workplace_id, row.workers]),
+    );
+    const updates = new Map<string, {
+      id: string;
+      done: number;
+      completed: boolean;
+      maximumWorkers: number;
+      building: ResidentialBuildingRow & { created_by: string };
+    }>();
+    for (let period = firstDuePeriod; period <= latestPeriod; period += periodMilliseconds) {
+      for (const site of constructionRows) {
+        const constructionStartedAt =
+          site.construction_started_world_time?.getTime() ?? firstDuePeriod;
+        if (constructionStartedAt > period) continue;
+        const workers = getWorkPointWorkerCount(
+          site.status,
+          workersByWorkplace.get(site.id) ?? 0,
+          RESIDENCES[site.building_type].fixedResidentWorkers === true,
+          site.occupants,
+        );
+        if (workers === 0) continue;
+        const current = updates.get(site.id);
+        if (current?.completed) continue;
+        const done = current?.done ?? site.work_points_done;
+        const needed = getRequiredConstructionWorkPoints(
+          site.building_type,
+          site.building_number,
+        );
+        const progress = advanceConstructionPeriod(
+          done,
+          needed,
+          workers,
+          site.work_hours_per_day,
+          RESIDENCE_STATS.health,
+          site.average_worker_technique ?? 10,
+        );
+        updates.set(site.id, {
+          id: site.id,
+          done: progress.done,
+          completed: progress.completed,
+          maximumWorkers: RESIDENCES[site.building_type].maxWorkers,
+          building: site,
+        });
+      }
+    }
+
+    const completedSites = [...updates.values()].filter((update) => update.completed);
+    const shopCompletionDefaults: Array<{
+      id: string;
+      desiredWorkers: number;
+      wage: number;
+      price: number;
+    }> = [];
+    for (const update of completedSites) {
+      const site = update.building;
+      if (RESIDENCES[site.building_type].kind !== 'shop') continue;
+      const defaults = await getShopCompletionDefaults(client, {
+        id: site.id,
+        type: site.building_type,
+        cityId: site.city_id,
+        tileX: site.tile_x,
+        tileY: site.tile_y,
+        selectedStockProductId: site.selected_stock_product_id,
+      });
+      shopCompletionDefaults.push({ id: site.id, ...defaults });
+    }
+    if (updates.size > 0) {
+      const constructionUpdates = [...updates.values()];
+      await client.query(
+        `UPDATE all_buildings building
+         SET work_points_done = progress.work_points_done,
+             status = CASE WHEN progress.completed THEN 'completed' ELSE building.status END,
+             completed_at = CASE
+               WHEN progress.completed THEN clock_timestamp()
+               ELSE building.completed_at
+             END,
+             desired_workers = CASE
+               WHEN progress.completed THEN COALESCE(
+                 shop_defaults.desired_workers,
+                 LEAST(building.desired_workers, progress.maximum_workers)
+               )
+               ELSE building.desired_workers
+             END,
+             fixed_desired_workers = CASE
+               WHEN progress.completed THEN COALESCE(
+                 shop_defaults.desired_workers,
+                 LEAST(building.fixed_desired_workers, progress.maximum_workers)
+               )
+               ELSE building.fixed_desired_workers
+             END,
+             wage = CASE
+               WHEN progress.completed THEN COALESCE(shop_defaults.wage, building.wage)
+               ELSE building.wage
+             END,
+             price = CASE
+               WHEN progress.completed THEN COALESCE(shop_defaults.price, building.price)
+               ELSE building.price
+             END
+         FROM UNNEST(
+           $1::uuid[], $2::double precision[], $3::boolean[], $4::integer[]
+         ) AS progress(id, work_points_done, completed, maximum_workers)
+         LEFT JOIN LATERAL (
+           SELECT defaults.desired_workers, defaults.wage, defaults.price
+           FROM UNNEST(
+             $5::uuid[], $6::integer[], $7::float8[], $8::float8[]
+           ) AS defaults(id, desired_workers, wage, price)
+           WHERE defaults.id = progress.id
+         ) AS shop_defaults ON TRUE
+         WHERE building.id = progress.id`,
+        [
+          constructionUpdates.map((update) => update.id),
+          constructionUpdates.map((update) => update.done),
+          constructionUpdates.map((update) => update.completed),
+          constructionUpdates.map((update) => update.maximumWorkers),
+          shopCompletionDefaults.map((defaults) => defaults.id),
+          shopCompletionDefaults.map((defaults) => defaults.desiredWorkers),
+          shopCompletionDefaults.map((defaults) => defaults.wage),
+          shopCompletionDefaults.map((defaults) => defaults.price),
+        ],
+      );
+      for (const update of completedSites) {
+        await limitJobAssignments(client, update.id, update.maximumWorkers);
+      }
+    }
+
+    await client.query(
+      `UPDATE world_state
+       SET last_construction_work_period = $1::timestamptz
+       WHERE id = 1`,
+      [new Date(latestPeriod)],
+    );
+    await client.query('COMMIT');
+    constructionWorkRetryAfter = 0;
+    return updates.size > 0;
+  } catch (error: unknown) {
+    await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+      console.error('Não foi possível reverter o progresso do período de construção:', rollbackError);
+    });
+    constructionWorkRetryAfter = Date.now() + 60_000;
+    console.error('Não foi possível avançar o progresso das construções:', error);
+    return false;
+  } finally {
+    client.release();
+  }
+}
+
 interface ProductionHistoryEntry {
   buildingId: string;
   productId?: string;
@@ -6727,6 +7274,14 @@ async function runDailyEmployment(): Promise<boolean> {
       await client.query('ROLLBACK');
       return false;
     }
+    await client.query(
+      `UPDATE all_buildings
+       SET intermittent_hires_today = 0,
+           intermittent_unemployed_pool_today = 0,
+           intermittent_hiring_day = $1::date
+       WHERE intermittent_hiring_day IS DISTINCT FROM $1::date`,
+      [state.day],
+    );
 
     const tradeSlot =
       state.hour >= 15 ? `${state.day}T15` : state.hour >= 3 ? `${state.day}T03` : null;
@@ -7041,170 +7596,6 @@ async function runDailyEmployment(): Promise<boolean> {
             ),
           ],
         );
-      }
-      const constructionUpdates: {
-        id: string;
-        done: number;
-        completed: boolean;
-        maximumWorkers: number;
-      }[] = [];
-      for (const site of workplaces) {
-        const count = getWorkPointWorkerCount(
-          site.status,
-          workers.get(site.id) ?? 0,
-          RESIDENCES[site.building_type].fixedResidentWorkers === true,
-          site.occupants,
-        );
-        if (site.status !== 'under_construction' || count === 0) continue;
-        const needed = getRequiredConstructionWorkPoints(
-          site.building_type,
-          site.building_number,
-        );
-        const progress = advanceConstruction(
-          site.work_points_done,
-          needed,
-          count,
-          site.work_hours_per_day,
-          RESIDENCE_STATS.health,
-          averageTechniques.get(site.id) ?? 10,
-        );
-        constructionUpdates.push({
-          id: site.id,
-          done: progress.done,
-          completed: progress.completed,
-          maximumWorkers: RESIDENCES[site.building_type].maxWorkers,
-        });
-        changed = true;
-      }
-      const completedSites = constructionUpdates.filter((update) => update.completed);
-      const shopCompletionDefaults: Array<{
-        id: string;
-        desiredWorkers: number;
-        wage: number;
-        price: number;
-      }> = [];
-      for (const update of completedSites) {
-        const site = workplacesById.get(update.id);
-        if (!site) {
-          throw new Error(`A obra ${update.id} não foi encontrada no processamento diário.`);
-        }
-        if (RESIDENCES[site.building_type].kind !== 'shop') continue;
-        const defaults = await getShopCompletionDefaults(client, {
-          id: site.id,
-          type: site.building_type,
-          cityId: site.city_id,
-          tileX: site.tile_x,
-          tileY: site.tile_y,
-          selectedStockProductId: site.selected_stock_product_id,
-        });
-        shopCompletionDefaults.push({ id: site.id, ...defaults });
-      }
-      if (constructionUpdates.length > 0) {
-        await client.query(
-          `UPDATE all_buildings building
-           SET work_points_done = progress.work_points_done,
-               status = CASE WHEN progress.completed THEN 'completed' ELSE building.status END,
-               completed_at = CASE
-                 WHEN progress.completed THEN clock_timestamp()
-                 ELSE building.completed_at
-               END,
-               desired_workers = CASE
-                 WHEN progress.completed THEN COALESCE(
-                   shop_defaults.desired_workers,
-                   LEAST(building.desired_workers, progress.maximum_workers)
-                 )
-                 ELSE building.desired_workers
-               END,
-               fixed_desired_workers = CASE
-                 WHEN progress.completed THEN COALESCE(
-                   shop_defaults.desired_workers,
-                   LEAST(building.fixed_desired_workers, progress.maximum_workers)
-                 )
-                 ELSE building.fixed_desired_workers
-               END,
-               wage = CASE
-                 WHEN progress.completed THEN COALESCE(shop_defaults.wage, building.wage)
-                 ELSE building.wage
-               END,
-               price = CASE
-                 WHEN progress.completed THEN COALESCE(shop_defaults.price, building.price)
-                 ELSE building.price
-               END
-           FROM UNNEST(
-             $1::uuid[], $2::double precision[], $3::boolean[], $4::integer[]
-           ) AS progress(id, work_points_done, completed, maximum_workers)
-           LEFT JOIN LATERAL (
-             SELECT defaults.desired_workers, defaults.wage, defaults.price
-             FROM UNNEST(
-               $5::uuid[], $6::integer[], $7::float8[], $8::float8[]
-             ) AS defaults(id, desired_workers, wage, price)
-             WHERE defaults.id = progress.id
-           ) AS shop_defaults ON TRUE
-           WHERE building.id = progress.id`,
-          [
-            constructionUpdates.map((update) => update.id),
-            constructionUpdates.map((update) => update.done),
-            constructionUpdates.map((update) => update.completed),
-            constructionUpdates.map((update) => update.maximumWorkers),
-            shopCompletionDefaults.map((defaults) => defaults.id),
-            shopCompletionDefaults.map((defaults) => defaults.desiredWorkers),
-            shopCompletionDefaults.map((defaults) => defaults.wage),
-            shopCompletionDefaults.map((defaults) => defaults.price),
-          ],
-        );
-      }
-      if (completedSites.length > 0) {
-        const remainingByWorkplace = new Map(
-          completedSites.map((update) => [update.id, update.maximumWorkers]),
-        );
-        const deletedAssignments: { workplaceId: string; residenceId: string }[] = [];
-        const reducedAssignments: { workplaceId: string; residenceId: string; count: number }[] = [];
-        for (const assignment of assignmentRows) {
-          const remaining = remainingByWorkplace.get(assignment.workplace_id);
-          if (remaining === undefined) continue;
-          const retained = Math.min(assignment.count, remaining);
-          remainingByWorkplace.set(assignment.workplace_id, remaining - retained);
-          if (retained === assignment.count) continue;
-          if (retained === 0) {
-            deletedAssignments.push({
-              workplaceId: assignment.workplace_id,
-              residenceId: assignment.residence_id,
-            });
-          } else {
-            reducedAssignments.push({
-              workplaceId: assignment.workplace_id,
-              residenceId: assignment.residence_id,
-              count: retained,
-            });
-          }
-        }
-        if (deletedAssignments.length > 0) {
-          await client.query(
-            `DELETE FROM job_assignments assignment
-             USING UNNEST($1::uuid[], $2::uuid[]) AS removed(workplace_id, residence_id)
-             WHERE assignment.workplace_id = removed.workplace_id
-               AND assignment.residence_id = removed.residence_id`,
-            [
-              deletedAssignments.map((assignment) => assignment.workplaceId),
-              deletedAssignments.map((assignment) => assignment.residenceId),
-            ],
-          );
-        }
-        if (reducedAssignments.length > 0) {
-          await client.query(
-            `UPDATE job_assignments assignment
-             SET count = reduced.count
-             FROM UNNEST($1::uuid[], $2::uuid[], $3::integer[])
-               AS reduced(workplace_id, residence_id, count)
-             WHERE assignment.workplace_id = reduced.workplace_id
-               AND assignment.residence_id = reduced.residence_id`,
-            [
-              reducedAssignments.map((assignment) => assignment.workplaceId),
-              reducedAssignments.map((assignment) => assignment.residenceId),
-              reducedAssignments.map((assignment) => assignment.count),
-            ],
-          );
-        }
       }
       return {
         workplaces,
@@ -10340,7 +10731,12 @@ async function checkRoadConnectivityThroughYear(currentYear: number): Promise<bo
 }
 
 async function advanceClock() {
-  const { rows: clockRows } = await pool.query<{ day: string; hour: number }>(
+  const { rows: clockRows } = await pool.query<{
+    day: string;
+    hour: number;
+    world_time: Date;
+    last_construction_work_period: Date | null;
+  }>(
     `UPDATE world_state
      SET world_time = world_time
            + GREATEST(0, EXTRACT(EPOCH FROM (clock_timestamp() - last_real_at)))
@@ -10348,7 +10744,8 @@ async function advanceClock() {
          last_real_at = clock_timestamp()
      WHERE id = 1
      RETURNING to_char(world_time AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
-               EXTRACT(HOUR FROM world_time AT TIME ZONE 'UTC')::int AS hour`,
+               EXTRACT(HOUR FROM world_time AT TIME ZONE 'UTC')::int AS hour,
+               world_time, last_construction_work_period`,
   );
   const clock = clockRows[0];
   if (!clock) throw new Error('O relógio global ainda não foi inicializado.');
@@ -10412,12 +10809,20 @@ async function advanceClock() {
     }
   }
   const employmentChanged = await runDailyEmployment();
+  const latestConstructionPeriod = Math.floor(
+    clock.world_time.getTime() / (6 * 60 * 60 * 1000),
+  ) * 6 * 60 * 60 * 1000;
+  const constructionPeriodChanged =
+    (clock.last_construction_work_period === null ||
+      clock.last_construction_work_period.getTime() < latestConstructionPeriod) &&
+    await runConstructionWorkPeriod();
   const immigrationChanged = await runDailyImmigration();
   const populationChanged = await runMonthlyPopulationChange();
   const residenceRelocationChanged = await runMonthlyResidenceRelocation();
   if (
     immigrationChanged ||
     employmentChanged ||
+    constructionPeriodChanged ||
     residenceRelocationChanged ||
     populationChanged ||
     residentQualificationChanged ||
@@ -11472,10 +11877,14 @@ async function createResidentialBuilding(
       `INSERT INTO all_buildings
          (id, building_type, building_number, tile_x, tile_y, city_id, status, completed_at, created_by,
           selected_input_product_id, selected_stock_product_id, wage, work_hours_per_day,
-          desired_workers, fixed_desired_workers, price, rent)
+          desired_workers, fixed_desired_workers, price, rent, construction_started_world_time)
        VALUES ($1, $2, $3, $4, $5, $6, $7,
                CASE WHEN $7 = 'completed' THEN clock_timestamp() ELSE NULL END,
-               $8, $9, $10, $11, 8, $12, $12, $13, $14)
+               $8, $9, $10, $11, 8, $12, $12, $13, $14,
+               CASE WHEN $7 = 'under_construction'
+                    THEN (SELECT world_time FROM world_state WHERE id = 1)
+                    ELSE NULL
+               END)
        RETURNING ${ALL_BUILDING_COLUMNS}`,
       [
         buildingId,
@@ -11515,6 +11924,14 @@ async function createResidentialBuilding(
         'INSERT INTO warehouse_stock (building_id, product_id, quantity) VALUES ($1, $2, $3)',
         [buildingId, stock.productId, stock.quantity],
       );
+    }
+    if (createdBuilding.status === 'under_construction') {
+      await assignIntermittentConstructionWorkers(client, buildingId);
+      const { rows: refreshedRows } = await client.query<ResidentialBuildingRow>(
+        `SELECT ${ALL_BUILDING_COLUMNS} FROM all_buildings WHERE id = $1`,
+        [buildingId],
+      );
+      createdBuilding = refreshedRows[0];
     }
     await recordPlayerInvestment(client, userId, constructionInvestment, 'construction');
     await client.query('COMMIT');
@@ -18020,6 +18437,9 @@ async function start() {
         }
 
         await limitJobAssignments(client, request.params.id, targetWorkers);
+        if (building.status === 'under_construction') {
+          await assignIntermittentConstructionWorkers(client, request.params.id);
+        }
         const { rows: updated } = await client.query<ResidentialBuildingRow>(
           `SELECT ${ALL_BUILDING_COLUMNS} FROM all_buildings WHERE id = $1`,
           [request.params.id],

@@ -14,6 +14,13 @@ import type {
   ResidentialBuildingStatus,
   ResidenceType,
 } from '../types/residence';
+import {
+  getRequiredConstructionWorkPoints,
+  getSelectedOutputProductId,
+  RESIDENCES,
+  SHOP_TYPES,
+} from '../types/residence';
+import { PRODUCTS } from '../types/product';
 
 type TutorialCondition =
   | { kind: 'always' }
@@ -30,8 +37,14 @@ type TutorialCondition =
   | { kind: 'home-selected' }
   | { kind: 'home-workers-configured' }
   | { kind: 'home-worker-hired' }
-  | { kind: 'chacara-linked' }
-  | { kind: 'rice-shop-linked' };
+  | { kind: 'tutorial-chacara-selected' }
+  | { kind: 'tutorial-chacara-product-saved' }
+  | { kind: 'tutorial-first-casa-rural-selected' }
+  | { kind: 'tutorial-second-casa-rural-selected' }
+  | { kind: 'tutorial-second-casa-rural-stone-saved' }
+  | { kind: 'tutorial-chacara-linked' }
+  | { kind: 'tutorial-shop-selected' }
+  | { kind: 'tutorial-shop-linked' };
 
 type TutorialFocus =
   | { kind: 'none' }
@@ -60,7 +73,10 @@ export interface NewPlayerTutorialProgress {
   placementType: ResidenceType | null;
   selectedBuildingType: ResidenceType | null;
   selectedBuildingStatus: ResidentialBuildingStatus | null;
+  selectedBuildingId: string | null;
   selectedBuildingIsOwned: boolean;
+  selectedBuildingOutputProductId: string | null;
+  tutorialOutputProductDraft: { buildingId: string; productId: string } | null;
   selectedBuildingDesiredWorkers: number;
   selectedBuildingEmployed: number;
   isBuildingPanelOpen: boolean;
@@ -72,8 +88,15 @@ export interface NewPlayerTutorialProgress {
   hasRoadNextToAssembly: boolean;
   ownedBuildingCounts: Partial<Record<ResidenceType, number>>;
   ownedCompletedBuildingCounts: Partial<Record<ResidenceType, number>>;
-  hasLinkedChacara: boolean;
-  hasLinkedRiceShop: boolean;
+  tutorialChacaraId: string | null;
+  tutorialChacaraProductId: string | null;
+  tutorialShopType: ResidenceType;
+  tutorialShopId: string | null;
+  tutorialShopRequiredWorkPoints: number;
+  tutorialFirstCasaRuralId: string | null;
+  tutorialSecondCasaRuralId: string | null;
+  hasLinkedTutorialChacara: boolean;
+  hasLinkedTutorialShop: boolean;
   isCitySelected: boolean;
   areCityZonesVisible: boolean;
   worldTime: string | null;
@@ -192,7 +215,7 @@ const steps: TutorialStep[] = [
     dialogue:
       'Clique no seu Armazém e abra Produtos e estoque. Construções regulares retiram os materiais necessários dos seus depósitos próximos.',
     hint:
-      'O plano do passeio usa exatamente as 200 Madeiras e 100 Pedras iniciais: uma casa simples, duas Chácaras, duas Casas Rurais e uma Loja de Arroz.',
+      'O plano do passeio usa exatamente as 200 Madeiras e 100 Pedras iniciais: uma casa simples, duas Chácaras, duas Casas Rurais e uma loja compatível com o produto escolhido.',
     focus: { kind: 'warehouse' },
     condition: { kind: 'warehouse-open' },
     pose: 'point',
@@ -235,7 +258,7 @@ const steps: TutorialStep[] = [
     id: 'chacara-first',
     title: 'Plante a primeira ideia',
     dialogue:
-      'Posicione a primeira Chácara em uma área amarela válida, perto da estrada e do Armazém. Vamos usar arroz para abastecer a loja mais adiante.',
+      'Posicione a primeira Chácara em uma área amarela válida, perto da estrada e do Armazém. Mais adiante, vamos escolher o que produzir e qual loja combina com essa escolha.',
     hint:
       'A Chácara começa configurada para produzir arroz. Quando estiver concluída, você pode conferir ou mudar o produto no painel; mudar de produto descarta o estoque atual.',
     focus: { kind: 'map' },
@@ -269,7 +292,7 @@ const steps: TutorialStep[] = [
     id: 'casa-rural-first',
     title: 'Produza Madeira',
     dialogue:
-      'Posicione uma Casa Rural em terreno rural livre, junto à estrada. Depois que a obra concluir, confira no painel se o produto escolhido é Madeira.',
+      'Posicione uma Casa Rural em terreno rural livre, junto à estrada. Depois, clique nela para conferir o produto que será produzido.',
     hint:
       'O estoque próprio comporta até 5 unidades. A produção pode ser transportada ao Armazém quando há vínculo.',
     focus: { kind: 'map' },
@@ -291,11 +314,11 @@ const steps: TutorialStep[] = [
     id: 'link-chacara',
     title: 'Ligue a produção ao Armazém',
     dialogue:
-      'Clique na Chácara de arroz. No painel, escolha Ligar a outro armazém ou silo e clique no seu Armazém concluído.',
+      'Clique na Chácara que você configurou. No painel, escolha Ligar a outro armazém ou silo e clique no seu Armazém concluído.',
     hint:
       'O transporte acontece nas rotinas do jogo e depende do estoque, do espaço disponível e dos Work Points do Armazém.',
     focus: { kind: 'warehouse-link' },
-    condition: { kind: 'chacara-linked' },
+    condition: { kind: 'tutorial-chacara-linked' },
     pose: 'point',
     autoAdvance: true,
   },
@@ -303,9 +326,9 @@ const steps: TutorialStep[] = [
     id: 'shop-choice',
     title: 'Escolha uma loja',
     dialogue:
-      'Agora vamos abrir um ponto de venda. Escolha Comerciais e depois Loja de Arroz, na área urbana.',
+      'Agora vamos abrir um ponto de venda compatível com a produção escolhida. Escolha a loja indicada em Comerciais.',
     hint:
-      'A primeira Loja de Arroz mede 2 x 2 tiles, custa 20 Madeiras e 10 Pedras, exige 1.000 Work Points e pode ter 1 funcionário.',
+      'O nome, o tamanho, o custo e os Work Points dependem da loja compatível com o produto salvo.',
     focus: { kind: 'selection', category: 'comerciais', cardTarget: 'building-shop_rice' },
     condition: { kind: 'placement', type: 'shop_rice' },
     pose: 'point',
@@ -313,7 +336,7 @@ const steps: TutorialStep[] = [
   },
   {
     id: 'shop-place',
-    title: 'Posicione a Loja de Arroz',
+    title: 'Posicione a loja escolhida',
     dialogue:
       'Escolha um espaço azul livre, ao lado da estrada e a até 60 tiles do Armazém. A loja começa sem estoque; isso é normal.',
     hint:
@@ -326,18 +349,19 @@ const steps: TutorialStep[] = [
     id: 'link-shop',
     title: 'Ligue a loja ao Armazém',
     dialogue:
-      'Abra o painel da Loja de Arroz e escolha Ligar a outro armazém ou silo. Depois clique no seu Armazém.',
+      'Abra o painel da loja escolhida e selecione Ligar a outro armazém ou silo. Depois clique no seu Armazém.',
     hint:
       'A ligação não cria arroz por si só: primeiro a Chácara precisa produzir e o transporte precisa acontecer.',
     focus: { kind: 'warehouse-link' },
-    condition: { kind: 'rice-shop-linked' },
+    condition: { kind: 'tutorial-shop-linked' },
     pose: 'point',
+    autoAdvance: true,
   },
   {
     id: 'shop-observe',
     title: 'Observe estoque e preço',
     dialogue:
-      'Confira no painel quanto arroz chegou e qual preço está anunciado. O preço inicial pode usar referências locais; você decide se quer ajustá-lo.',
+      'Confira no painel quanto do produto escolhido chegou e qual preço está anunciado. O preço inicial pode usar referências locais; você decide se quer ajustá-lo.',
     hint:
       'Moradores empregados da mesma cidade podem comprar em lojas próximas. Vendas dependem de estoque, capacidade, funcionários e regras de consumo.',
     focus: { kind: 'building-panel' },
@@ -426,10 +450,65 @@ function isConditionComplete(
         progress.selectedBuildingIsOwned &&
         progress.selectedBuildingEmployed > 0
       );
-    case 'chacara-linked':
-      return progress.hasLinkedChacara;
-    case 'rice-shop-linked':
-      return progress.hasLinkedRiceShop;
+    case 'tutorial-chacara-selected':
+      return isTutorialBuildingSelected(
+        progress,
+        progress.tutorialChacaraId,
+        'chacara',
+      );
+    case 'tutorial-chacara-product-saved': {
+      const selected = isTutorialBuildingSelected(
+        progress,
+        progress.tutorialChacaraId,
+        'chacara',
+      );
+      const draft = progress.tutorialOutputProductDraft;
+      return Boolean(
+        selected &&
+          progress.tutorialChacaraProductId &&
+          progress.tutorialChacaraProductId !== DEFAULT_TUTORIAL_CHACARA_PRODUCT_ID &&
+          (!draft ||
+            draft.buildingId !== progress.tutorialChacaraId ||
+            draft.productId === progress.tutorialChacaraProductId),
+      );
+    }
+    case 'tutorial-first-casa-rural-selected':
+      return isTutorialBuildingSelected(
+        progress,
+        progress.tutorialFirstCasaRuralId,
+        'casa_rural',
+      );
+    case 'tutorial-second-casa-rural-selected':
+      return isTutorialBuildingSelected(
+        progress,
+        progress.tutorialSecondCasaRuralId,
+        'casa_rural',
+      );
+    case 'tutorial-second-casa-rural-stone-saved': {
+      const selected = isTutorialBuildingSelected(
+        progress,
+        progress.tutorialSecondCasaRuralId,
+        'casa_rural',
+      );
+      const draft = progress.tutorialOutputProductDraft;
+      return Boolean(
+        selected &&
+          progress.selectedBuildingOutputProductId === 'stone' &&
+          (!draft ||
+            draft.buildingId !== progress.tutorialSecondCasaRuralId ||
+            draft.productId === 'stone'),
+      );
+    }
+    case 'tutorial-chacara-linked':
+      return progress.hasLinkedTutorialChacara;
+    case 'tutorial-shop-selected':
+      return isTutorialBuildingSelected(
+        progress,
+        progress.tutorialShopId,
+        progress.tutorialShopType,
+      );
+    case 'tutorial-shop-linked':
+      return progress.hasLinkedTutorialShop;
   }
 }
 
@@ -456,6 +535,38 @@ const deferredWorkforceExplanationStep: TutorialStep = {
   condition: { kind: 'always' },
   pose: 'explain',
 };
+
+const DEFAULT_TUTORIAL_CHACARA_PRODUCT_ID =
+  getSelectedOutputProductId('chacara', null) ?? 'rice';
+const tutorialNumber = new Intl.NumberFormat('pt-BR');
+
+export function getTutorialShopTypeForProduct(
+  productId: string | null,
+): ResidenceType | null {
+  if (!productId) return null;
+  return SHOP_TYPES.find(
+    (shopType) => RESIDENCES[shopType].stockProductId === productId,
+  ) ?? null;
+}
+
+function getTutorialProductName(productId: string | null): string {
+  if (!productId) return 'produto escolhido';
+  return PRODUCTS.find((product) => product.id === productId)?.name ?? productId;
+}
+
+function isTutorialBuildingSelected(
+  progress: NewPlayerTutorialProgress,
+  buildingId: string | null,
+  buildingType: ResidenceType,
+): boolean {
+  return Boolean(
+    buildingId &&
+      progress.isBuildingPanelOpen &&
+      progress.selectedBuildingId === buildingId &&
+      progress.selectedBuildingType === buildingType &&
+      progress.selectedBuildingIsOwned,
+  );
+}
 
 function getCurrentStep(
   step: TutorialStep,
@@ -563,19 +674,47 @@ function getCurrentStep(
         pose: 'explain',
       };
     }
-    const hasSelectedChacara =
-      progress.isBuildingPanelOpen &&
-      progress.selectedBuildingType === 'chacara' &&
-      progress.selectedBuildingIsOwned;
+    const hasSelectedChacara = isConditionComplete(
+      { kind: 'tutorial-chacara-selected' },
+      progress,
+    );
     if (!hasSelectedChacara) {
       return {
         ...step,
         id: 'chacara-production-select',
-        title: 'Abra uma Chácara concluída',
+        title: 'Abra a Chácara',
         dialogue:
-          'Agora que as duas Chácaras estão prontas, clique em uma delas para abrir o painel e conhecermos a opção de produção.',
+          'Agora que as duas Chácaras estão prontas, clique na primeira Chácara para abrir o painel e configurar a produção que abastecerá a loja.',
         focus: { kind: 'map' },
-        condition: { kind: 'always' },
+        condition: { kind: 'tutorial-chacara-selected' },
+        allowSkip: false,
+        pose: 'point',
+      };
+    }
+    const draft = progress.tutorialOutputProductDraft;
+    const hasUnsavedProduct =
+      draft?.buildingId === progress.tutorialChacaraId &&
+      draft.productId !== progress.tutorialChacaraProductId;
+    const productSaved = isConditionComplete(
+      { kind: 'tutorial-chacara-product-saved' },
+      progress,
+    );
+    if (hasUnsavedProduct || productSaved) {
+      const productId = hasUnsavedProduct
+        ? draft.productId
+        : progress.tutorialChacaraProductId;
+      const productName = getTutorialProductName(productId);
+      return {
+        ...step,
+        id: 'chacara-production-save',
+        title: 'Salve o produto escolhido',
+        dialogue:
+          `Você escolheu ${productName}. Clique em Salvar produto para confirmar; só então vamos seguir para a Casa Rural.`,
+        hint:
+          'Trocar o produto descarta o estoque guardado na Chácara.',
+        focus: { kind: 'fixed', target: 'building-output-product-save' },
+        condition: { kind: 'tutorial-chacara-product-saved' },
+        autoAdvance: true,
         allowSkip: false,
         pose: 'point',
       };
@@ -585,29 +724,109 @@ function getCurrentStep(
       id: 'chacara-production-change',
       title: 'Como trocar a produção',
       dialogue:
-        'Aqui você escolhe o alimento produzido pela Chácara. Selecione outro produto e salve a alteração; a produção e o estoque atual podem ser afetados.',
+        'Aqui você escolhe o produto produzido pela Chácara. Selecione algo diferente do produto atual; depois vamos salvar a escolha.',
       hint:
-        'Trocar o produto descarta o estoque guardado na Chácara. Você não precisa mudar a produção agora.',
+        'Trocar o produto descarta o estoque guardado na Chácara.',
       focus: { kind: 'fixed', target: 'building-output-product' },
-      condition: { kind: 'always' },
+      condition: { kind: 'tutorial-chacara-product-saved' },
+      allowSkip: false,
+      pose: 'point',
+    };
+  }
+
+  if (step.id === 'casa-rural-first') {
+    const casaRuralCount = progress.ownedBuildingCounts.casa_rural ?? 0;
+    if (
+      casaRuralCount > 0 &&
+      !isConditionComplete(
+        { kind: 'tutorial-first-casa-rural-selected' },
+        progress,
+      )
+    ) {
+      return {
+        ...step,
+        id: 'casa-rural-first-select',
+        title: 'Abra a Casa Rural',
+        dialogue:
+          'A Casa Rural já está no mapa. Clique nela para abrir seu painel e ver o campo Produto produzido.',
+        focus: { kind: 'map' },
+        condition: { kind: 'tutorial-first-casa-rural-selected' },
+        allowSkip: false,
+        pose: 'point',
+      };
+    }
+    if (casaRuralCount > 0) {
+      const productName = getTutorialProductName(
+        progress.selectedBuildingOutputProductId,
+      );
+      return {
+        ...step,
+        id: 'casa-rural-first-product',
+        title: 'Veja o produto produzido',
+        dialogue:
+          `Esta Casa Rural está configurada para produzir ${productName}. Acompanhe esse campo no painel; se a obra ainda estiver em andamento, a troca ficará disponível quando ela terminar.`,
+        hint:
+          'A Casa Rural pode produzir Madeira ou Pedra. A produção pode ser transportada ao Armazém quando há vínculo.',
+        focus: { kind: 'fixed', target: 'building-output-product-section' },
+        condition: { kind: 'always' },
+        allowSkip: false,
+        pose: 'explain',
+      };
+    }
+  }
+
+  if (step.id === 'shop-choice' || step.id === 'shop-place') {
+    const shopType = progress.tutorialShopType;
+    const shopDefinition = RESIDENCES[shopType];
+    const shopName = shopDefinition.name;
+    const productName = getTutorialProductName(progress.tutorialChacaraProductId);
+    if (step.id === 'shop-choice') {
+      const cost = shopDefinition.cost;
+      return {
+        ...step,
+        dialogue:
+          `Escolha Comerciais e depois ${shopName}, a loja compatível com ${productName}.`,
+        hint:
+          `Ela mede ${shopDefinition.width} x ${shopDefinition.height} tiles, custa ${tutorialNumber.format(cost.wood ?? 0)} Madeiras e ${tutorialNumber.format(cost.stone ?? 0)} Pedras, exige ${tutorialNumber.format(progress.tutorialShopRequiredWorkPoints)} Work Points e pode ter ${shopDefinition.maxWorkers} funcionário(s).`,
+        focus: {
+          kind: 'selection',
+          category: 'comerciais',
+          cardTarget: `building-${shopType}`,
+        },
+        condition: { kind: 'placement', type: shopType },
+        pose: 'point',
+        autoAdvance: true,
+      };
+    }
+    return {
+      ...step,
+      title: `Posicione ${shopName}`,
+      dialogue:
+        `Escolha um espaço azul livre, ao lado da estrada e a até 60 tiles do Armazém. A loja começa sem estoque; isso é normal.`,
+      hint:
+        `O Armazém poderá abastecê-la quando houver ${productName} disponível e capacidade e Work Points para o transporte.`,
+      condition: { kind: 'building', type: shopType, count: 1 },
       allowSkip: false,
       pose: 'point',
     };
   }
 
   if (step.id === 'link-shop') {
-    const shopCount = progress.ownedBuildingCounts.shop_rice ?? 0;
+    const shopType = progress.tutorialShopType;
+    const shopName = RESIDENCES[shopType].name;
+    const productName = getTutorialProductName(progress.tutorialChacaraProductId);
+    const shopCount = progress.ownedBuildingCounts[shopType] ?? 0;
     const completedShopCount =
-      progress.ownedCompletedBuildingCounts.shop_rice ?? 0;
+      progress.ownedCompletedBuildingCounts[shopType] ?? 0;
     if (shopCount === 0) {
       return {
         ...step,
         id: 'shop-await-placement',
-        title: 'Construa a Loja de Arroz',
+        title: `Construa ${shopName}`,
         dialogue:
-          'Antes de ligarmos a loja, precisamos posicionar uma Loja de Arroz. Vamos voltar ao mapa e concluir essa construção.',
+          `Antes de ligarmos a loja, precisamos posicionar ${shopName}, compatível com ${productName}.`,
         focus: { kind: 'map' },
-        condition: { kind: 'building', type: 'shop_rice', count: 1 },
+        condition: { kind: 'building', type: shopType, count: 1 },
         allowSkip: false,
         pose: 'point',
       };
@@ -618,14 +837,76 @@ function getCurrentStep(
         id: 'shop-wait-for-completion',
         title: 'Aguarde a Loja ficar pronta',
         dialogue:
-          'A Loja de Arroz está em construção. Este passo só continua quando a obra terminar.',
+          `${shopName} está em construção. Este passo só continua quando a obra terminar.`,
         hint: 'Acompanhe o timer e os Work Points da construção.',
         focus: { kind: 'map' },
-        condition: { kind: 'completed-building', type: 'shop_rice', count: 1 },
+        condition: { kind: 'completed-building', type: shopType, count: 1 },
         allowSkip: false,
         pose: 'explain',
       };
     }
+    if (
+      !isConditionComplete({ kind: 'tutorial-shop-selected' }, progress)
+    ) {
+      return {
+        ...step,
+        id: 'shop-link-select',
+        title: `Abra ${shopName}`,
+        dialogue:
+          `Clique em ${shopName} para abrir o painel e ligar a loja que venderá ${productName}.`,
+        focus: { kind: 'map' },
+        condition: { kind: 'tutorial-shop-selected' },
+        allowSkip: false,
+        pose: 'point',
+      };
+    }
+    return {
+      ...step,
+      title: `Ligue ${shopName} ao Armazém`,
+      dialogue:
+        `No painel de ${shopName}, clique em Ligar a outro armazém ou silo. Depois clique no seu Armazém.`,
+      hint:
+        `A ligação não cria ${productName}: primeiro a Chácara precisa produzir e o transporte precisa acontecer.`,
+      condition: { kind: 'tutorial-shop-linked' },
+      autoAdvance: true,
+      allowSkip: false,
+    };
+  }
+
+  if (step.id === 'link-chacara') {
+    if (
+      !isConditionComplete({ kind: 'tutorial-chacara-selected' }, progress)
+    ) {
+      return {
+        ...step,
+        id: 'link-chacara-select',
+        title: 'Selecione a Chácara configurada',
+        dialogue:
+          `Clique na Chácara que você configurou para produzir ${getTutorialProductName(progress.tutorialChacaraProductId)}.`,
+        focus: { kind: 'map' },
+        condition: { kind: 'tutorial-chacara-selected' },
+        allowSkip: false,
+        pose: 'point',
+      };
+    }
+    return {
+      ...step,
+      title: 'Ligue a produção ao Armazém',
+      dialogue:
+        `A Chácara está configurada para produzir ${getTutorialProductName(progress.tutorialChacaraProductId)}. No painel, clique em Ligar a outro armazém ou silo; depois escolha seu Armazém.`,
+      condition: { kind: 'tutorial-chacara-linked' },
+      allowSkip: false,
+    };
+  }
+
+  if (step.id === 'shop-observe') {
+    const shopName = RESIDENCES[progress.tutorialShopType].name;
+    const productName = getTutorialProductName(progress.tutorialChacaraProductId);
+    return {
+      ...step,
+      dialogue:
+        `Confira no painel da ${shopName} quanto de ${productName} chegou e qual preço está anunciado. O preço inicial pode usar referências locais; você decide se quer ajustá-lo.`,
+    };
   }
 
   if (step.id === 'casa-rural-second') {
@@ -665,13 +946,70 @@ function getCurrentStep(
         title: 'Aguarde a segunda Casa Rural',
         dialogue:
           'A segunda Casa Rural já está no mapa. O passo seguinte só será liberado quando esta obra terminar.',
-        hint: 'Acompanhe o timer acima da construção; ele muda conforme os Work Points gerados.',
+        hint:
+          'Acompanhe o timer acima da construção; ele muda conforme os Work Points gerados. Uma dica: você pode terminar uma obra mais rápido aumentando o número de trabalhadores desejados.',
         focus: { kind: 'map' },
         condition: { kind: 'completed-building', type: 'casa_rural', count: 2 },
         allowSkip: false,
         pose: 'explain',
       };
     }
+    if (
+      !isConditionComplete(
+        { kind: 'tutorial-second-casa-rural-selected' },
+        progress,
+      )
+    ) {
+      return {
+        ...step,
+        id: 'casa-rural-second-select',
+        title: 'Abra a segunda Casa Rural',
+        dialogue:
+          'A obra terminou. Clique na segunda Casa Rural para abrir o painel e escolher o produto que ela vai produzir.',
+        focus: { kind: 'map' },
+        condition: { kind: 'tutorial-second-casa-rural-selected' },
+        allowSkip: false,
+        pose: 'point',
+      };
+    }
+    const stoneSaved = isConditionComplete(
+      { kind: 'tutorial-second-casa-rural-stone-saved' },
+      progress,
+    );
+    const draft = progress.tutorialOutputProductDraft;
+    const hasUnsavedStone =
+      draft?.buildingId === progress.tutorialSecondCasaRuralId &&
+      draft.productId === 'stone' &&
+      draft.productId !== progress.selectedBuildingOutputProductId;
+    if (hasUnsavedStone || stoneSaved) {
+      return {
+        ...step,
+        id: 'casa-rural-second-save-product',
+        title: 'Salve a produção de Pedra',
+        dialogue:
+          'Pedra foi escolhida. Clique em Salvar produto para confirmar e continuaremos automaticamente.',
+        hint:
+          'Alterar o produto descarta o estoque que já estiver guardado nessa Casa Rural.',
+        focus: { kind: 'fixed', target: 'building-output-product-save' },
+        condition: { kind: 'tutorial-second-casa-rural-stone-saved' },
+        autoAdvance: true,
+        allowSkip: false,
+        pose: 'point',
+      };
+    }
+    return {
+      ...step,
+      id: 'casa-rural-second-change-product',
+      title: 'Escolha Pedra',
+      dialogue:
+        'No campo Produto produzido, escolha Pedra. Depois de selecionar, o foco vai para Salvar produto.',
+      hint:
+        'Alterar o produto descarta o estoque que já estiver guardado nessa Casa Rural.',
+      focus: { kind: 'fixed', target: 'building-output-product-section' },
+      condition: { kind: 'tutorial-second-casa-rural-stone-saved' },
+      allowSkip: false,
+      pose: 'point',
+    };
   }
 
   if (
@@ -823,7 +1161,20 @@ function getFocusTarget(
       return progress.isBuildingPanelOpen ? 'building-panel' : 'map-center';
     case 'warehouse-link':
       if (progress.isLinkingWarehouse) return 'map-center';
-      return progress.selectedBuildingType ? 'warehouse-link-button' : 'map-center';
+      return (
+        isTutorialBuildingSelected(
+          progress,
+          progress.tutorialChacaraId,
+          'chacara',
+        ) ||
+        isTutorialBuildingSelected(
+          progress,
+          progress.tutorialShopId,
+          progress.tutorialShopType,
+        )
+      )
+        ? 'warehouse-link-button'
+        : 'map-center';
     case 'fixed':
       return focus.target;
   }

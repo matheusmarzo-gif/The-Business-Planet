@@ -30,11 +30,14 @@ orientação da residência explica Work Points, vagas, contratação diária à
 já tiver passado ou ainda for cedo, o tutorial continua e volta brevemente ao
 meio-dia para explicar os trabalhadores, mesmo que o jogador o tenha fechado.
 As posições da câmera são salvas por etapa para restaurar o mesmo enquadramento.
-Depois que as duas Chácaras terminam, o Téo mostra onde trocar o produto; a
-Loja de Arroz também precisa concluir antes de ser ligada ao Armazém. Apenas a
-primeira Residência simples 1 e a primeira Loja de Arroz do jogador exigem
-1.000 Work Points. As zonas urbanas usam um azul royal mais saturado para se
-distinguirem melhor da água.
+Depois que as duas Chácaras terminam, o Téo orienta abrir uma delas, escolher e
+salvar outro produto; a loja guiada passa a ser a compatível com essa escolha
+(por exemplo, Peixaria para peixe). O tutorial também conduz a abrir a primeira
+Casa Rural, trocar a produção da segunda para Pedra e salvar a alteração. A loja
+compatível precisa concluir antes de ser ligada: ao iniciar a ligação, a câmera
+centraliza no Armazém próprio. A primeira Residência simples 1 e a primeira
+construção de cada tipo de loja exigem 1.000 Work Points. As zonas urbanas usam
+um azul royal mais saturado para se distinguirem melhor da água.
 
 O catálogo de construções inclui receitas industriais com custos de construção,
 capacidades de trabalhadores, estoques e insumos atualizados. Consumos

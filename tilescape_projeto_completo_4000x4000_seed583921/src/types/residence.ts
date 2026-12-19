@@ -206,7 +206,7 @@ export function getRequiredConstructionWorkPoints(
   }
   if (
     buildingNumber === 1 &&
-    (type === 'house_poor1' || type === 'shop_rice')
+    (type === 'house_poor1' || SHOP_TYPES.some((shopType) => shopType === type))
   ) {
     return 1_000;
   }

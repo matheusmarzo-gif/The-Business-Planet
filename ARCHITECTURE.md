@@ -50,16 +50,19 @@ a câmera apenas afasta o zoom para mostrar o círculo, sem escurecer a tela nem
 exibir foco retangular. A câmera encontra footprints válidos para cada etapa de
 construção, e o foco do footprint respeita o retângulo real da construção. A
 primeira Chácara precisa concluir antes da
-segunda escolha; quando ambas estiverem prontas, há uma etapa para abrir o
-painel e mostrar a seleção de produto. A etapa final da segunda Casa Rural
-aguarda a conclusão das duas obras, e a Loja de Arroz precisa concluir antes
-de ser ligada ao Armazém. O helper compartilhado
-`getRequiredConstructionWorkPoints` mantém a primeira Residência simples 1 e
-a primeira Loja de Arroz em 1.000 Work Points; o servidor usa o número da
-construção por jogador e tipo ao avançar a obra, enquanto a interface mostra o
-mesmo total efetivo. As construções seguintes continuam usando a configuração
-global. Ao resetar a conta, o cliente reinicia o progresso local, limpa o
-lembrete pendente e abre o tutorial desde o primeiro passo.
+segunda escolha; quando ambas estiverem prontas, o tutorial direciona o jogador
+à primeira, exige escolher e salvar outro produto e seleciona a loja compatível
+com o produto salvo. A primeira Casa Rural também é aberta para apresentar o
+campo de produção; a etapa da segunda aguarda a conclusão das duas obras, pede
+Pedra e exige salvar a alteração. A loja compatível precisa concluir antes da
+vinculação; ao iniciar o vínculo, a câmera centraliza no Armazém próprio. O
+helper compartilhado `getRequiredConstructionWorkPoints` mantém a primeira
+Residência simples 1 e a primeira construção de cada tipo de loja em 1.000
+Work Points; o servidor usa o número da construção por jogador e tipo ao
+avançar a obra, enquanto a interface mostra o mesmo total efetivo. As
+construções seguintes continuam usando a configuração global. Ao resetar a
+conta, o cliente reinicia o progresso local, limpa o lembrete pendente e abre
+o tutorial desde o primeiro passo.
 
 Os parâmetros de custos, capacidades, estoques, receitas de produção e taxas de
 venda são definidos nos arquivos de `config/construcoes/` e validados pelo

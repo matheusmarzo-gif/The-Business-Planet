@@ -66,7 +66,7 @@ Resultado pretendido:
 - 1 Residência simples 1 em zona urbana;
 - 2 Chácaras em zona rural;
 - 2 Casas Rurais em zona rural;
-- 1 Loja de Arroz em zona urbana;
+- 1 loja urbana compatível com o produto escolhido para a Chácara;
 - pelo menos um vínculo de produção e abastecimento passando pelo armazém.
 
 O tutorial ensina a construir e observar. Não promete população, emprego,
@@ -149,11 +149,12 @@ Controles do diálogo implementados:
   produzir Madeira ou Pedra; a produção é probabilística e o estoque máximo
   próprio é de 5 unidades. Moradores, inclusive dependentes, contribuem para
   a produção; dependentes não estudam.
-- A primeira Loja de Arroz do jogador mede 2 x 2, requer zona urbana e estrada,
-  custa 20 Madeiras e 10 Pedras e exige 1.000 Work Points; tem no máximo 1
-  funcionário. As seguintes usam o custo de Work Points normal. A loja começa
-  sem estoque; pode ser ligada a um armazém para receber produto. Só vende o
-  estoque disponível.
+- A loja do tutorial é escolhida dinamicamente pelo produto salvo na Chácara
+  (por exemplo, peixe usa a Peixaria). O nome, o cartão, as dimensões, os custos
+  e os Work Points devem corresponder à construção compatível. A primeira obra
+  de cada tipo de loja exige 1.000 Work Points; as seguintes usam o custo
+  normal. A loja começa sem estoque; pode ser ligada a um armazém para receber
+  produto. Só vende o estoque disponível.
 - Casas urbanas podem receber imigrantes sob as regras populacionais da
   cidade; não garantir que isso aconteça durante o tutorial. Empregos, produção
   e vendas dependem dos trabalhadores, do estoque, da distância e do ciclo do
@@ -177,15 +178,18 @@ Controles do diálogo implementados:
   mostra quantos ainda estão disponíveis. A contagem imediata é zerada
   diariamente. A distribuição regular de trabalhadores às 12:00 continua
   existindo e reavalia a elegibilidade.
-- O primeiro armazém mais as seis construções propostas consomem, no total,
-  exatamente os materiais iniciais do armazém:
+- O exemplo com Arroz e Loja de Arroz usa os materiais abaixo. Como o produto e
+  a loja são escolhidos pelo jogador, custos diferentes devem atualizar a
+  previsão de materiais na interface e não podem ser apresentados como valores
+  fixos:
       1 Residência simples 1:  60 Madeiras + 10 Pedras
       2 Chácaras:              60 Madeiras + 40 Pedras
       2 Casas Rurais:          60 Madeiras + 40 Pedras
-      1 Loja de Arroz:         20 Madeiras + 10 Pedras
+      1 Loja de Arroz (exemplo):20 Madeiras + 10 Pedras
       TOTAL:                  200 Madeiras + 100 Pedras
-  Portanto, não sugerir construções adicionais durante esta demonstração.
-  As despesas de materiais pressupõem que cada local esteja dentro do raio
+  A previsão deve ser recalculada para a loja compatível escolhida. Não sugerir
+  construções adicionais durante esta demonstração. As despesas de materiais
+  pressupõem que cada local esteja dentro do raio
   válido do Armazém e que não haja outros gastos com os mesmos estoques.
 
 ========================================================================
@@ -547,17 +551,25 @@ estrada e a até 60 tiles do Armazém.
 Conclusão: obra iniciada. Durante o posicionamento, manter o mapa sem
 escurecimento para que a prévia e a zona rural fiquem visíveis.
 
-Quando a Chácara estiver concluída, se a seleção de produto ainda não estiver
-configurada:
-Visual: destacar o painel e a escolha de produto.
+Quando as duas Chácaras estiverem concluídas:
+Visual:
+- Centralizar na primeira Chácara do jogador e abrir seu painel ao selecioná-la.
+- Destacar "Produto produzido", mas deixar o mapa normal durante a seleção.
+- Depois que o jogador escolher outro produto, remover o foco do seletor e
+  destacar o botão "Salvar produto".
 Téo:
-"No painel da Chácara, confira o produto escolhido. Vamos usar Arroz nesta
-primeira; a produção é probabilística, então não estranhe se o estoque não
-aumentar em todo dia do jogo."
+"Agora vamos escolher o que esta Chácara vai produzir. Selecione um produto
+diferente do atual; depois clique em Salvar produto para confirmar."
+
+Ação do jogador: selecionar outro produto e clicar em "Salvar produto".
+Só avançar após o produto salvo no prédio coincidir com a seleção.
+Dica:
+"Trocar o produto descarta o estoque que já estiver guardado na Chácara. A
+loja compatível com a escolha será apresentada mais adiante."
 
 Dica opcional:
-"O arroz usa 280 Work Points por unidade e o estoque próprio da Chácara comporta
-até 30. O Armazém pode receber o que for transportado."
+"O estoque próprio da Chácara comporta até 30 unidades para os alimentos
+básicos. O Armazém pode receber o que for transportado."
 
 
 PASSO 07 — SEGUNDA CHÁCARA: TESTAR OUTRO PRODUTO
@@ -600,7 +612,9 @@ Téo:
 encostada na estrada."
 
 Ação do jogador: posicionar uma Casa Rural.
-Quando concluída: destacar a seleção de produto no painel e orientar Madeira.
+Depois de posicionar: ao clicar na Casa Rural, trocar qualquer painel de
+construção pelo painel da própria Casa Rural e destacar "Produto produzido".
+Quando concluída, permitir a consulta do produto no painel.
 
 Dica opcional:
 "Cada unidade usa 2.000 Work Points e o estoque próprio guarda até cinco.
@@ -620,12 +634,17 @@ Téo:
 do produto pode ser alterada. Atenção: mudar de produto descarta o estoque
 atual dessa construção."
 
-Ação do jogador: posicionar uma segunda Casa Rural; ao concluir, selecionar
-Pedra no painel.
+Ação do jogador: posicionar uma segunda Casa Rural. Aguardar a conclusão e
+pedir ao jogador que a abra; destacar o campo "Produto produzido". Quando
+selecionar Pedra, trocar o foco para "Salvar produto" e só avançar após salvar.
 
 Dica opcional:
 "Pedra usa mais Work Points por unidade do que Madeira. Isso é normal: o
 transporte e a produção levam em conta o peso do produto."
+
+Dica durante a obra:
+"Você pode terminar uma construção mais rápido aumentando o número de
+trabalhadores desejados."
 
 
 PASSO 10 — O CAMINHO ENTRE PRODUÇÃO E ARMAZÉM
@@ -640,8 +659,9 @@ Téo:
 "As produções guardam seu resultado primeiro no próprio estoque. Para ajudar
 no transporte, vamos ligar uma Chácara ao Armazém."
 
-Ação do jogador: abrir o painel da Chácara, selecionar "Ligar a um armazém"
-e clicar no próprio Armazém concluído.
+Ação do jogador: selecionar a Chácara configurada, escolher "Ligar a outro
+armazém ou silo" e clicar no próprio Armazém concluído. Ao iniciar o vínculo,
+centralizar a câmera no Armazém do jogador e destacá-lo.
 
 Téo:
 "A ligação ficou pronta. O transporte acontece nas rotinas do jogo e depende
@@ -651,53 +671,59 @@ Ação adicional opcional:
 - Repetir a ligação para a segunda Chácara e para cada Casa Rural.
 - Deixar explícito que o jogador pode fazer isso depois.
 
-Conclusão: pelo menos uma Chácara está ligada ao Armazém.
+Conclusão: pelo menos uma Chácara está ligada ao Armazém; avançar
+automaticamente após confirmar o vínculo.
 
 
-PASSO 11 — CONSTRUIR A LOJA DE ARROZ
+PASSO 11 — CONSTRUIR A LOJA COMPATÍVEL
 
 Visual:
 - Destacar "Comerciais" na barra inferior.
-- Destacar o cartão "Loja de Arroz".
-- Mostrar a zona urbana azul e um footprint de 2 x 2 tiles ao lado de estrada.
+- Identificar o produto salvo na Chácara e localizar a loja que vende esse
+  produto. Exemplo: peixe corresponde à Peixaria.
+- Destacar o cartão e nome corretos da loja compatível.
+- Mostrar a zona urbana azul e o footprint real daquela loja ao lado da estrada.
 - Marcar que o Armazém deve ficar a até 60 tiles.
 
 Téo:
-"Agora vamos criar um ponto de venda. A Loja de Arroz fica na zona urbana,
-ocupa só 2 x 2 tiles e pode ter um funcionário."
+"Agora vamos criar um ponto de venda para o produto que escolhemos. A
+{NOME_DA_LOJA} fica na zona urbana, ocupa {LARGURA} x {ALTURA} tiles e pode ter
+{MAXIMO_DE_FUNCIONARIOS} funcionário(s)."
 
 Téo:
-"Ela custa 20 Madeiras e 10 Pedras, e a primeira obra exige 1.000 Work Points.
-Vamos colocá-la em uma rua perto das casas e do Armazém."
+"Ela custa {MADEIRAS} Madeiras e {PEDRAS} Pedras. A primeira obra desse tipo
+exige 1.000 Work Points; as seguintes usam o valor configurado. Vamos colocá-la
+em uma rua perto das casas e a até 60 tiles do Armazém."
 
-Ação do jogador: posicionar a Loja de Arroz em terreno urbano válido.
+Ação do jogador: posicionar a loja compatível em terreno urbano válido.
 
 Téo:
-"A loja começa sem arroz no estoque. Isso é esperado; ela precisa receber
+"A loja começa sem {NOME_DO_PRODUTO} no estoque. Isso é esperado; ela precisa receber
 produto antes de vender."
 
 
 PASSO 12 — LIGAR A LOJA AO ARMAZÉM
 
 Visual:
-- Destacar o painel da Loja de Arroz.
+- Destacar o painel de {NOME_DA_LOJA}.
 - Apontar para "Ligar a um armazém" e depois para o Armazém do jogador.
 - Desenhar uma linha pontilhada entre a loja e o depósito.
 
 Téo:
-"Vamos ligar a loja ao nosso Armazém. Assim, quando houver arroz disponível e
+"Vamos ligar a loja ao nosso Armazém. Assim, quando houver {NOME_DO_PRODUTO} disponível e
 as rotinas tiverem espaço e Work Points para o transporte, o estoque poderá
 abastecer a loja."
 
-Ação do jogador: no painel da loja, escolher "Ligar a um armazém" e clicar no
-Armazém próprio concluído.
+Ação do jogador: no painel da loja, escolher "Ligar a outro armazém ou silo".
+Ao iniciar a ligação, centralizar a câmera no Armazém do jogador, deixá-lo em
+evidência e pedir que o jogador clique nele.
 
 Téo:
 "Muito bem. A loja e o Armazém agora participam do mesmo caminho de estoque.
-Isso não cria arroz do nada: precisamos que uma Chácara produza e que o
+Isso não cria {NOME_DO_PRODUTO} do nada: precisamos que uma Chácara produza e que o
 transporte aconteça."
 
-Conclusão: a Loja de Arroz tem vínculo com o Armazém.
+Conclusão: {NOME_DA_LOJA} tem vínculo com o Armazém; avançar automaticamente.
 
 
 PASSO 13 — CONHECER PREÇO, ESTOQUE E VENDAS
@@ -707,7 +733,7 @@ Visual:
 - Evitar abrir automaticamente histórico contábil ou telas avançadas.
 
 Téo:
-"O painel mostra quanto arroz está na loja e o preço anunciado. O preço inicial
+"O painel mostra quanto de {NOME_DO_PRODUTO} está na loja e o preço anunciado. O preço inicial
 pode usar referências locais; você pode examiná-lo e decidir se quer alterá-lo."
 
 Téo:
@@ -871,7 +897,10 @@ Acessibilidade e ritmo:
     das 12:00 e o limite diário para tentativas repetidas.
 [ ] O tutorial explica os quatro checkpoints de Work Points das obras e seus
     intervalos de seis horas.
-[ ] A Loja de Arroz começa sem estoque e é ligada ao Armazém sem prometer vendas.
+[ ] A loja compatível com o produto escolhido começa sem estoque e é ligada
+    ao Armazém sem prometer vendas.
+[ ] A seleção do produto destaca "Salvar produto" e não avança sem salvar.
+[ ] Ao iniciar o vínculo da loja, o Armazém próprio fica centralizado e em foco.
 [ ] Falta de zonas, estradas, materiais ou mão de obra oferece uma saída clara.
 [ ] A sequência pode ser pausada, retomada, ignorada e concluída.
 [ ] Nenhuma ação do tutorial altera o mundo sem clique e confirmação do jogador.

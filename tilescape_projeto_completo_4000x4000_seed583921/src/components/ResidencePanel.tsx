@@ -121,6 +121,7 @@ interface ResidencePanelProps {
   }) => Promise<number>;
   onSaveInputProduct: (productId: string) => void;
   onSaveOutputProduct: (productId: string) => void;
+  onDraftOutputProduct: (productId: string) => void;
   onOpenWarehouse: () => void;
   warehouseStock: ReadonlyMap<string, number>;
   warehouseGalpaoStock: ReadonlyMap<string, number>;
@@ -343,6 +344,7 @@ export default function ResidencePanel({
   onSimulateHiring,
   onSaveInputProduct,
   onSaveOutputProduct,
+  onDraftOutputProduct,
   onOpenWarehouse,
   warehouseStock,
   warehouseGalpaoStock,
@@ -2117,6 +2119,7 @@ export default function ResidencePanel({
       {definition.selectableOutputProducts && (
         <form
           className="work-settings"
+          data-tutorial-target="building-output-product-section"
           onSubmit={(event) => {
             event.preventDefault();
             if (outputProductId) onSaveOutputProduct(outputProductId);
@@ -2128,7 +2131,11 @@ export default function ResidencePanel({
               data-tutorial-target="building-output-product"
               value={outputProductId}
               disabled={!isOwner || isSaving || building.status !== 'completed'}
-              onChange={(event) => setOutputProductId(event.target.value)}
+              onChange={(event) => {
+                const productId = event.target.value;
+                setOutputProductId(productId);
+                onDraftOutputProduct(productId);
+              }}
             >
               {Object.keys(definition.selectableOutputProducts).map((productId) => (
                 <option key={productId} value={productId}>
@@ -2145,6 +2152,7 @@ export default function ResidencePanel({
           {isOwner ? (
             <button
               type="submit"
+              data-tutorial-target="building-output-product-save"
               disabled={
                 isSaving ||
                 building.status !== 'completed' ||

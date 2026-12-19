@@ -15,6 +15,7 @@ import ConstructionBar, { ConstructionCategory } from './components/Construction
 import NewPlayerTutorial, {
   getNextHiringNoon,
   getTutorialStepState,
+  getTutorialShopTypeForProduct,
   type NewPlayerTutorialProgress,
 } from './components/NewPlayerTutorial';
 import AccountingPanel from './components/AccountingPanel';
@@ -90,7 +91,9 @@ import {
   DEFAULT_WAGE_PER_TECHNIQUE_RATE,
   DEFAULT_WORK_HOURS,
   RESIDENCES,
+  SHOP_TYPES,
   getRequiredConstructionWorkPoints,
+  getSelectedOutputProductId,
   getConstructionMenuDefinitions,
   getResidentialBuildingName,
   isStorageBuilding,
@@ -168,8 +171,14 @@ const TUTORIAL_PLACEMENT_TYPE_BY_STEP: Partial<Record<number, ResidenceType>> = 
   13: 'chacara',
   15: 'casa_rural',
   16: 'casa_rural',
-  19: 'shop_rice',
 };
+const getTutorialPlacementTypeByStep = (
+  stepIndex: number,
+  progress: NewPlayerTutorialProgress,
+): ResidenceType | null =>
+  stepIndex === 19
+    ? progress.tutorialShopType
+    : TUTORIAL_PLACEMENT_TYPE_BY_STEP[stepIndex] ?? null;
 type TutorialCameraRecord = {
   stepIndex: number;
   stageId: string;
@@ -775,6 +784,10 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   const [tutorialPlacementFocus, setTutorialPlacementFocus] = useState<{
     position: RoadPosition;
     type: ResidenceType;
+  } | null>(null);
+  const [tutorialOutputProductDraft, setTutorialOutputProductDraft] = useState<{
+    buildingId: string;
+    productId: string;
   } | null>(null);
   const [residencePlacementMessage, setResidencePlacementMessage] = useState('');
   const [constructionMessage, setConstructionMessage] = useState('');
@@ -1665,33 +1678,6 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     [tutorialOwnedBuildings],
   );
   const tutorialProgress = useMemo<NewPlayerTutorialProgress>(() => {
-    const ownedBuildingCounts = tutorialOwnedBuildings.reduce<
-      Partial<Record<ResidenceType, number>>
-    >((counts, building) => {
-      counts[building.type] = (counts[building.type] ?? 0) + 1;
-      return counts;
-    }, {});
-    const ownedWarehouseIds = new Set(
-      tutorialOwnedFullBuildings
-        .filter((building) => building.type === 'warehouse')
-        .map((building) => building.id),
-    );
-    const hasLinkedBuilding = (type: ResidenceType) =>
-      tutorialOwnedFullBuildings.some(
-        (building) =>
-          building.type === type &&
-          building.warehouseIds.some((warehouseId) =>
-            ownedWarehouseIds.has(warehouseId),
-          ),
-      );
-    const ownedCompletedBuildingCounts = tutorialOwnedFullBuildings.reduce<
-      Partial<Record<ResidenceType, number>>
-    >((counts, building) => {
-      if (building.status === 'completed') {
-        counts[building.type] = (counts[building.type] ?? 0) + 1;
-      }
-      return counts;
-    }, {});
     const availableCities = visibleCities.filter(
       (city) => !city.id.startsWith('pending-'),
     );
@@ -1709,6 +1695,78 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
             : current,
         null,
       );
+    const cityOwnedBuildings = tutorialCity
+      ? tutorialOwnedBuildings.filter(
+          (building) => building.cityId === tutorialCity.id,
+        )
+      : tutorialOwnedBuildings;
+    const cityOwnedFullBuildings = cityOwnedBuildings.filter(
+      (building): building is ResidentialBuilding =>
+        !isResidentialBuildingSummary(building),
+    );
+    const ownedBuildingCounts = tutorialOwnedBuildings.reduce<
+      Partial<Record<ResidenceType, number>>
+    >((counts, building) => {
+      if (tutorialCity && building.cityId !== tutorialCity.id) return counts;
+      counts[building.type] = (counts[building.type] ?? 0) + 1;
+      return counts;
+    }, {});
+    const ownedWarehouseIds = new Set(
+      cityOwnedFullBuildings
+        .filter((building) => building.type === 'warehouse')
+        .map((building) => building.id),
+    );
+    const ownedCompletedBuildingCounts = cityOwnedFullBuildings.reduce<
+      Partial<Record<ResidenceType, number>>
+    >((counts, building) => {
+      if (building.status === 'completed') {
+        counts[building.type] = (counts[building.type] ?? 0) + 1;
+      }
+      return counts;
+    }, {});
+    const byBuildingNumber = (
+      first: ResidentialBuilding,
+      second: ResidentialBuilding,
+    ) =>
+      (first.buildingNumber ?? 0) - (second.buildingNumber ?? 0) ||
+      first.id.localeCompare(second.id);
+    const tutorialChacara = cityOwnedFullBuildings
+      .filter((building) => building.type === 'chacara')
+      .sort(byBuildingNumber)[0];
+    const tutorialChacaraProductId = getSelectedOutputProductId(
+      'chacara',
+      tutorialChacara?.selectedOutputProductId,
+    );
+    const tutorialShopType = getTutorialShopTypeForProduct(
+      tutorialChacaraProductId,
+    );
+    if (!tutorialShopType) {
+      throw new Error(
+        `Não há loja compatível com o produto da Chácara: ${tutorialChacaraProductId ?? 'indefinido'}.`,
+      );
+    }
+    const tutorialShop = cityOwnedFullBuildings
+      .filter((building) => building.type === tutorialShopType)
+      .sort(byBuildingNumber)
+      .at(-1);
+    const tutorialFirstCasaRural = cityOwnedFullBuildings
+      .filter((building) => building.type === 'casa_rural')
+      .sort(byBuildingNumber)[0];
+    const tutorialSecondCasaRural = cityOwnedFullBuildings
+      .filter((building) => building.type === 'casa_rural')
+      .sort(byBuildingNumber)
+      .at(-1);
+    const isLinkedToOwnedWarehouse = (
+      building: ResidentialBuilding | undefined,
+    ) =>
+      Boolean(
+        building?.warehouseIds.some((warehouseId) =>
+          ownedWarehouseIds.has(warehouseId),
+        ),
+      );
+    const tutorialShopCount = tutorialOwnedBuildings.filter(
+      (building) => building.type === tutorialShopType,
+    ).length;
     const stage = worldStageRef.current;
     const tilePixels = BASE_TILE_SIZE * camera.zoom;
     const definition = tutorialPlacementFocus
@@ -1738,7 +1796,15 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       placementType: residencePlacementType,
       selectedBuildingType: selectedResidence?.type ?? null,
       selectedBuildingStatus: selectedResidence?.status ?? null,
+      selectedBuildingId: selectedResidence?.id ?? null,
       selectedBuildingIsOwned: selectedResidence?.isOwnedByCurrentUser ?? false,
+      selectedBuildingOutputProductId: selectedResidence
+        ? getSelectedOutputProductId(
+            selectedResidence.type,
+            selectedResidence.selectedOutputProductId,
+          )
+        : null,
+      tutorialOutputProductDraft,
       selectedBuildingDesiredWorkers: selectedResidence?.desiredWorkers ?? 0,
       selectedBuildingEmployed: selectedResidence?.employed ?? 0,
       isBuildingPanelOpen: selectedResidence !== null,
@@ -1752,8 +1818,18 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
         (tutorialCity ? hasRoadConnectedToAssembly(tutorialCity, visibleRoads) : false),
       ownedBuildingCounts,
       ownedCompletedBuildingCounts,
-      hasLinkedChacara: hasLinkedBuilding('chacara'),
-      hasLinkedRiceShop: hasLinkedBuilding('shop_rice'),
+      tutorialChacaraId: tutorialChacara?.id ?? null,
+      tutorialChacaraProductId,
+      tutorialShopType,
+      tutorialShopId: tutorialShop?.id ?? null,
+      tutorialShopRequiredWorkPoints: getRequiredConstructionWorkPoints(
+        tutorialShopType,
+        tutorialShopCount + 1,
+      ),
+      tutorialFirstCasaRuralId: tutorialFirstCasaRural?.id ?? null,
+      tutorialSecondCasaRuralId: tutorialSecondCasaRural?.id ?? null,
+      hasLinkedTutorialChacara: isLinkedToOwnedWarehouse(tutorialChacara),
+      hasLinkedTutorialShop: isLinkedToOwnedWarehouse(tutorialShop),
       isCitySelected: isCityModalOpen && selectedCity !== null,
       areCityZonesVisible: zoneViewCityId !== null,
       worldTime: gameTime?.toISOString() ?? null,
@@ -1782,8 +1858,10 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     selectedResidence?.desiredWorkers,
     selectedResidence?.status,
     selectedResidence?.type,
+    selectedResidence?.selectedOutputProductId,
     tutorialOwnedBuildings,
     tutorialOwnedFullBuildings,
+    tutorialOutputProductDraft,
     visibleCities,
     visibleRoads,
     zoneViewCityId,
@@ -1853,7 +1931,10 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   ]);
 
   useEffect(() => {
-    const type = TUTORIAL_PLACEMENT_TYPE_BY_STEP[tutorialStepIndex] ?? null;
+    const type = getTutorialPlacementTypeByStep(
+      tutorialStepIndex,
+      tutorialProgress,
+    );
     if (
       !isTutorialOpen ||
       !type ||
@@ -1893,7 +1974,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       type === 'house_poor1' ||
       (type === 'chacara' && tutorialStepIndex === 12) ||
       (type === 'casa_rural' && tutorialStepIndex === 15) ||
-      type === 'shop_rice'
+      SHOP_TYPES.some((shopType) => shopType === type)
         ? 'warehouse'
         : type === 'chacara' || type === 'casa_rural'
           ? type
@@ -1995,80 +2076,93 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     const cityBuildings = tutorialOwnedFullBuildings.filter(
       (building) => building.cityId === city.id,
     );
+    const getBuildingById = (id: string | null) =>
+      cityBuildings.find((building) => building.id === id);
+    const getBuildingByNumber = (type: ResidenceType, first: boolean) => {
+      const buildings = cityBuildings
+        .filter((building) => building.type === type)
+        .sort(
+          (firstBuilding, secondBuilding) =>
+            (firstBuilding.buildingNumber ?? 0) -
+              (secondBuilding.buildingNumber ?? 0) ||
+            firstBuilding.id.localeCompare(secondBuilding.id),
+        );
+      return first ? buildings[0] : buildings[buildings.length - 1];
+    };
+    const getNearestWarehouse = (building: ResidentialBuilding | undefined) =>
+      cityBuildings
+        .filter((candidate) => candidate.type === 'warehouse')
+        .sort((first, second) => {
+          const targetX = building
+            ? building.x + RESIDENCES[building.type].width / 2
+            : city.centerX;
+          const targetY = building
+            ? building.y + RESIDENCES[building.type].height / 2
+            : city.centerY;
+          return (
+            Math.hypot(
+              first.x + RESIDENCES.warehouse.width / 2 - targetX,
+              first.y + RESIDENCES.warehouse.height / 2 - targetY,
+            ) -
+            Math.hypot(
+              second.x + RESIDENCES.warehouse.width / 2 - targetX,
+              second.y + RESIDENCES.warehouse.height / 2 - targetY,
+            )
+          );
+        })[0];
     let target: ResidentialBuilding | undefined;
     if (
       tutorialStepIndex === 13 &&
       (stage.id === 'chacara-production-select' ||
-        stage.id === 'chacara-production-change')
+        stage.id === 'chacara-production-change' ||
+        stage.id === 'chacara-production-save')
     ) {
-      target = cityBuildings
-        .filter((building) => building.type === 'chacara')
-        .sort(
-          (first, second) =>
-            (first.buildingNumber ?? 0) - (second.buildingNumber ?? 0) ||
-            first.id.localeCompare(second.id),
-        )[0];
+      target =
+        getBuildingById(tutorialProgress.tutorialChacaraId) ??
+        getBuildingByNumber('chacara', true);
+    } else if (
+      tutorialStepIndex === 15 &&
+      (stage.id === 'casa-rural-first-select' ||
+        stage.id === 'casa-rural-first-product')
+    ) {
+      target =
+        getBuildingById(tutorialProgress.tutorialFirstCasaRuralId) ??
+        getBuildingByNumber('casa_rural', true);
     } else if (
       tutorialStepIndex === 16 &&
       (stage.id === 'casa-rural-second-wait' ||
-        stage.id === 'casa-rural-second')
+        stage.id === 'casa-rural-second' ||
+        stage.id === 'casa-rural-second-select' ||
+        stage.id === 'casa-rural-second-change-product' ||
+        stage.id === 'casa-rural-second-save-product')
     ) {
-      target = cityBuildings
-        .filter((building) => building.type === 'casa_rural')
-        .sort(
-          (first, second) =>
-            (second.buildingNumber ?? 0) - (first.buildingNumber ?? 0) ||
-            second.id.localeCompare(first.id),
-        )[0];
-    } else if (tutorialStepIndex === 17 && stage.id === 'link-chacara') {
-      const chacara = cityBuildings
-        .filter((building) => building.type === 'chacara')
-        .sort(
-          (first, second) =>
-            (first.buildingNumber ?? 0) - (second.buildingNumber ?? 0) ||
-            first.id.localeCompare(second.id),
-        )[0];
-      target = cityBuildings
-        .filter((building) => building.type === 'warehouse')
-        .sort((first, second) => {
-          if (!chacara) {
-            return (
-              Math.hypot(
-                first.x + RESIDENCES.warehouse.width / 2 - city.centerX,
-                first.y + RESIDENCES.warehouse.height / 2 - city.centerY,
-              ) -
-              Math.hypot(
-                second.x + RESIDENCES.warehouse.width / 2 - city.centerX,
-                second.y + RESIDENCES.warehouse.height / 2 - city.centerY,
-              )
-            );
-          }
-          return (
-            Math.hypot(
-              first.x + RESIDENCES.warehouse.width / 2 -
-                (chacara.x + RESIDENCES.chacara.width / 2),
-              first.y + RESIDENCES.warehouse.height / 2 -
-                (chacara.y + RESIDENCES.chacara.height / 2),
-            ) -
-            Math.hypot(
-              second.x + RESIDENCES.warehouse.width / 2 -
-                (chacara.x + RESIDENCES.chacara.width / 2),
-              second.y + RESIDENCES.warehouse.height / 2 -
-                (chacara.y + RESIDENCES.chacara.height / 2),
-            )
-          );
-        })[0];
+      target =
+        getBuildingById(tutorialProgress.tutorialSecondCasaRuralId) ??
+        getBuildingByNumber('casa_rural', false);
+    } else if (
+      tutorialStepIndex === 17 &&
+      (stage.id === 'link-chacara-select' || stage.id === 'link-chacara')
+    ) {
+      const chacara =
+        getBuildingById(tutorialProgress.tutorialChacaraId) ??
+        getBuildingByNumber('chacara', true);
+      target =
+        stage.id === 'link-chacara' && tutorialProgress.isLinkingWarehouse
+          ? getNearestWarehouse(chacara)
+          : chacara;
     } else if (
       tutorialStepIndex === 20 &&
-      (stage.id === 'shop-wait-for-completion' || stage.id === 'link-shop')
+      (stage.id === 'shop-wait-for-completion' ||
+        stage.id === 'shop-link-select' ||
+        stage.id === 'link-shop')
     ) {
-      target = cityBuildings
-        .filter((building) => building.type === 'shop_rice')
-        .sort(
-          (first, second) =>
-            (second.buildingNumber ?? 0) - (first.buildingNumber ?? 0) ||
-            second.id.localeCompare(first.id),
-        )[0];
+      const shop =
+        getBuildingById(tutorialProgress.tutorialShopId) ??
+        getBuildingByNumber(tutorialProgress.tutorialShopType, false);
+      target =
+        stage.id === 'link-shop' && tutorialProgress.isLinkingWarehouse
+          ? getNearestWarehouse(shop)
+          : shop;
     }
 
     if (!target) {
@@ -3872,7 +3966,10 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       void refreshLocalResources();
       if (
         isTutorialOpen &&
-        TUTORIAL_PLACEMENT_TYPE_BY_STEP[tutorialStepIndex] === type
+        getTutorialPlacementTypeByStep(
+          tutorialStepIndex,
+          tutorialProgress,
+        ) === type
       ) {
         setResidencePlacementType(null);
         setResidencePlacementMessage('');
@@ -4539,6 +4636,12 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
             onSaveOutputProduct={(productId) =>
               void saveOutputProduct(selectedResidence.id, productId)
             }
+            onDraftOutputProduct={(productId) =>
+              setTutorialOutputProductDraft({
+                buildingId: selectedResidence.id,
+                productId,
+              })
+            }
             onOpenWarehouse={() => void openWarehouse(selectedResidence.id)}
             warehouseStock={warehouseStock}
             warehouseGalpaoStock={warehouseGalpaoStock}
@@ -4569,6 +4672,10 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
             onStartLink={() => {
               setWorkSettingsError('');
               setLinkingFromId(selectedResidence.id);
+              if (isTutorialOpen) {
+                tutorialCameraRestoredStepRef.current = null;
+                tutorialWorldFocusRef.current = null;
+              }
             }}
             onCancelLink={() => setLinkingFromId(null)}
             onUnlink={(warehouseId) =>

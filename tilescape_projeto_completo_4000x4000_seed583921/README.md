@@ -773,8 +773,13 @@ dos funcionários; a conta Master mantém a permissão de iniciar sem materiais 
 concluí-las instantaneamente com duplo clique. A capacidade limita os moradores
 de cada residência; o apreço local desempata a ordem de ocupação quando os
 aluguéis são iguais. Nenhum deles altera estoques de produtos.
-Para demolir uma residência, ative **Demolir** e clique em qualquer tile dela.
+Para demolir uma construção, ative **Demolir** e clique em qualquer tile dela.
 Não há confirmação; somente o jogador que iniciou a construção pode removê-la.
+Ao demolir, metade dos materiais pagos na obra (arredondada para baixo por
+material) volta para Armazéns próprios ou Galpões concluídos a até 60 tiles,
+desde que haja capacidade livre; o espaço físico e os limites de estoque são
+respeitados. Construções Master e o primeiro Armazém, que é gratuito, não
+geram devolução.
 
 A barra lateral com dados do mundo foi removida. Clique em uma residência (fora
 dos modos de construção e demolição) para abrir o painel lateral: residências

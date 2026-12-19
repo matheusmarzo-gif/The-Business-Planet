@@ -9,6 +9,7 @@ import {
   getTransferEndpoints,
   getTransportDemand,
   getWarehouseTradeWorkPointBudget,
+  planConstructionMaterialRefunds,
   planWarehouseStockWrites,
   planWarehouseStockWithdrawal,
   planTransfersDetailed,
@@ -546,6 +547,59 @@ test('active Galpão collection is limited by its capacity, accepted materials, 
   );
   assert.ok(spentWorkPoints <= 1_000);
   assert.ok(plan.transfers.every((transfer) => transfer.direction === 'out'));
+});
+
+test('returns half of each construction material and rounds each quantity down', () => {
+  const refunds = planConstructionMaterialRefunds(
+    { wood: 5, stone: 3, iron: 1, steel: 8 },
+    [{
+      buildingId: 'warehouse',
+      type: 'warehouse',
+      capacityM3: 10,
+      stock: {},
+      maximumStock: {},
+    }],
+  );
+
+  assert.deepEqual(refunds, [
+    { buildingId: 'warehouse', productId: 'wood', quantity: 2 },
+    { buildingId: 'warehouse', productId: 'stone', quantity: 1 },
+    { buildingId: 'warehouse', productId: 'steel', quantity: 4 },
+  ]);
+});
+
+test('limits construction refunds to nearby storage capacity and allowed materials', () => {
+  const refunds = planConstructionMaterialRefunds(
+    { wood: 10, stone: 4 },
+    [
+      {
+        buildingId: 'silo',
+        type: 'silo',
+        capacityM3: 10,
+        stock: {},
+        maximumStock: {},
+      },
+      {
+        buildingId: 'warehouse',
+        type: 'warehouse',
+        capacityM3: 0.3,
+        stock: { wood: 1 },
+        maximumStock: { wood: 2, stone: 0 },
+      },
+      {
+        buildingId: 'galpao',
+        type: 'galpao',
+        capacityM3: 0.2,
+        stock: {},
+        maximumStock: {},
+      },
+    ],
+  );
+
+  assert.deepEqual(refunds, [
+    { buildingId: 'warehouse', productId: 'wood', quantity: 1 },
+    { buildingId: 'galpao', productId: 'wood', quantity: 2 },
+  ]);
 });
 
 test('active Galpão collection can use nearby warehouse stock and inactive Galpões only', () => {

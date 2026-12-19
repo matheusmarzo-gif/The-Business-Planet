@@ -76,6 +76,7 @@ import {
   isWithinWorkerSearchRadius,
   type ResidentialBuilding,
   type ResidentialBuildingSummary,
+  type ResidenceCost,
   type ResidenceType,
   type WorldBuilding,
   type ResidencePlacementError,
@@ -279,6 +280,7 @@ import {
   planTransfersDetailed,
   planWarehouseExtensionCollection,
   planWarehouseExtensionSupply,
+  planConstructionMaterialRefunds,
   planWarehouseStockWithdrawal,
   planWarehouseStockWrites,
   planWarehouseTrades,
@@ -287,6 +289,7 @@ import {
   type TradeWarehouse,
   type WarehouseTrade,
   type WarehouseExtensionStock,
+  type ConstructionMaterialRefundStorage,
 } from '../src/types/logistics.js';
 import {
   advanceGrowth,
@@ -2661,6 +2664,168 @@ async function recordPlayerInvestment(
      VALUES ($1, $2::date, $3, $4)`,
     [userId, investmentDay, amount, category],
   );
+}
+
+async function returnConstructionMaterials(
+  client: PoolClient,
+  userId: string,
+  demolishedBuilding: Pick<ResidentialBuildingRow, 'id' | 'building_type' | 'tile_x' | 'tile_y'>,
+  cost: ResidenceCost,
+): Promise<void> {
+  const { rows: storageRows } = await client.query<{
+    id: string;
+    building_type: ResidenceType;
+    tile_x: number;
+    tile_y: number;
+  }>(
+    `SELECT id, building_type, tile_x, tile_y
+     FROM all_buildings
+     WHERE created_by = $1
+       AND id <> $2
+       AND active = TRUE
+       AND status = 'completed'
+       AND building_type IN ('warehouse', 'silo', 'galpao')
+     FOR UPDATE`,
+    [userId, demolishedBuilding.id],
+  );
+  const demolishedPosition = {
+    type: demolishedBuilding.building_type,
+    x: demolishedBuilding.tile_x,
+    y: demolishedBuilding.tile_y,
+  };
+  const nearbyStorageRows = storageRows
+    .filter((storage) =>
+      isWithinLinkRadius(
+        demolishedPosition,
+        { type: storage.building_type, x: storage.tile_x, y: storage.tile_y },
+      ),
+    )
+    .sort((first, second) => {
+      const distanceDifference =
+        getBuildingDistance(
+          demolishedPosition,
+          { type: first.building_type, x: first.tile_x, y: first.tile_y },
+        ) -
+        getBuildingDistance(
+          demolishedPosition,
+          { type: second.building_type, x: second.tile_x, y: second.tile_y },
+        );
+      if (distanceDifference !== 0) return distanceDifference;
+      const firstPriority = isWarehouseExtension(first.building_type) ? 1 : 0;
+      const secondPriority = isWarehouseExtension(second.building_type) ? 1 : 0;
+      return firstPriority - secondPriority || first.id.localeCompare(second.id);
+    });
+  if (nearbyStorageRows.length === 0) return;
+
+  const warehouseIds = nearbyStorageRows
+    .filter((storage) => isStorageBuilding(storage.building_type))
+    .map((storage) => storage.id);
+  const galpaoIds = nearbyStorageRows
+    .filter((storage) => isWarehouseExtension(storage.building_type))
+    .map((storage) => storage.id);
+  const materialProductIds = ['wood', 'stone', 'iron', 'steel'];
+  const stockByStorageId = new Map<string, Record<string, number>>();
+  const maximumStockByStorageId =
+    new Map<string, Record<string, number | null>>();
+  for (const storage of nearbyStorageRows) {
+    stockByStorageId.set(storage.id, {});
+    maximumStockByStorageId.set(
+      storage.id,
+      isStorageBuilding(storage.building_type)
+        ? Object.fromEntries(materialProductIds.map((productId) => [productId, null]))
+        : {},
+    );
+  }
+
+  if (warehouseIds.length > 0) {
+    const { rows: warehouseStocks } = await client.query<{
+      building_id: string;
+      product_id: string;
+      quantity: number;
+    }>(
+      `SELECT building_id, product_id, quantity
+       FROM warehouse_stock
+       WHERE building_id = ANY($1::uuid[])
+       FOR UPDATE`,
+      [warehouseIds],
+    );
+    for (const stock of warehouseStocks) {
+      stockByStorageId.get(stock.building_id)![stock.product_id] = stock.quantity;
+    }
+    const { rows: productSettings } = await client.query<{
+      building_id: string;
+      product_id: string;
+      maximum_stock: number | null;
+    }>(
+      `SELECT building_id, product_id, maximum_stock
+       FROM warehouse_product_settings
+       WHERE building_id = ANY($1::uuid[])
+         AND product_id = ANY($2::text[])
+       FOR UPDATE`,
+      [warehouseIds, materialProductIds],
+    );
+    for (const setting of productSettings) {
+      maximumStockByStorageId.get(setting.building_id)![setting.product_id] =
+        setting.maximum_stock;
+    }
+  }
+  if (galpaoIds.length > 0) {
+    const { rows: galpaoStocks } = await client.query<{
+      building_id: string;
+      product_id: string;
+      quantity: number;
+    }>(
+      `SELECT building_id, product_id, quantity
+       FROM building_input_stock
+       WHERE building_id = ANY($1::uuid[])
+       FOR UPDATE`,
+      [galpaoIds],
+    );
+    for (const stock of galpaoStocks) {
+      stockByStorageId.get(stock.building_id)![stock.product_id] = stock.quantity;
+    }
+  }
+
+  const refundStorages: ConstructionMaterialRefundStorage[] = nearbyStorageRows.map(
+    (storage) => ({
+      buildingId: storage.id,
+      type: storage.building_type,
+      capacityM3: RESIDENCES[storage.building_type].storageCapacityM3 ?? 0,
+      stock: stockByStorageId.get(storage.id) ?? {},
+      maximumStock: maximumStockByStorageId.get(storage.id) ?? {},
+    }),
+  );
+  const refunds = planConstructionMaterialRefunds(cost, refundStorages);
+  for (const refund of refunds) {
+    const storage = nearbyStorageRows.find((candidate) => candidate.id === refund.buildingId);
+    if (!storage) throw new Error(`O estoque ${refund.buildingId} não foi encontrado.`);
+    const maximumStock =
+      maximumStockByStorageId.get(refund.buildingId)?.[refund.productId] ?? null;
+    const { rowCount } = isWarehouseExtension(storage.building_type)
+      ? await client.query(
+          `INSERT INTO building_input_stock (building_id, product_id, quantity)
+           SELECT $1, $2, $3
+           WHERE $4::integer IS NULL OR $3::integer <= $4::integer
+           ON CONFLICT (building_id, product_id) DO UPDATE
+           SET quantity = building_input_stock.quantity + EXCLUDED.quantity
+           WHERE $4::integer IS NULL
+             OR building_input_stock.quantity + EXCLUDED.quantity <= $4::integer`,
+          [refund.buildingId, refund.productId, refund.quantity, maximumStock],
+        )
+      : await client.query(
+          `INSERT INTO warehouse_stock (building_id, product_id, quantity)
+           SELECT $1, $2, $3
+           WHERE $4::integer IS NULL OR $3::integer <= $4::integer
+           ON CONFLICT (building_id, product_id) DO UPDATE
+           SET quantity = warehouse_stock.quantity + EXCLUDED.quantity
+           WHERE $4::integer IS NULL
+             OR warehouse_stock.quantity + EXCLUDED.quantity <= $4::integer`,
+          [refund.buildingId, refund.productId, refund.quantity, maximumStock],
+        );
+    if (rowCount !== 1) {
+      throw new Error(`Não foi possível devolver ${refund.productId} ao estoque ${refund.buildingId}.`);
+    }
+  }
 }
 
 async function getCityAverageWage(client: PoolClient, cityId: string): Promise<number> {
@@ -20440,10 +20605,13 @@ async function start() {
         const { rows } = await client.query<{
           id: string;
           building_type: ResidenceType;
+          building_number: number;
+          tile_x: number;
+          tile_y: number;
           created_by: string;
           status: ResidentialBuilding['status'];
         }>(
-          `SELECT id, building_type, created_by, status
+          `SELECT id, building_type, building_number, tile_x, tile_y, created_by, status
            FROM all_buildings WHERE id = $1 FOR UPDATE`,
           [request.params.id],
         );
@@ -20490,6 +20658,23 @@ async function start() {
           definition.cost,
           unitCosts,
           new Map(),
+        );
+        const isMaster = await isMasterUser(userId);
+        const materialsSpent =
+          isMaster ||
+          (building.building_type === 'warehouse' && building.building_number === 1)
+            ? { wood: 0, stone: 0 }
+            : definition.cost;
+        await returnConstructionMaterials(
+          client,
+          userId,
+          {
+            id: building.id,
+            building_type: building.building_type,
+            tile_x: building.tile_x,
+            tile_y: building.tile_y,
+          },
+          materialsSpent,
         );
         const day = await getCurrentWorldDay(client);
         const { rows: deletedBuildings } = await client.query<{ id: string }>(

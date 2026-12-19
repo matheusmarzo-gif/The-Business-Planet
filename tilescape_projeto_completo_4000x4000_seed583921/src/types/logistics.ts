@@ -3,8 +3,10 @@ import {
   canStoreProduct,
   getSelectedOutputProductId,
   isWarehouseExtension,
+  isStorageBuilding,
   getResidenceDefinition,
   RESIDENCES,
+  type ResidenceCost,
   type ResidenceType,
 } from './residence.js';
 import { getStockCapacity, type StockLevels } from './stockCapacity.js';
@@ -330,6 +332,94 @@ export function getBuildingDistance(
   const dx = first.x + a.width / 2 - (second.x + b.width / 2);
   const dy = first.y + a.height / 2 - (second.y + b.height / 2);
   return Math.hypot(dx, dy);
+}
+
+export interface ConstructionMaterialRefundStorage {
+  buildingId: string;
+  type: ResidenceType;
+  capacityM3: number;
+  stock: Readonly<Record<string, number>>;
+  maximumStock: Readonly<Record<string, number | null>>;
+}
+
+export interface ConstructionMaterialRefund {
+  buildingId: string;
+  productId: 'wood' | 'stone' | 'iron' | 'steel';
+  quantity: number;
+}
+
+export function planConstructionMaterialRefunds(
+  cost: ResidenceCost,
+  storages: readonly ConstructionMaterialRefundStorage[],
+): ConstructionMaterialRefund[] {
+  const productIds = ['wood', 'stone', 'iron', 'steel'] as const;
+  const remainingByProduct = new Map<(typeof productIds)[number], number>();
+  for (const productId of productIds) {
+    const materialCost = cost[productId] ?? 0;
+    if (!Number.isSafeInteger(materialCost) || materialCost < 0) {
+      throw new RangeError(`O custo de ${productId} para demolição é inválido.`);
+    }
+    remainingByProduct.set(productId, Math.floor(materialCost / 2));
+  }
+
+  const storageStates = storages.map((storage) => {
+    if (
+      (!isStorageBuilding(storage.type) && !isWarehouseExtension(storage.type)) ||
+      !Number.isFinite(storage.capacityM3) ||
+      storage.capacityM3 < 0
+    ) {
+      throw new RangeError(`A capacidade do estoque ${storage.buildingId} é inválida.`);
+    }
+    const stock = new Map<string, number>();
+    let usedM3 = 0;
+    for (const [productId, quantity] of Object.entries(storage.stock)) {
+      if (!Number.isSafeInteger(quantity) || quantity < 0) {
+        throw new RangeError(`O estoque de ${productId} em ${storage.buildingId} é inválido.`);
+      }
+      const product = PRODUCTS.find((entry) => entry.id === productId);
+      if (!product) {
+        throw new RangeError(`Produto desconhecido no estoque ${storage.buildingId}: ${productId}.`);
+      }
+      stock.set(productId, quantity);
+      usedM3 += quantity * product.volumeM3;
+    }
+    for (const [productId, maximum] of Object.entries(storage.maximumStock)) {
+      if (maximum !== null && (!Number.isSafeInteger(maximum) || maximum < 0)) {
+        throw new RangeError(`O limite de ${productId} em ${storage.buildingId} é inválido.`);
+      }
+    }
+    return { ...storage, stock, usedM3 };
+  });
+
+  const refunds: ConstructionMaterialRefund[] = [];
+  for (const productId of productIds) {
+    let remaining = remainingByProduct.get(productId) ?? 0;
+    if (remaining === 0) continue;
+    const product = PRODUCTS.find((entry) => entry.id === productId);
+    if (!product || product.volumeM3 <= 0) {
+      throw new RangeError(`O volume de ${productId} não é válido para o reembolso.`);
+    }
+    for (const storage of storageStates) {
+      if (!canStoreProduct(storage.type, productId)) continue;
+      const productMaximum = storage.maximumStock[productId] ?? null;
+      const currentProductStock = storage.stock.get(productId) ?? 0;
+      const configuredSpace = productMaximum === null
+        ? Number.POSITIVE_INFINITY
+        : Math.max(0, productMaximum - currentProductStock);
+      const physicalSpace = Math.max(
+        0,
+        Math.floor((storage.capacityM3 - storage.usedM3) / product.volumeM3 + 1e-9),
+      );
+      const quantity = Math.min(remaining, configuredSpace, physicalSpace);
+      if (quantity <= 0) continue;
+      refunds.push({ buildingId: storage.buildingId, productId, quantity });
+      storage.stock.set(productId, currentProductStock + quantity);
+      storage.usedM3 += quantity * product.volumeM3;
+      remaining -= quantity;
+      if (remaining === 0) break;
+    }
+  }
+  return refunds;
 }
 
 /**

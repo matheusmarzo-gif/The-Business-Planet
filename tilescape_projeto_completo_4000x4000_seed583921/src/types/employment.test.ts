@@ -56,8 +56,8 @@ test('sizes temporary worker pools by the number of eligible new players', () =>
 });
 
 test('requires total account patrimony to be strictly below the new-player limit', () => {
-  assert.equal(isEligibleForTemporaryWorkers(149_999.99), true);
-  assert.equal(isEligibleForTemporaryWorkers(150_000), false);
+  assert.equal(isEligibleForTemporaryWorkers(499_999.99), true);
+  assert.equal(isEligibleForTemporaryWorkers(500_000), false);
   assert.throws(() => isEligibleForTemporaryWorkers(Number.NaN), RangeError);
 });
 

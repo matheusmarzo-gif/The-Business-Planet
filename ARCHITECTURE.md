@@ -300,7 +300,7 @@ contratação; esse multiplicador substitui a faixa patrimonial do mesmo
 proprietário e não se acumula com ela.
 Cada cidade mantém um pool de trabalhadores temporários com capacidade de
 `100 + 10 × novos jogadores`. É novo jogador quem possui construções naquela
-cidade e tem patrimônio total da conta inferior a C$ 150.000; contas municipais
+cidade e tem patrimônio total da conta inferior a C$ 500.000; contas municipais
 não contam. Temporários só podem ser contratados por esses jogadores, estão
 disponíveis em toda a cidade sem limite de distância e recebem o salário normal
 do empregador. Sua técnica e QA são médias ponderadas por pessoa dos moradores

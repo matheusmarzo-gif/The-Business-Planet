@@ -1055,7 +1055,7 @@ alocados à construção; sem trabalhadores, exibe “—”.
 
 Cada cidade também tem um pool de trabalhadores temporários: 100 pessoas, mais
 10 por novo jogador com construções na cidade e patrimônio total da conta abaixo
-de C$ 150.000. A Assembleia mostra quantos ainda estão disponíveis. Esses
+de C$ 500.000. A Assembleia mostra quantos ainda estão disponíveis. Esses
 trabalhadores podem ser contratados por qualquer construção elegível de novos
 jogadores da cidade, sem limite de distância; recebem o salário normal do
 empregador, mas não ocupam residências nem consomem produtos. Sua técnica e QA

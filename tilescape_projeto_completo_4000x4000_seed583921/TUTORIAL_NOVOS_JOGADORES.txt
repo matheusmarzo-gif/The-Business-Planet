@@ -30,7 +30,7 @@ COMPORTAMENTO IMPLEMENTADO — AJUSTES DO FLUXO
   alguém foi contratado imediatamente. Isso pode acontecer ao iniciar a obra
   ou salvar a oferta, conforme o salário e a mão de obra desempregada elegível
   próxima. Jogadores com construções na cidade e patrimônio total abaixo de
-  C$ 150.000 também podem contratar temporários do pool municipal, sem limite
+  C$ 500.000 também podem contratar temporários do pool municipal, sem limite
   de tiles; o campo da Assembleia mostra quantos estão disponíveis. Esses
   trabalhadores não ocupam residências nem consomem. Se já houver funcionário,
   explicar o timer sem esperar pelo meio-dia.
@@ -170,7 +170,7 @@ Controles do diálogo implementados:
   é controlada por obra e dia: só uma nova oferta que eleve o limite pode
   liberar um complemento; repetir ou reduzir a proposta não reinicia as
   contratações. Novos jogadores (construções na cidade e patrimônio total da
-  conta abaixo de C$ 150.000) também podem contratar temporários disponíveis
+  conta abaixo de C$ 500.000) também podem contratar temporários disponíveis
   para toda a cidade, sem limite de tiles. O pool tem 100 trabalhadores mais
   10 por novo jogador, recebe a técnica e a QA médias ponderadas dos moradores
   ativos da cidade e não ocupa residências nem consome produtos. A Assembleia

@@ -17,7 +17,7 @@ import { GAME_RULES } from '../generated/gameConfig.js';
 const EXTRAORDINARY_SCHOOL_BENEFIT_MULTIPLIER = 5;
 export const CONSTRUCTION_WORK_PERIOD_HOURS = 6;
 const CONSTRUCTION_WORK_PERIODS_PER_DAY = 24 / CONSTRUCTION_WORK_PERIOD_HOURS;
-export const TEMPORARY_WORKER_NEW_PLAYER_PATRIMONY_LIMIT = 150_000;
+export const TEMPORARY_WORKER_NEW_PLAYER_PATRIMONY_LIMIT = 500_000;
 
 export function isEligibleForTemporaryWorkers(totalPatrimony: number): boolean {
   if (!Number.isFinite(totalPatrimony)) {

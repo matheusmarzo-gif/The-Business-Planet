@@ -499,7 +499,7 @@ function getCurrentStep(
       dialogue:
         'A área dourada mostra a zona de influência do Armazém. Construções dentro dela podem participar do transporte, conforme o estoque disponível e os Work Points.',
       hint: 'Quando terminar, continue para conferir os materiais iniciais.',
-      focus: { kind: 'map' },
+      focus: { kind: 'none' },
       condition: { kind: 'always' },
       pose: 'explain',
     };
@@ -896,6 +896,8 @@ export default function NewPlayerTutorial({
     ? deferredWorkforceExplanationStep
     : currentStep;
   const focusTarget = getFocusTarget(step.focus, progress);
+  const shouldRenderFocusOverlay =
+    step.id !== 'warehouse-influence-explained';
   const isComplete = isConditionComplete(step.condition, progress);
   const isLastStep = !deferredWorkforceExplanationReady && stepIndex >= steps.length - 1;
   const stepNumber = Math.min(stepIndex + 1, steps.length);
@@ -995,7 +997,7 @@ export default function NewPlayerTutorial({
 
   return createPortal(
     <div className="new-player-tutorial" data-testid="new-player-tutorial">
-      {progress.placementType === null && (
+      {progress.placementType === null && shouldRenderFocusOverlay && (
         <svg
           className="tutorial-shade"
           viewBox={`0 0 ${viewport.width} ${viewport.height}`}

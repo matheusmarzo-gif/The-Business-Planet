@@ -20,14 +20,17 @@ test('calculates the workforce needed for a daily Work Points target', () => {
   assert.equal(getWorkersForWorkPoints(0, 8, 15, 30), 0);
 });
 
-test('defaults construction offers to ten workers and completed shops to capacity', () => {
+test('defaults construction offers and completed shops to their expected workforce', () => {
   assert.equal(getInitialDesiredWorkers('shop_milk', 'under_construction'), 10);
   assert.equal(getInitialDesiredWorkers('chacara', 'under_construction'), 10);
   assert.equal(
     getInitialDesiredWorkers('shop_milk', 'completed'),
     getMaxDesiredWorkers('shop_milk', 'completed'),
   );
-  assert.equal(getInitialDesiredWorkers('warehouse', 'completed'), 0);
+});
+
+test('starts a completed warehouse with four desired workers', () => {
+  assert.equal(getInitialDesiredWorkers('warehouse', 'completed'), 4);
 });
 
 test('identifies residences whose active residents work at home', () => {

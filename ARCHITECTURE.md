@@ -45,9 +45,11 @@ brevemente a etapa atual, retornando ao mesmo passo após ser reconhecida. A
 checagem de estrada do tutorial usa a rede conectada à Assembleia da cidade
 escolhida (ou da mais populosa) e avança automaticamente quando encontra uma
 estrada válida. Após posicionar o Armazém, o tutorial pede para selecioná-lo e
-mostrar sua zona de influência antes de seguir aos materiais. A câmera encontra
-footprints válidos para cada etapa de construção, e o foco do footprint respeita
-o retângulo real da construção. A primeira Chácara precisa concluir antes da
+mostrar sua zona de influência antes de seguir aos materiais; nessa explicação,
+a câmera apenas afasta o zoom para mostrar o círculo, sem escurecer a tela nem
+exibir foco retangular. A câmera encontra footprints válidos para cada etapa de
+construção, e o foco do footprint respeita o retângulo real da construção. A
+primeira Chácara precisa concluir antes da
 segunda escolha; quando ambas estiverem prontas, há uma etapa para abrir o
 painel e mostrar a seleção de produto. A etapa final da segunda Casa Rural
 aguarda a conclusão das duas obras, e a Loja de Arroz precisa concluir antes
@@ -94,14 +96,15 @@ complementação de renda, consumo de alimentos, incentivos setoriais e imposto
 sobre salários.
 Todos os jogadores autenticados podem iniciar as construções do catálogo nas
 respectivas zonas e ao lado de estradas; o primeiro armazém de cada jogador é
-gratuito e instantâneo,
-e as obras regulares progridem por Work Points. A conta master pode concluí-las
-instantaneamente. Uma obra nova oferece inicialmente 10 vagas, salário médio
-municipal ponderado pelos empregados alocados (com fallback ao salário mínimo
-municipal) e jornada de 8 horas. Ao concluir uma loja, as vagas desejadas passam
-ao limite do catálogo, o salário volta à média municipal atual e o preço inicial
-usa a média anunciada do mesmo produto num raio de 60 tiles, com fallback à
-média municipal e depois ao preço padrão do catálogo. A quantidade desejada é
+gratuito, instantâneo e inicia com quatro vagas desejadas; a contratação depende
+da rotina diária. As obras regulares progridem por Work Points. A conta master
+pode concluí-las instantaneamente. Uma obra nova oferece inicialmente 10 vagas,
+salário médio municipal ponderado pelos empregados alocados (com fallback ao
+salário mínimo municipal) e jornada de 8 horas. Ao concluir uma loja, as vagas
+desejadas passam ao limite do catálogo, o salário volta à média municipal atual
+e o preço inicial usa a média anunciada do mesmo produto num raio de 60 tiles,
+com fallback à média municipal e depois ao preço padrão do catálogo. A quantidade
+desejada é
 persistida também como meta fixa para que o processamento diário preserve as
 vagas iniciais mesmo quando ainda não há trabalhadores contratados. O jogo
 também possui um catálogo de produtos, estoques

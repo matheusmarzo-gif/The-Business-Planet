@@ -299,6 +299,7 @@ export function getInitialDesiredWorkers(
   const definition = getResidenceDefinition(type);
   if (!definition) throw new RangeError(`Tipo de construção inválido: ${type}`);
   if (status === 'under_construction') return 10;
+  if (type === 'warehouse') return 4;
   return definition.kind === 'shop' ? definition.maxWorkers : 0;
 }
 

@@ -15,6 +15,9 @@ REGRAS VISUAIS E DE INTERAÇÃO
 - Quando houver um alvo clicável, escurecer o restante da tela e deixar o alvo
   claramente visível. Usar uma seta animada curta ou uma linha de indicação,
   sem cobrir texto nem controles.
+- Exceção: ao explicar a influência do Armazém, não escurecer, não desenhar
+  máscara ou retângulo e não apontar com seta; apenas afastar o zoom até mostrar
+  o círculo completo de 60 tiles.
 - Posicionar Téo no lado oposto ao alvo. Usar teo_explicar para falas gerais,
   teo_direita ou teo_esquerda para apontar conforme a posição do alvo e
   teo_comemorar ao concluir o roteiro.
@@ -110,8 +113,10 @@ Ação/alvo: centralizar em uma região rural próxima à Assembleia e destacar 
 footprint totalmente contido na zona rural.
 Avanço: clicar para construir; em seguida encerrar o modo de posicionamento e
 fechar a lista de construção.
-Nota: o primeiro Armazém é gratuito, conclui imediatamente e recebe materiais
-iniciais. Usar o servidor como fonte de verdade para confirmar a construção.
+Nota: o primeiro Armazém é gratuito, conclui imediatamente, recebe materiais
+iniciais e começa com quatro funcionários desejados. Isso são vagas abertas,
+não contratação garantida. Usar o servidor como fonte de verdade para confirmar
+a construção.
 
 09. ALCANCE E MATERIAIS DO ARMAZÉM
 Fase A - selecionar:
@@ -123,8 +128,9 @@ Fase B - influência:
 "Clique em Ver Influência para verificar em qual região o Armazém poderá
 transportar insumos!"
 Alvo: botão Ver Influência no painel. Ao clicar, mostrar um círculo radial de
-60 tiles centrado no Armazém e ajustar o zoom para exibir o círculo inteiro.
-Não usar retângulo como representação do alcance.
+60 tiles centrado no Armazém e ajustar o zoom para exibir o círculo inteiro. Na
+fala explicativa, manter a tela normal: sem escurecimento, máscara, seta ou
+retângulo de foco. O círculo de influência permanece visível no mapa.
 
 Fase C - materiais:
 "Construções regulares retiram os materiais necessários dos seus depósitos

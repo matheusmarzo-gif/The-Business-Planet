@@ -13,7 +13,11 @@ COMPORTAMENTO IMPLEMENTADO — AJUSTES DO FLUXO
   Assembleia.
 - Depois de posicionar o Armazém, Téo pede para selecioná-lo, fecha eventual
   painel de construção e orienta o clique em "Ver influência". A zona dourada
-  deve ser observada antes de continuar para os materiais.
+  deve ser observada antes de continuar para os materiais. Ao explicar a área,
+  não escurecer a tela nem exibir foco retangular; apenas ajustar o zoom para
+  mostrar o círculo completo de influência.
+- O primeiro Armazém é criado com quatro funcionários desejados (quatro vagas).
+  Isso não significa que quatro pessoas já foram contratadas.
 - A prévia de foco usa o footprint válido calculado pelo jogo. No
   posicionamento, o mapa não é escurecido e a câmera procura, na cidade do
   tutorial, áreas livres dentro da zona exigida e junto à estrada. As Chácaras
@@ -385,12 +389,14 @@ estrada. Se aparecer vermelha, mova um tile e confira o que está ocupando o
 espaço."
 
 Confirmação após o clique:
-"Pronto! O primeiro Armazém da conta é gratuito e fica concluído na hora."
+"Pronto! O primeiro Armazém da conta é gratuito e fica concluído na hora. Ele
+já está configurado para desejar quatro funcionários."
 
 Téo:
 "Ele começa com 200 Madeiras e 100 Pedras. Esses materiais vão cobrir as seis
 construções deste passeio. Vamos manter o Armazém por perto para que as obras
-possam usar esse estoque."
+possam usar esse estoque. As quatro vagas são desejadas; a contratação depende
+da rotina diária de empregos."
 
 Conclusão: primeiro Armazém próprio concluído e visível no mapa.
 Depois da confirmação, encerrar o modo de posicionamento e fechar o painel de
@@ -405,6 +411,9 @@ Se o jogador já possui um Armazém:
 PASSO 04 — CONHECER O ESTOQUE E O ORÇAMENTO DO PASSEIO
 
 Visual:
+- Ao explicar a influência, manter a tela normal: sem escurecimento, máscara,
+  retângulo de foco ou seta; somente afastar o zoom até caber o círculo radial
+  completo de 60 tiles.
 - Apontar para o Armazém e iluminar o clique.
 - Se o painel de construções ainda estiver aberto após selecionar o Armazém,
   fechá-lo e deixar visível o painel de informações do prédio.

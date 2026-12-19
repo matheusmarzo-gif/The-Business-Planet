@@ -15,8 +15,10 @@ o posicionamento, o mapa permanece sem escurecimento; o Téo centraliza footprin
 livres e válidos para o Armazém, residência, Chácaras e Casas Rurais. Depois de
 posicionar o Armazém, o tutorial orienta a selecionar o prédio e mostrar sua
 zona radial de influência de 60 tiles, ajustando o zoom para mostrá-la por
-inteiro antes de conferir os materiais. A orientação da residência explica Work
-Points, vagas, contratação diária às 12:00 e o timer da obra. Se a contratação
+inteiro sem escurecer a tela nem exibir retângulo de foco. O primeiro Armazém
+também já começa com quatro funcionários desejados; isso abre vagas, mas não
+garante contratação imediata. A orientação da residência explica Work Points,
+vagas, contratação diária às 12:00 e o timer da obra. Se a contratação
 já tiver passado ou ainda for cedo, o tutorial continua e volta brevemente ao
 meio-dia para explicar os trabalhadores, mesmo que o jogador o tenha fechado.
 As posições da câmera são salvas por etapa para restaurar o mesmo enquadramento.
@@ -839,9 +841,10 @@ capacidade de 50 m³ para qualquer produto) custa 300 madeiras e 60 pedras e
 exige 20.000 Work Points. Deve ficar em área rural, ao lado de uma estrada.
 O primeiro armazém de cada jogador é gratuito e concluído instantaneamente,
 inclusive para a conta Master; ele começa com 200 madeiras e 100 pedras no
-estoque. Armazéns adicionais seguem as regras normais de construção. A
-autorização do primeiro armazém é persistida no servidor e não volta após
-demolição. Ao clicar em um armazém concluído, use **Produtos e
+estoque e quatro funcionários desejados. Esses são postos abertos, não
+contratações garantidas. Armazéns adicionais seguem as regras normais de
+construção. A autorização do primeiro armazém é persistida no servidor e não
+volta após demolição. Ao clicar em um armazém concluído, use **Produtos e
 estoque** no painel lateral para abrir a lista de todos os produtos com o
 estoque atual, o custo estimado por unidade e, para cada um, o
 **Estoque Máximo Desejável**, o **Estoque Mínimo Desejável**, o valor e se é de

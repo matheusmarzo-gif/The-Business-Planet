@@ -411,10 +411,19 @@ export function GameMap({
     position: RoadPosition;
   } | null>(null);
   const [zonePreview, setZonePreview] = useState<CityZoneBounds | null>(null);
+  const renderFrameRef = useRef<number | null>(null);
   const landTileIds = useMemo(
     () => new Set(generator.tiles.filter((tile) => tile.category === 'land').map((tile) => tile.id)),
     [generator],
   );
+  const requestRender = useCallback(() => {
+    if (renderFrameRef.current !== null) return;
+    renderFrameRef.current = window.requestAnimationFrame(() => {
+      renderFrameRef.current = null;
+      const app = appRef.current;
+      if (app?.renderer) app.renderer.render(app.stage);
+    });
+  }, []);
 
   useEffect(() => {
     cameraRef.current = camera;
@@ -427,9 +436,9 @@ export function GameMap({
     const app = new PIXI.Application({
       backgroundColor: 0x122b35,
       antialias: false,
+      autoStart: false,
       autoDensity: true,
       resolution: Math.min(window.devicePixelRatio || 1, 2),
-      resizeTo: host,
     });
     const terrainLayer = new PIXI.Container();
     const roadsLayer = new PIXI.Container();
@@ -446,6 +455,16 @@ export function GameMap({
     app.stage.addChild(roadPreviewLayer);
     app.stage.addChild(labelsLayer);
     host.appendChild(app.view as HTMLCanvasElement);
+    const resizeRenderer = () => {
+      const width = Math.max(1, host.clientWidth);
+      const height = Math.max(1, host.clientHeight);
+      if (app.screen.width !== width || app.screen.height !== height) {
+        app.renderer.resize(width, height);
+      }
+      requestRender();
+    };
+    const resizeObserver = new ResizeObserver(resizeRenderer);
+    resizeObserver.observe(host);
     appRef.current = app;
     terrainLayerRef.current = terrainLayer;
     roadsLayerRef.current = roadsLayer;
@@ -454,8 +473,14 @@ export function GameMap({
     previewLayerRef.current = previewLayer;
     roadPreviewLayerRef.current = roadPreviewLayer;
     labelsLayerRef.current = labelsLayer;
+    resizeRenderer();
 
     return () => {
+      resizeObserver.disconnect();
+      if (renderFrameRef.current !== null) {
+        window.cancelAnimationFrame(renderFrameRef.current);
+        renderFrameRef.current = null;
+      }
       terrainLayerRef.current = null;
       roadsLayerRef.current = null;
       roadHighlightsLayerRef.current = null;
@@ -469,7 +494,7 @@ export function GameMap({
       appRef.current = null;
       app.destroy(true, { children: true, texture: false, baseTexture: false });
     };
-  }, []);
+  }, [requestRender]);
 
   const getViewport = useCallback(() => {
     const app = appRef.current;
@@ -597,7 +622,8 @@ export function GameMap({
 
   useEffect(() => {
     renderTerrain();
-  }, [renderTerrain]);
+    requestRender();
+  }, [renderTerrain, requestRender]);
 
   const renderRoads = useCallback(() => {
     const layer = roadsLayerRef.current;
@@ -624,7 +650,8 @@ export function GameMap({
 
   useEffect(() => {
     renderRoads();
-  }, [renderRoads]);
+    requestRender();
+  }, [renderRoads, requestRender]);
 
   const renderRoadHighlights = useCallback(() => {
     const layer = roadHighlightsLayerRef.current;
@@ -660,7 +687,8 @@ export function GameMap({
 
   useEffect(() => {
     renderRoadHighlights();
-  }, [renderRoadHighlights]);
+    requestRender();
+  }, [renderRoadHighlights, requestRender]);
 
   const renderBuildings = useCallback(() => {
     const layer = buildingsLayerRef.current;
@@ -740,7 +768,8 @@ export function GameMap({
 
   useEffect(() => {
     renderBuildings();
-  }, [renderBuildings]);
+    requestRender();
+  }, [renderBuildings, requestRender]);
 
   useEffect(() => {
     const snapshot = { worldTime, serverTime, timeScale };
@@ -749,17 +778,20 @@ export function GameMap({
     for (const updateLabel of constructionLabelUpdatesRef.current.values()) {
       updateLabel(gameTime);
     }
-  }, [serverTime, timeScale, worldTime]);
+    requestRender();
+  }, [requestRender, serverTime, timeScale, worldTime]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
+      if (constructionLabelUpdatesRef.current.size === 0) return;
       const gameTime = getProjectedGameTime(worldClockRef.current, Date.now());
       for (const updateLabel of constructionLabelUpdatesRef.current.values()) {
         updateLabel(gameTime);
       }
+      requestRender();
     }, 1000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [requestRender]);
 
   useEffect(() => {
     const app = appRef.current;
@@ -1046,6 +1078,7 @@ export function GameMap({
         previewLayer.addChild(preview);
       }
     }
+    requestRender();
   }, [
     camera,
     cities,
@@ -1057,6 +1090,7 @@ export function GameMap({
     placementPreview,
     movePreview,
     residencePlacementType,
+    requestRender,
     residentialBuildings,
     serverTime,
     timeScale,
@@ -1090,7 +1124,10 @@ export function GameMap({
     const tilePixels = BASE_TILE_SIZE * camera.zoom;
     previewLayer.position.set(camera.x, camera.y);
     previewLayer.scale.set(tilePixels);
-    if (!roadMode || roadPath.length === 0) return;
+    if (!roadMode || roadPath.length === 0) {
+      requestRender();
+      return;
+    }
 
     const combinedRoads = [...roads, ...roadPath.map((position) => ({ ...position, cityId: '' }))];
     const roadKeys = new Set(combinedRoads.map((road) => `${road.x},${road.y}`));
@@ -1114,6 +1151,7 @@ export function GameMap({
       if (!valid) sprite.tint = 0xff4b55;
       previewLayer.addChild(sprite);
     }
+    requestRender();
   }, [
     camera,
     cities,
@@ -1123,6 +1161,7 @@ export function GameMap({
     roadMode,
     roadPath,
     roads,
+    requestRender,
   ]);
 
   const getTile = (

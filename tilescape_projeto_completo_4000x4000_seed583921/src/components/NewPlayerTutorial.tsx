@@ -549,6 +549,31 @@ export function getTutorialShopTypeForProduct(
   ) ?? null;
 }
 
+export function getTutorialInitialDesiredWorkers(
+  stageId: string,
+  type: ResidenceType,
+  existingBuildingCount: number,
+  tutorialShopType: ResidenceType,
+): number | null {
+  if (!Number.isSafeInteger(existingBuildingCount) || existingBuildingCount < 0) {
+    throw new RangeError('A quantidade de construções do tutorial é inválida.');
+  }
+  if (
+    (stageId === 'chacara-first' && type === 'chacara' && existingBuildingCount === 0) ||
+    (stageId === 'chacara-second-place' && type === 'chacara' && existingBuildingCount === 1) ||
+    (stageId === 'casa-rural-first' && type === 'casa_rural' && existingBuildingCount === 0) ||
+    (stageId === 'casa-rural-second-place' &&
+      type === 'casa_rural' &&
+      existingBuildingCount === 1) ||
+    (stageId === 'shop-place' &&
+      type === tutorialShopType &&
+      existingBuildingCount === 0)
+  ) {
+    return 40;
+  }
+  return null;
+}
+
 function getTutorialProductName(productId: string | null): string {
   if (!productId) return 'produto escolhido';
   return PRODUCTS.find((product) => product.id === productId)?.name ?? productId;

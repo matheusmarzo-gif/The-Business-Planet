@@ -15,6 +15,7 @@ import ConstructionBar, { ConstructionCategory } from './components/Construction
 import NewPlayerTutorial, {
   getNextHiringNoon,
   getTutorialStepState,
+  getTutorialInitialDesiredWorkers,
   getTutorialShopTypeForProduct,
   type NewPlayerTutorialProgress,
 } from './components/NewPlayerTutorial';
@@ -3882,6 +3883,12 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   };
 
   const handleResidencePlace = async (type: ResidenceType, position: RoadPosition) => {
+    const tutorialInitialDesiredWorkers = getTutorialInitialDesiredWorkers(
+      getTutorialStepState(tutorialStepIndex, tutorialProgress).id,
+      type,
+      tutorialProgress.ownedBuildingCounts[type] ?? 0,
+      tutorialProgress.tutorialShopType,
+    );
     const buildingNumber =
       Math.max(
         0,
@@ -3907,8 +3914,8 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       rent: DEFAULT_RENT,
       occupants: 0,
       wellbeing: 0,
-      desiredWorkers: 0,
-      fixedDesiredWorkers: 0,
+      desiredWorkers: tutorialInitialDesiredWorkers ?? 0,
+      fixedDesiredWorkers: tutorialInitialDesiredWorkers ?? 0,
       desiredWorkersByWorkPoints: false,
       desiredWorkPointsPerDay: 0,
       maxWorkPointsEnabled: false,
@@ -3950,7 +3957,13 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     try {
       const building = await cityRequest<ResidentialBuilding>('/api/residential-buildings', {
         method: 'POST',
-        body: JSON.stringify({ type, ...position }),
+        body: JSON.stringify({
+          type,
+          ...position,
+          ...(tutorialInitialDesiredWorkers === null
+            ? {}
+            : { desiredWorkers: tutorialInitialDesiredWorkers }),
+        }),
       });
       setResidentialBuildings((current) => [
         ...current.filter((item) => item.id !== building.id),

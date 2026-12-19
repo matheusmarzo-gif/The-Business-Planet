@@ -8,6 +8,7 @@ import {
   getFixedResidentWorkplaceIds,
   getMaxDesiredWorkers,
   getInitialDesiredWorkers,
+  getConstructionPayrollInstallment,
   getTemporaryWorkerAverages,
   getTemporaryWorkerPoolSize,
   isEligibleForTemporaryWorkers,
@@ -38,6 +39,31 @@ test('defaults construction offers and completed shops to their expected workfor
 
 test('starts a completed warehouse with four desired workers', () => {
   assert.equal(getInitialDesiredWorkers('warehouse', 'completed'), 4);
+});
+
+test('supports explicit initial construction vacancies within the building limit', () => {
+  assert.equal(getInitialDesiredWorkers('chacara', 'under_construction', 40), 40);
+  assert.equal(getInitialDesiredWorkers('shop_milk', 'under_construction', 40), 40);
+  assert.throws(
+    () => getInitialDesiredWorkers('chacara', 'under_construction', -1),
+    RangeError,
+  );
+  assert.throws(
+    () => getInitialDesiredWorkers('chacara', 'under_construction', 101),
+    RangeError,
+  );
+});
+
+test('splits construction payroll into four installments without losing rounding remainder', () => {
+  assert.deepEqual(
+    [0, 1, 2, 3].map((period) => getConstructionPayrollInstallment(10, period)),
+    [2.5, 2.5, 2.5, 2.5],
+  );
+  assert.deepEqual(
+    [0, 1, 2, 3].map((period) => getConstructionPayrollInstallment(0.01, period)),
+    [0, 0, 0, 0.01],
+  );
+  assert.throws(() => getConstructionPayrollInstallment(10, 4), RangeError);
 });
 
 test('caps immediate construction hiring to the wage share and daily hires already made', () => {

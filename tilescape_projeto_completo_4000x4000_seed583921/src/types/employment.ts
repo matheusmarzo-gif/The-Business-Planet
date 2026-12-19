@@ -17,6 +17,7 @@ import { GAME_RULES } from '../generated/gameConfig.js';
 const EXTRAORDINARY_SCHOOL_BENEFIT_MULTIPLIER = 5;
 export const CONSTRUCTION_WORK_PERIOD_HOURS = 6;
 const CONSTRUCTION_WORK_PERIODS_PER_DAY = 24 / CONSTRUCTION_WORK_PERIOD_HOURS;
+export const CONSTRUCTION_PAYROLL_INSTALLMENTS_PER_DAY = 4;
 export const TEMPORARY_WORKER_NEW_PLAYER_PATRIMONY_LIMIT = 500_000;
 
 export function isEligibleForTemporaryWorkers(totalPatrimony: number): boolean {
@@ -453,12 +454,49 @@ export function getMaxDesiredWorkers(
 export function getInitialDesiredWorkers(
   type: ResidenceType,
   status: ResidentialBuildingStatus,
+  desiredWorkersOverride?: number,
 ): number {
   const definition = getResidenceDefinition(type);
   if (!definition) throw new RangeError(`Tipo de construção inválido: ${type}`);
+  if (desiredWorkersOverride !== undefined) {
+    if (
+      !Number.isSafeInteger(desiredWorkersOverride) ||
+      desiredWorkersOverride < 0 ||
+      desiredWorkersOverride > getMaxDesiredWorkers(type, status)
+    ) {
+      throw new RangeError(`A quantidade inicial de trabalhadores de ${type} é inválida.`);
+    }
+    return desiredWorkersOverride;
+  }
   if (status === 'under_construction') return 10;
   if (type === 'warehouse') return 4;
   return definition.kind === 'shop' ? definition.maxWorkers : 0;
+}
+
+export function getConstructionPayrollInstallment(
+  dailyAmount: number,
+  installmentIndex: number,
+): number {
+  if (!Number.isFinite(dailyAmount) || dailyAmount < 0) {
+    throw new RangeError('O total diário da folha de construção é inválido.');
+  }
+  if (
+    !Number.isSafeInteger(installmentIndex) ||
+    installmentIndex < 0 ||
+    installmentIndex >= CONSTRUCTION_PAYROLL_INSTALLMENTS_PER_DAY
+  ) {
+    throw new RangeError('O intervalo da folha de construção é inválido.');
+  }
+  const roundedDailyAmount = roundCurrency(dailyAmount);
+  const regularInstallment = roundCurrency(
+    roundedDailyAmount / CONSTRUCTION_PAYROLL_INSTALLMENTS_PER_DAY,
+  );
+  return installmentIndex === CONSTRUCTION_PAYROLL_INSTALLMENTS_PER_DAY - 1
+    ? roundCurrency(
+        roundedDailyAmount -
+          regularInstallment * (CONSTRUCTION_PAYROLL_INSTALLMENTS_PER_DAY - 1),
+      )
+    : regularInstallment;
 }
 
 export function getEmploymentSummary(workplaces: EmploymentSummaryWorkplace[]): EmploymentSummary {

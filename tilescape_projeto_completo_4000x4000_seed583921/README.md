@@ -38,6 +38,11 @@ compatível precisa concluir antes de ser ligada: ao iniciar a ligação, a câm
 centraliza no Armazém próprio. A primeira Residência simples 1 e a primeira
 construção de cada tipo de loja exigem 1.000 Work Points. As zonas urbanas usam
 um azul royal mais saturado para se distinguirem melhor da água.
+Nas cinco construções iniciais do tutorial (duas Chácaras, duas Casas Rurais e
+a loja compatível com o produto escolhido), o jogo define automaticamente 40
+funcionários desejados. Enquanto um edifício estiver em construção, seus
+salários são pagos em quatro parcelas de 25% do total diário, às 00:00, 06:00,
+12:00 e 18:00; construções concluídas mantêm a folha diária normal.
 
 O catálogo de construções inclui receitas industriais com custos de construção,
 capacidades de trabalhadores, estoques e insumos atualizados. Consumos
@@ -1314,6 +1319,10 @@ diários por pessoa (`12,5 × horas × saúde/100 × técnica/10 × fator de
 descanso`) e não ultrapassa o limite da construção. Sem funcionários na
 construção, a técnica usada vem do bem-estar médio ponderado pelos moradores
 da cidade; se a cidade não tiver moradores, a técnica é 10.
+As obras pagam os salários em quatro parcelas iguais ao longo do dia, nos
+checkpoints das 00:00, 06:00, 12:00 e 18:00; a última parcela ajusta eventuais
+centavos de arredondamento para preservar o total diário. A folha de prédios
+concluídos continua sendo processada uma vez por dia.
 
 Nas construções artesanais e industriais concluídas, **Máximo de Work Points**
 ajusta diariamente a meta para consumir os insumos locais disponíveis, limitada

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   getNextHiringNoon,
+  getTutorialInitialDesiredWorkers,
   getTutorialShopTypeForProduct,
   getTutorialStepState,
   type NewPlayerTutorialProgress,
@@ -72,6 +73,37 @@ test('matches the compatible shop type to the chosen farm product', () => {
   assert.equal(getTutorialShopTypeForProduct('fish'), 'shop_fish');
   assert.equal(getTutorialShopTypeForProduct('red_meat'), 'shop_butcher');
   assert.equal(getTutorialShopTypeForProduct(null), null);
+});
+
+test('sets 40 desired workers only for the five initial tutorial constructions', () => {
+  assert.equal(getTutorialInitialDesiredWorkers('chacara-first', 'chacara', 0, 'shop_rice'), 40);
+  assert.equal(
+    getTutorialInitialDesiredWorkers('chacara-second-place', 'chacara', 1, 'shop_rice'),
+    40,
+  );
+  assert.equal(
+    getTutorialInitialDesiredWorkers('casa-rural-first', 'casa_rural', 0, 'shop_rice'),
+    40,
+  );
+  assert.equal(
+    getTutorialInitialDesiredWorkers(
+      'casa-rural-second-place',
+      'casa_rural',
+      1,
+      'shop_rice',
+    ),
+    40,
+  );
+  assert.equal(getTutorialInitialDesiredWorkers('shop-place', 'shop_rice', 0, 'shop_rice'), 40);
+  assert.equal(
+    getTutorialInitialDesiredWorkers('shop-place', 'shop_fish', 0, 'shop_rice'),
+    null,
+  );
+  assert.equal(
+    getTutorialInitialDesiredWorkers('chacara-first', 'chacara', 1, 'shop_rice'),
+    null,
+  );
+  assert.equal(getTutorialInitialDesiredWorkers('warehouse-place', 'warehouse', 0, 'shop_rice'), null);
 });
 
 test('requires a different Chácara product to be saved before advancing', () => {

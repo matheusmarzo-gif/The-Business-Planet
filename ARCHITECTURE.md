@@ -62,7 +62,9 @@ Work Points; o servidor usa o número da construção por jogador e tipo ao
 avançar a obra, enquanto a interface mostra o mesmo total efetivo. As
 construções seguintes continuam usando a configuração global. Ao resetar a
 conta, o cliente reinicia o progresso local, limpa o lembrete pendente e abre
-o tutorial desde o primeiro passo.
+o tutorial desde o primeiro passo. As duas Chácaras, as duas Casas Rurais e a
+loja compatível construídas no tutorial começam com 40 funcionários desejados;
+essa configuração só é aplicada nas respectivas etapas iniciais.
 
 Os parâmetros de custos, capacidades, estoques, receitas de produção e taxas de
 venda são definidos nos arquivos de `config/construcoes/` e validados pelo
@@ -2077,7 +2079,7 @@ atualizado.
 - O editor de mapa procedural continua no código, mas não está ligado ao fluxo
   de entrada atual.
 
-- Obras e economia diária: o relógio avança as obras em quatro períodos por dia com `advanceConstructionPeriod` (employment.ts); vendas, produção, fazendas e transporte rodam às 00:00, cada etapa sob seu próprio SAVEPOINT (`runStage`). Se uma etapa econômica falhar, as demais e a folha são preservadas, com o erro registrado pelo nome da etapa. O transporte continua isolando falhas por armazém.
+- Obras e economia diária: o relógio avança as obras em quatro períodos por dia com `advanceConstructionPeriod` (employment.ts); a folha das obras também é liquidada em quatro parcelas de 25% às 00:00, 06:00, 12:00 e 18:00, com o último intervalo absorvendo diferenças de arredondamento. Impostos salariais e incentivos municipais das obras acompanham cada parcela; construções concluídas mantêm a folha diária à meia-noite. Vendas, produção, fazendas e transporte rodam às 00:00, cada etapa sob seu próprio SAVEPOINT (`runStage`). Se uma etapa econômica falhar, as demais e a folha são preservadas, com o erro registrado pelo nome da etapa. O transporte continua isolando falhas por armazém.
 - Em residências com trabalhadores fixos, a obra usa os funcionários alocados enquanto está em construção; moradores ativos só são considerados trabalhadores fixos após a conclusão.
 - Métricas do processamento diário: as etapas de economia, alocação, imigração, mudanças de residência, crescimento populacional e publicação registram duração, consultas PostgreSQL, espera pelo lock, contagens globais de residências/locais de trabalho/lojas/armazéns e status; a lista Redis tem limite de 100 registros e expira após sete dias.
 - Sincronização diária: a partir de 00:30 UTC do relógio do jogo, uma mensagem completa de cidades e construções é publicada pelo Redis para os jogadores conectados, no máximo uma vez por dia. As estradas não fazem parte dessa mensagem; usam revisões e deltas por cidade. A atualização não recarrega a página; `worldClient.ts` aplica o estado recebido.

@@ -186,12 +186,14 @@ import {
   allocateWorkers,
   allocateWorkersWithIndividualCandidates,
   allocateWorkersWithTemporaryCandidates,
+  CONSTRUCTION_WORK_PERIOD_HOURS,
   getAverageWorkerTechnique,
   getAverageIncomes,
   getDailyWorkPoints,
   getEmploymentSummary,
   getFixedResidentWorkplaceIds,
   getInitialDesiredWorkers,
+  getConstructionPayrollInstallment,
   getImmediateConstructionHireCount,
   isEligibleForTemporaryWorkers,
   getTemporaryWorkerAverages,
@@ -6633,7 +6635,7 @@ async function runConstructionWorkPeriod(): Promise<boolean> {
     const state = stateRows[0];
     if (!state) throw new Error('O relógio do mundo não está disponível para o progresso das obras.');
 
-    const periodMilliseconds = 6 * 60 * 60 * 1000;
+    const periodMilliseconds = CONSTRUCTION_WORK_PERIOD_HOURS * 60 * 60 * 1000;
     const latestPeriod =
       Math.floor(state.world_time.getTime() / periodMilliseconds) * periodMilliseconds;
     const lastPeriod = state.last_construction_work_period?.getTime() ?? null;
@@ -6671,6 +6673,34 @@ async function runConstructionWorkPeriod(): Promise<boolean> {
     const workersByWorkplace = new Map(
       workerRows.map((row) => [row.workplace_id, row.workers]),
     );
+    const constructionCityIds = [...new Set(
+      constructionRows
+        .filter((building) => (workersByWorkplace.get(building.id) ?? 0) > 0)
+        .map((building) => building.city_id),
+    )];
+    const { rows: constructionPolicyRows } = constructionCityIds.length > 0
+      ? await client.query<{
+          city_id: string;
+          municipal_laws: unknown;
+          account_id: string | null;
+        }>(
+          `SELECT city.id AS city_id, city.municipal_laws, account.account_id
+           FROM city_assemblies city
+           LEFT JOIN municipality_accounts account ON account.city_id = city.id
+           WHERE city.id = ANY($1::uuid[])`,
+          [constructionCityIds],
+        )
+      : { rows: [] };
+    const constructionLawsByCityId = new Map<string, MunicipalLaws>();
+    const constructionAccountByCityId = new Map<string, string>();
+    for (const row of constructionPolicyRows) {
+      const laws = parseMunicipalLaws(row.municipal_laws, demandBasicByProduct);
+      if (!laws || !row.account_id) {
+        throw new Error(`As leis ou a conta municipal de ${row.city_id} são inválidas.`);
+      }
+      constructionLawsByCityId.set(row.city_id, laws);
+      constructionAccountByCityId.set(row.city_id, row.account_id);
+    }
     const updates = new Map<string, {
       id: string;
       done: number;
@@ -6678,20 +6708,68 @@ async function runConstructionWorkPeriod(): Promise<boolean> {
       maximumWorkers: number;
       building: ResidentialBuildingRow & { created_by: string };
     }>();
+    let payrollSettled = false;
     for (let period = firstDuePeriod; period <= latestPeriod; period += periodMilliseconds) {
+      const periodDate = new Date(period);
+      const installmentIndex = Math.floor(
+        periodDate.getUTCHours() / CONSTRUCTION_WORK_PERIOD_HOURS,
+      );
+      if (
+        periodDate.getUTCMinutes() !== 0 ||
+        periodDate.getUTCSeconds() !== 0 ||
+        periodDate.getUTCMilliseconds() !== 0 ||
+        periodDate.getUTCHours() % CONSTRUCTION_WORK_PERIOD_HOURS !== 0
+      ) {
+        throw new Error('O checkpoint da folha de construção não está alinhado ao relógio.');
+      }
+      const wageExpenseByOwner = new Map<string, number>();
+      const grossSalaryByCity = new Map<string, number>();
+      const incentiveSalaryByCityAndOwner = new Map<string, Map<string, number>>();
       for (const site of constructionRows) {
         const constructionStartedAt =
           site.construction_started_world_time?.getTime() ?? firstDuePeriod;
-        if (constructionStartedAt > period) continue;
+        const current = updates.get(site.id);
+        if (constructionStartedAt > period || current?.completed) continue;
+        const assignedWorkers = workersByWorkplace.get(site.id) ?? 0;
+        if (assignedWorkers > 0) {
+          const dailyWage = roundCurrency(assignedWorkers * site.wage);
+          const installment = getConstructionPayrollInstallment(
+            dailyWage,
+            installmentIndex,
+          );
+          if (installment > 0) {
+            wageExpenseByOwner.set(
+              site.created_by,
+              roundCurrency((wageExpenseByOwner.get(site.created_by) ?? 0) + installment),
+            );
+          }
+          if (dailyWage > 0) {
+            const laws = constructionLawsByCityId.get(site.city_id);
+            const kind = RESIDENCES[site.building_type].kind;
+            if (laws && isMunicipalSalaryTaxEnabled(laws, kind)) {
+              grossSalaryByCity.set(
+                site.city_id,
+                (grossSalaryByCity.get(site.city_id) ?? 0) + assignedWorkers * site.wage,
+              );
+            }
+            if (laws && isMunicipalIncentiveEnabled(laws, kind)) {
+              const salariesByOwner =
+                incentiveSalaryByCityAndOwner.get(site.city_id) ?? new Map<string, number>();
+              salariesByOwner.set(
+                site.created_by,
+                (salariesByOwner.get(site.created_by) ?? 0) + assignedWorkers * site.wage,
+              );
+              incentiveSalaryByCityAndOwner.set(site.city_id, salariesByOwner);
+            }
+          }
+        }
         const workers = getWorkPointWorkerCount(
           site.status,
-          workersByWorkplace.get(site.id) ?? 0,
+          assignedWorkers,
           RESIDENCES[site.building_type].fixedResidentWorkers === true,
           site.occupants,
         );
         if (workers === 0) continue;
-        const current = updates.get(site.id);
-        if (current?.completed) continue;
         const done = current?.done ?? site.work_points_done;
         const needed = getRequiredConstructionWorkPoints(
           site.building_type,
@@ -6713,6 +6791,89 @@ async function runConstructionWorkPeriod(): Promise<boolean> {
           building: site,
         });
       }
+      const salaryTaxByMunicipalAccount = new Map<string, number>();
+      const salaryTaxIncomeByCity = new Map<string, number>();
+      for (const [cityId, grossSalary] of grossSalaryByCity) {
+        const accountId = constructionAccountByCityId.get(cityId);
+        if (!accountId) {
+          throw new Error(`A conta municipal da cidade ${cityId} não foi encontrada.`);
+        }
+        const dailyTax = roundCurrency(grossSalary * MUNICIPAL_SALARY_TAX_RATE);
+        const installment = getConstructionPayrollInstallment(dailyTax, installmentIndex);
+        if (installment > 0) {
+          salaryTaxByMunicipalAccount.set(
+            accountId,
+            roundCurrency((salaryTaxByMunicipalAccount.get(accountId) ?? 0) + installment),
+          );
+          salaryTaxIncomeByCity.set(cityId, installment);
+        }
+      }
+      const incentiveDebitByMunicipalAccount = new Map<string, number>();
+      const productionIncentiveExpenseByCity = new Map<string, number>();
+      const incentiveCreditByOwner = new Map<string, number>();
+      for (const [cityId, salariesByOwner] of incentiveSalaryByCityAndOwner) {
+        const accountId = constructionAccountByCityId.get(cityId);
+        if (!accountId) {
+          throw new Error(`A conta municipal da cidade ${cityId} não foi encontrada.`);
+        }
+        let cityIncentives = 0;
+        for (const [ownerId, grossSalary] of salariesByOwner) {
+          const dailyIncentive = roundCurrency(
+            grossSalary * MUNICIPAL_BUSINESS_INCENTIVE_RATE,
+          );
+          const installment = getConstructionPayrollInstallment(
+            dailyIncentive,
+            installmentIndex,
+          );
+          if (installment <= 0) continue;
+          cityIncentives = roundCurrency(cityIncentives + installment);
+          incentiveCreditByOwner.set(
+            ownerId,
+            roundCurrency((incentiveCreditByOwner.get(ownerId) ?? 0) + installment),
+          );
+        }
+        if (cityIncentives > 0) {
+          incentiveDebitByMunicipalAccount.set(accountId, cityIncentives);
+          productionIncentiveExpenseByCity.set(cityId, cityIncentives);
+        }
+      }
+      await applyWalletBatch(client, wageExpenseByOwner, 'debit');
+      await applyWalletBatch(client, salaryTaxByMunicipalAccount, 'credit');
+      await applyWalletBatch(client, incentiveDebitByMunicipalAccount, 'debit');
+      await applyWalletBatch(client, incentiveCreditByOwner, 'credit');
+      const financeCityIds = [...new Set([
+        ...salaryTaxIncomeByCity.keys(),
+        ...productionIncentiveExpenseByCity.keys(),
+      ])];
+      if (financeCityIds.length > 0) {
+        await client.query(
+          `INSERT INTO municipal_law_finance_history
+             (city_id, day, salary_tax_income, production_incentive_expense)
+           SELECT changes.city_id, $4::date, changes.salary_tax_income,
+                  changes.production_incentive_expense
+           FROM UNNEST($1::uuid[], $2::numeric[], $3::numeric[])
+             AS changes(city_id, salary_tax_income, production_incentive_expense)
+           ON CONFLICT (city_id, day) DO UPDATE
+           SET salary_tax_income =
+                 municipal_law_finance_history.salary_tax_income + EXCLUDED.salary_tax_income,
+               production_incentive_expense =
+                 municipal_law_finance_history.production_incentive_expense
+                   + EXCLUDED.production_incentive_expense`,
+          [
+            financeCityIds,
+            financeCityIds.map((cityId) => salaryTaxIncomeByCity.get(cityId) ?? 0),
+            financeCityIds.map(
+              (cityId) => productionIncentiveExpenseByCity.get(cityId) ?? 0,
+            ),
+            periodDate.toISOString().slice(0, 10),
+          ],
+        );
+      }
+      payrollSettled =
+        payrollSettled ||
+        wageExpenseByOwner.size > 0 ||
+        salaryTaxByMunicipalAccount.size > 0 ||
+        incentiveCreditByOwner.size > 0;
     }
 
     const completedSites = [...updates.values()].filter((update) => update.completed);
@@ -6802,7 +6963,7 @@ async function runConstructionWorkPeriod(): Promise<boolean> {
     );
     await client.query('COMMIT');
     constructionWorkRetryAfter = 0;
-    return updates.size > 0;
+    return updates.size > 0 || payrollSettled;
   } catch (error: unknown) {
     await client.query('ROLLBACK').catch((rollbackError: unknown) => {
       console.error('Não foi possível reverter o progresso do período de construção:', rollbackError);
@@ -7711,6 +7872,7 @@ async function runDailyEmployment(): Promise<boolean> {
         if (!workplace) {
           throw new Error(`O local de trabalho ${assignment.workplace_id} não foi encontrado.`);
         }
+        if (workplace.status !== 'completed') continue;
         const grossSalary = assignment.count * (grossWageByWorkplace.get(workplace.id) ?? 0);
         if (grossSalary <= 0) continue;
         const laws = municipalLawsByCityId.get(workplace.city_id);
@@ -7761,8 +7923,14 @@ async function runDailyEmployment(): Promise<boolean> {
         }
       }
       const averageTechniques = mapAverageWorkerTechniques(assignmentRows);
+      const completedWorkplaces = workplaces.filter(
+        (workplace) => workplace.status === 'completed',
+      );
+      const completedWorkplaceIds = new Set(
+        completedWorkplaces.map((workplace) => workplace.id),
+      );
       const owed = getPayroll(
-        workplaces.map((row) => ({
+        completedWorkplaces.map((row) => ({
           id: row.id,
           ownerId: row.created_by,
           wage: grossWageByWorkplace.get(row.id) ?? 0,
@@ -7770,7 +7938,7 @@ async function runDailyEmployment(): Promise<boolean> {
         assignmentRows.map((row) => ({
           workplaceId: row.workplace_id,
           count: row.count,
-        })),
+        })).filter((assignment) => completedWorkplaceIds.has(assignment.workplaceId)),
       );
       await applyWalletBatch(client, owed, 'debit');
       await applyWalletBatch(client, salaryTaxByMunicipalAccount, 'credit');
@@ -11162,8 +11330,8 @@ async function advanceClock() {
   }
   const employmentChanged = await runDailyEmployment();
   const latestConstructionPeriod = Math.floor(
-    clock.world_time.getTime() / (6 * 60 * 60 * 1000),
-  ) * 6 * 60 * 60 * 1000;
+    clock.world_time.getTime() / (CONSTRUCTION_WORK_PERIOD_HOURS * 60 * 60 * 1000),
+  ) * CONSTRUCTION_WORK_PERIOD_HOURS * 60 * 60 * 1000;
   const constructionPeriodChanged =
     (clock.last_construction_work_period === null ||
       clock.last_construction_work_period.getTime() < latestConstructionPeriod) &&
@@ -11926,6 +12094,7 @@ async function createResidentialBuilding(
   userId: string,
   isMaster: boolean,
   allowedCityId?: string,
+  desiredWorkersOverride?: number,
 ): Promise<{
   building: ResidentialBuilding | null;
   error:
@@ -12079,7 +12248,11 @@ async function createResidentialBuilding(
 
     const initialStatus = isFirstWarehouse ? 'completed' : 'under_construction';
     const averageCityWage = await getCityAverageWage(client, city.id);
-    const initialDesiredWorkers = getInitialDesiredWorkers(type, initialStatus);
+    const initialDesiredWorkers = getInitialDesiredWorkers(
+      type,
+      initialStatus,
+      desiredWorkersOverride,
+    );
     const constructionUnitCosts = await getEstimatedMaterialUnitCosts(client, userId);
     const constructionInvestment = estimateConstructionMaterialValue(
       definition.cost,
@@ -15970,12 +16143,19 @@ async function start() {
     const type = request.body?.type;
     const x = request.body?.x;
     const y = request.body?.y;
+    const desiredWorkers = request.body?.desiredWorkers;
     if (
       !isPlayerBuildableConstructionType(type) ||
       typeof x !== 'number' ||
       !Number.isInteger(x) ||
       typeof y !== 'number' ||
-      !Number.isInteger(y)
+      !Number.isInteger(y) ||
+      (desiredWorkers !== undefined &&
+        (type === 'warehouse' ||
+          typeof desiredWorkers !== 'number' ||
+          !Number.isSafeInteger(desiredWorkers) ||
+          desiredWorkers < 0 ||
+          desiredWorkers > getMaxDesiredWorkers(type, 'under_construction')))
     ) {
       response.status(400).json({ error: 'invalid_residence' });
       return;
@@ -15990,6 +16170,7 @@ async function start() {
           userId,
           isMaster,
           authenticatedMunicipalityCityIds.get(request),
+          desiredWorkers,
         )
           .then(({ building, error }) => {
             if (!building) {

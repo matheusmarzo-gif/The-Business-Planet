@@ -18,6 +18,12 @@ COMPORTAMENTO IMPLEMENTADO — AJUSTES DO FLUXO
   mostrar o círculo completo de influência.
 - O primeiro Armazém é criado com quatro funcionários desejados (quatro vagas).
   Isso não significa que quatro pessoas já foram contratadas.
+- As duas Chácaras, as duas Casas Rurais e a loja compatível construídas durante
+  o tutorial começam com 40 funcionários desejados. Essa configuração é
+  exclusiva dessas cinco construções iniciais; o jogador pode alterá-la depois.
+- Os salários das obras são cobrados em quatro parcelas de 25% do total diário,
+  às 00:00, 06:00, 12:00 e 18:00. O último pagamento ajusta centavos de
+  arredondamento; os prédios concluídos continuam com folha diária.
 - A prévia de foco usa o footprint válido calculado pelo jogo. No
   posicionamento, o mapa não é escurecido e a câmera procura, na cidade do
   tutorial, áreas livres dentro da zona exigida e junto à estrada. As Chácaras
@@ -897,6 +903,8 @@ Acessibilidade e ritmo:
     das 12:00 e o limite diário para tentativas repetidas.
 [ ] O tutorial explica os quatro checkpoints de Work Points das obras e seus
     intervalos de seis horas.
+[ ] As cinco construções iniciais do tutorial começam com 40 funcionários
+    desejados e a folha das obras é cobrada em quatro parcelas diárias.
 [ ] A loja compatível com o produto escolhido começa sem estoque e é ligada
     ao Armazém sem prometer vendas.
 [ ] A seleção do produto destaca "Salvar produto" e não avança sem salvar.

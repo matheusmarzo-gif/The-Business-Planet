@@ -215,6 +215,10 @@ export default function CityAssemblyModal({
             <div><dt>ECONOMIA</dt><dd>{city?.economy ?? 0}</dd></div>
             <div><dt>PESSOAS EMPREGADAS</dt><dd>{city?.employed ?? 0}</dd></div>
             <div><dt>OFERTAS DE EMPREGO</dt><dd>{city?.jobOffers ?? 0}</dd></div>
+            <div>
+              <dt>TRABALHADORES TEMPORÁRIOS DISPONÍVEIS</dt>
+              <dd>{city?.temporaryWorkersAvailable ?? 0}</dd>
+            </div>
             <div><dt>SALÁRIO MÉDIO DIÁRIO</dt><dd>C$ {money.format(city?.averageWage ?? 0)}</dd></div>
             <div>
               <dt>SALÁRIO MÍNIMO DIÁRIO</dt>

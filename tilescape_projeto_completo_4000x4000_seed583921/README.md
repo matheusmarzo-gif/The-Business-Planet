@@ -76,9 +76,10 @@ peso e volume, sem acréscimo por distância.
 Ao selecionar uma residência concluída, use **Ver Moradores** para consultar
 seus grupos de população e moradores extraordinários. A Prefeitura oferece a
 mesma consulta agregada para toda a cidade; use **Visualizar** ao lado de um
-morador extraordinário para abrir seus dados em uma nova janela. Apenas
-moradores ativos podem ocupar vagas de trabalho. A alocação processa primeiro
-os moradores extraordinários, em ordem decrescente de QA, e depois os grupos
+morador extraordinário para abrir seus dados em uma nova janela. Moradores
+ativos e trabalhadores temporários elegíveis podem ocupar vagas; dependentes
+não trabalham. A alocação processa primeiro os moradores extraordinários, em
+ordem decrescente de QA, depois o pool temporário e, por fim, os grupos
 agregados das residências. Para vagas de professor nas Escolas I–IV, o benefício
 das vagas é multiplicado por cinco para moradores extraordinários.
 
@@ -186,7 +187,9 @@ O servidor cria a tabela necessária (`world_state`) automaticamente ao iniciar.
 
 Escola I, II, III e IV estão disponíveis na categoria **Prefeitura**. O dono
 define o tamanho das turmas e a qualificação mínima de alunos e professores;
-professores são moradores ativos contratados pelo sistema normal de empregos.
+professores podem ser moradores ativos contratados pelo sistema normal de
+empregos ou trabalhadores temporários, quando a escola pertence a um novo
+jogador elegível.
 A prévia **Simular contratação** considera a QA mínima configurada: moradores
 comuns são avaliados pela QA média da residência, e moradores extraordinários
 pela QA individual.
@@ -1049,6 +1052,17 @@ concorrendo a vagas de professor, aplica-se sempre o bônus fixo de 5×, sem
 acumular o bônus da faixa patrimonial, mesmo quando escola e residência têm o
 mesmo dono. O painel informa a técnica média dos trabalhadores atualmente
 alocados à construção; sem trabalhadores, exibe “—”.
+
+Cada cidade também tem um pool de trabalhadores temporários: 100 pessoas, mais
+10 por novo jogador com construções na cidade e patrimônio total da conta abaixo
+de C$ 150.000. A Assembleia mostra quantos ainda estão disponíveis. Esses
+trabalhadores podem ser contratados por qualquer construção elegível de novos
+jogadores da cidade, sem limite de distância; recebem o salário normal do
+empregador, mas não ocupam residências nem consomem produtos. Sua técnica e QA
+são as médias ponderadas dos moradores ativos da cidade, incluindo moradores
+extraordinários ativos e excluindo dependentes. A alocação diária reavalia quem
+se qualifica e libera trabalhadores para o pool quando necessário. Também podem
+ser contratados imediatamente em obras, respeitando a cota diária da construção.
 
 ### Pesqueiro e Peixaria
 

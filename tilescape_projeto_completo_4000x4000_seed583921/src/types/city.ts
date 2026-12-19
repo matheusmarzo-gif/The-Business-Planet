@@ -50,6 +50,7 @@ export interface CityAssembly {
   populationChangeLastMonth?: number;
   wellbeing: number;
   economy: number;
+  temporaryWorkersAvailable?: number;
   employed?: number;
   jobOffers?: number;
   averageWage?: number;

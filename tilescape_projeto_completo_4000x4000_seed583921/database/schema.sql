@@ -400,6 +400,10 @@ ALTER TABLE all_buildings
     CHECK (intermittent_hires_today >= 0),
   ADD COLUMN IF NOT EXISTS intermittent_unemployed_pool_today INTEGER NOT NULL DEFAULT 0
     CHECK (intermittent_unemployed_pool_today >= 0),
+  ADD COLUMN IF NOT EXISTS intermittent_temporary_pool_today INTEGER NOT NULL DEFAULT 0
+    CHECK (intermittent_temporary_pool_today >= 0),
+  ADD COLUMN IF NOT EXISTS intermittent_temporary_pool_initialized BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD COLUMN IF NOT EXISTS intermittent_unemployed_pool_initialized BOOLEAN NOT NULL DEFAULT FALSE,
   ADD COLUMN IF NOT EXISTS intermittent_hiring_day DATE;
 
 ALTER TABLE all_buildings
@@ -753,13 +757,80 @@ BEGIN
 END $$;
 
 CREATE TABLE IF NOT EXISTS job_assignments (
+  id BIGSERIAL PRIMARY KEY,
   workplace_id UUID NOT NULL REFERENCES all_buildings (id) ON DELETE CASCADE,
-  residence_id UUID NOT NULL REFERENCES all_buildings (id) ON DELETE CASCADE,
+  residence_id UUID REFERENCES all_buildings (id) ON DELETE CASCADE,
+  temporary_city_id UUID REFERENCES city_assemblies (id) ON DELETE CASCADE,
+  temporary_worker_technique DOUBLE PRECISION,
+  temporary_worker_qualification DOUBLE PRECISION,
   count INTEGER NOT NULL CHECK (count > 0),
-  PRIMARY KEY (workplace_id, residence_id)
+  CONSTRAINT job_assignments_source_check CHECK (
+    (residence_id IS NOT NULL AND temporary_city_id IS NULL
+      AND temporary_worker_technique IS NULL
+      AND temporary_worker_qualification IS NULL)
+    OR
+    (residence_id IS NULL AND temporary_city_id IS NOT NULL
+      AND temporary_worker_technique BETWEEN 10 AND 90
+      AND temporary_worker_qualification >= 0)
+  )
 );
 
+ALTER TABLE job_assignments
+  ADD COLUMN IF NOT EXISTS id BIGSERIAL,
+  ADD COLUMN IF NOT EXISTS temporary_city_id UUID REFERENCES city_assemblies (id) ON DELETE CASCADE,
+  ADD COLUMN IF NOT EXISTS temporary_worker_technique DOUBLE PRECISION,
+  ADD COLUMN IF NOT EXISTS temporary_worker_qualification DOUBLE PRECISION;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint constraint_row
+    JOIN pg_attribute column_row
+      ON column_row.attrelid = constraint_row.conrelid
+     AND column_row.attnum = ANY(constraint_row.conkey)
+    WHERE constraint_row.conrelid = 'job_assignments'::regclass
+      AND constraint_row.contype = 'p'
+      AND column_row.attname = 'id'
+      AND array_length(constraint_row.conkey, 1) = 1
+  ) THEN
+    ALTER TABLE job_assignments DROP CONSTRAINT IF EXISTS job_assignments_pkey;
+    ALTER TABLE job_assignments ADD CONSTRAINT job_assignments_pkey PRIMARY KEY (id);
+  END IF;
+END $$;
+
+ALTER TABLE job_assignments ALTER COLUMN residence_id DROP NOT NULL;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'job_assignments'::regclass
+      AND conname = 'job_assignments_source_check'
+  ) THEN
+    ALTER TABLE job_assignments
+      ADD CONSTRAINT job_assignments_source_check CHECK (
+        (residence_id IS NOT NULL AND temporary_city_id IS NULL
+          AND temporary_worker_technique IS NULL
+          AND temporary_worker_qualification IS NULL)
+        OR
+        (residence_id IS NULL AND temporary_city_id IS NOT NULL
+          AND temporary_worker_technique BETWEEN 10 AND 90
+          AND temporary_worker_qualification >= 0)
+      );
+  END IF;
+END $$;
+
+CREATE UNIQUE INDEX IF NOT EXISTS job_assignments_workplace_residence_unique_idx
+  ON job_assignments (workplace_id, residence_id)
+  WHERE residence_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS job_assignments_workplace_temporary_city_unique_idx
+  ON job_assignments (workplace_id, temporary_city_id)
+  WHERE temporary_city_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS job_assignments_residence_id_idx ON job_assignments (residence_id);
+CREATE INDEX IF NOT EXISTS job_assignments_temporary_city_id_idx
+  ON job_assignments (temporary_city_id)
+  WHERE temporary_city_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS resident_population_groups (
   residence_id UUID NOT NULL REFERENCES all_buildings (id) ON DELETE CASCADE,

@@ -17,6 +17,14 @@ import { GAME_RULES } from '../generated/gameConfig.js';
 const EXTRAORDINARY_SCHOOL_BENEFIT_MULTIPLIER = 5;
 export const CONSTRUCTION_WORK_PERIOD_HOURS = 6;
 const CONSTRUCTION_WORK_PERIODS_PER_DAY = 24 / CONSTRUCTION_WORK_PERIOD_HOURS;
+export const TEMPORARY_WORKER_NEW_PLAYER_PATRIMONY_LIMIT = 150_000;
+
+export function isEligibleForTemporaryWorkers(totalPatrimony: number): boolean {
+  if (!Number.isFinite(totalPatrimony)) {
+    throw new RangeError('O patrimônio total para a elegibilidade temporária é inválido.');
+  }
+  return totalPatrimony < TEMPORARY_WORKER_NEW_PLAYER_PATRIMONY_LIMIT;
+}
 
 export interface SameOwnerWorkBenefitTier {
   multiplier: number;
@@ -69,6 +77,8 @@ export interface EmploymentResidence {
   qualification?: number;
   assignmentResidenceId?: string;
   workerId?: string;
+  temporaryCityId?: string;
+  temporaryEligiblePlayerIds?: ReadonlySet<string>;
 }
 
 export function getFixedResidentWorkplaceIds(
@@ -120,11 +130,77 @@ export interface EmploymentSummary {
   averageWage: number;
 }
 
-export interface JobAssignment {
+export interface ResidentJobAssignment {
   workplaceId: string;
   residenceId: string;
   count: number;
   workerId?: string;
+}
+
+export interface TemporaryWorkerAssignment {
+  workplaceId: string;
+  residenceId: null;
+  temporaryCityId: string;
+  temporaryWorkerTechnique: number;
+  temporaryWorkerQualification: number;
+  count: number;
+}
+
+export type JobAssignment = ResidentJobAssignment | TemporaryWorkerAssignment;
+
+export interface TemporaryWorkerProfile {
+  count: number;
+  technique: number;
+  qualification: number;
+}
+
+export interface TemporaryWorkerAverages {
+  technique: number;
+  qualification: number;
+}
+
+export function getTemporaryWorkerPoolSize(newPlayerCount: number): number {
+  if (!Number.isSafeInteger(newPlayerCount) || newPlayerCount < 0) {
+    throw new RangeError('A quantidade de novos jogadores precisa ser não negativa.');
+  }
+  const poolSize = 100 + 10 * newPlayerCount;
+  if (!Number.isSafeInteger(poolSize)) {
+    throw new RangeError('O tamanho do pool temporário excede o intervalo seguro.');
+  }
+  return poolSize;
+}
+
+export function getTemporaryWorkerAverages(
+  profiles: readonly TemporaryWorkerProfile[],
+): TemporaryWorkerAverages {
+  let totalWorkers = 0;
+  let techniqueTotal = 0;
+  let qualificationTotal = 0;
+  for (const profile of profiles) {
+    if (
+      !Number.isSafeInteger(profile.count) ||
+      profile.count <= 0 ||
+      !Number.isFinite(profile.technique) ||
+      profile.technique < MIN_WORKER_TECHNIQUE ||
+      profile.technique > MAX_WORKER_TECHNIQUE ||
+      !Number.isFinite(profile.qualification) ||
+      profile.qualification < 0
+    ) {
+      throw new RangeError('O perfil de um trabalhador temporário é inválido.');
+    }
+    totalWorkers += profile.count;
+    techniqueTotal += profile.count * profile.technique;
+    qualificationTotal += profile.count * profile.qualification;
+  }
+  if (!Number.isSafeInteger(totalWorkers)) {
+    throw new RangeError('A população ativa da cidade excede o intervalo seguro.');
+  }
+  return totalWorkers > 0
+    ? {
+        technique: techniqueTotal / totalWorkers,
+        qualification: qualificationTotal / totalWorkers,
+      }
+    : { technique: DEFAULT_MIN_WORKER_TECHNIQUE, qualification: 0 };
 }
 
 export function getHoursFactor(hours: number): number {
@@ -452,7 +528,11 @@ function allocateWorkersInternal(
       if (
         vacancies <= 0 ||
         workplace.cityId !== residence.cityId ||
-        !isWithinWorkerSearchRadius(workplace, residence)
+        (residence.temporaryCityId &&
+          residence.temporaryEligiblePlayerIds &&
+          (!workplace.ownerId ||
+            !residence.temporaryEligiblePlayerIds.has(workplace.ownerId))) ||
+        (!residence.temporaryCityId && !isWithinWorkerSearchRadius(workplace, residence))
       ) return [];
       if (
         residence.technique <
@@ -464,16 +544,20 @@ function allocateWorkersInternal(
           workplace.minimumWorkerQualification
       ) return [];
       const workplaceDefinition = getResidenceDefinition(workplace.type);
-      const residenceDefinition = getResidenceDefinition(residence.type);
-      if (!workplaceDefinition || !residenceDefinition) return [];
-      const dx =
-        workplace.x +
-        workplaceDefinition.width / 2 -
-        (residence.x + residenceDefinition.width / 2);
-      const dy =
-        workplace.y +
-        workplaceDefinition.height / 2 -
-        (residence.y + residenceDefinition.height / 2);
+      const residenceDefinition = residence.temporaryCityId
+        ? null
+        : getResidenceDefinition(residence.type);
+      if (!workplaceDefinition || (!residence.temporaryCityId && !residenceDefinition)) return [];
+      const distance = residence.temporaryCityId
+        ? 0
+        : Math.hypot(
+            workplace.x +
+              workplaceDefinition.width / 2 -
+              (residence.x + (residenceDefinition?.width ?? 0) / 2),
+            workplace.y +
+              workplaceDefinition.height / 2 -
+              (residence.y + (residenceDefinition?.height ?? 0) / 2),
+          );
       const benefitMultiplier =
         individualCandidates && workplaceDefinition.kind === 'school'
           ? EXTRAORDINARY_SCHOOL_BENEFIT_MULTIPLIER
@@ -488,7 +572,7 @@ function allocateWorkersInternal(
             vacancies,
             workplace.wage,
             workplace.workHoursPerDay,
-            Math.hypot(dx, dy),
+            distance,
           ) * benefitMultiplier,
       }];
     });
@@ -547,12 +631,23 @@ function allocateWorkersInternal(
       const hired = allocated.get(offer.workplace.id) ?? 0;
       if (hired <= 0) continue;
       openJobs.set(offer.workplace.id, offer.vacancies - hired);
-      assignments.push({
-        workplaceId: offer.workplace.id,
-        residenceId: residence.assignmentResidenceId ?? residence.id,
-        count: hired,
-        ...(residence.workerId ? { workerId: residence.workerId } : {}),
-      });
+      assignments.push(
+        residence.temporaryCityId
+          ? {
+              workplaceId: offer.workplace.id,
+              residenceId: null,
+              temporaryCityId: residence.temporaryCityId,
+              temporaryWorkerTechnique: residence.technique,
+              temporaryWorkerQualification: residence.qualification ?? 0,
+              count: hired,
+            }
+          : {
+              workplaceId: offer.workplace.id,
+              residenceId: residence.assignmentResidenceId ?? residence.id,
+              count: hired,
+              ...(residence.workerId ? { workerId: residence.workerId } : {}),
+            },
+      );
     }
   }
   return assignments;
@@ -571,6 +666,26 @@ export function allocateWorkersWithIndividualCandidates(
   individualCandidates: EmploymentResidence[],
 ): {
   individualAssignments: JobAssignment[];
+  aggregateAssignments: JobAssignment[];
+} {
+  const { individualAssignments, aggregateAssignments } =
+    allocateWorkersWithTemporaryCandidates(
+      residences,
+      workplaces,
+      individualCandidates,
+      [],
+    );
+  return { individualAssignments, aggregateAssignments };
+}
+
+export function allocateWorkersWithTemporaryCandidates(
+  residences: EmploymentResidence[],
+  workplaces: EmploymentWorkplace[],
+  individualCandidates: EmploymentResidence[],
+  temporaryCandidates: EmploymentResidence[],
+): {
+  individualAssignments: JobAssignment[];
+  temporaryAssignments: JobAssignment[];
   aggregateAssignments: JobAssignment[];
 } {
   const individualAssignments = allocateWorkersInternal(
@@ -593,7 +708,24 @@ export function allocateWorkersWithIndividualCandidates(
       (individualHiresByWorkplace.get(assignment.workplaceId) ?? 0) + assignment.count,
     );
   }
-
+  const afterIndividualWorkplaces = workplaces.map((workplace) => ({
+    ...workplace,
+    desiredWorkers: Math.max(
+      0,
+      workplace.desiredWorkers - (individualHiresByWorkplace.get(workplace.id) ?? 0),
+    ),
+  }));
+  const temporaryAssignments = allocateWorkersInternal(
+    temporaryCandidates,
+    afterIndividualWorkplaces,
+  );
+  const temporaryHiresByWorkplace = new Map<string, number>();
+  for (const assignment of temporaryAssignments) {
+    temporaryHiresByWorkplace.set(
+      assignment.workplaceId,
+      (temporaryHiresByWorkplace.get(assignment.workplaceId) ?? 0) + assignment.count,
+    );
+  }
   const aggregateAssignments = allocateWorkers(
     residences.map((residence) => ({
       ...residence,
@@ -603,20 +735,25 @@ export function allocateWorkersWithIndividualCandidates(
           (individualCountByResidence.get(residence.id) ?? 0),
       ),
     })),
-    workplaces.map((workplace) => ({
+    afterIndividualWorkplaces.map((workplace) => ({
       ...workplace,
       desiredWorkers: Math.max(
         0,
-        workplace.desiredWorkers - (individualHiresByWorkplace.get(workplace.id) ?? 0),
+        workplace.desiredWorkers -
+          (temporaryHiresByWorkplace.get(workplace.id) ?? 0),
       ),
     })),
   );
-  return { individualAssignments, aggregateAssignments };
+  return { individualAssignments, temporaryAssignments, aggregateAssignments };
 }
 
 export function getPayroll(
   workplaces: { id: string; ownerId: string; wage: number }[],
-  assignments: JobAssignment[],
+  assignments: readonly {
+    workplaceId: string;
+    count: number;
+    residenceId?: string | null;
+  }[],
 ): Map<string, number> {
   const employed = new Map<string, number>();
   for (const { workplaceId, count } of assignments) {
@@ -641,6 +778,7 @@ export function getAverageIncomes(
   const totals = new Map<string, number>();
   const employees = new Map<string, number>();
   for (const { workplaceId, residenceId, count } of assignments) {
+    if (residenceId === null) continue;
     totals.set(residenceId, (totals.get(residenceId) ?? 0) + count * (wages.get(workplaceId) ?? 0));
     employees.set(residenceId, (employees.get(residenceId) ?? 0) + count);
   }

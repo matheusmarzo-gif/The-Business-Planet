@@ -155,10 +155,11 @@ async function getSchoolWorkforce(
   const schoolIds = schools.map((school) => school.id);
   const { rows: assignments } = await client.query<{
     workplace_id: string;
-    residence_id: string;
+    residence_id: string | null;
+    temporary_worker_qualification: number | null;
     count: number;
   }>(
-    `SELECT workplace_id, residence_id, count
+    `SELECT workplace_id, residence_id, temporary_worker_qualification, count
      FROM job_assignments
      WHERE workplace_id = ANY($1::uuid[])`,
     [schoolIds],
@@ -208,6 +209,15 @@ async function getSchoolWorkforce(
   for (const assignment of assignments) {
     const teachers = teachersByWorkplace.get(assignment.workplace_id);
     if (!teachers) continue;
+    if (assignment.residence_id === null) {
+      for (let index = 0; index < assignment.count; index += 1) {
+        teachers.push({
+          qualification: assignment.temporary_worker_qualification ?? 0,
+          extraordinaryResidentId: null,
+        });
+      }
+      continue;
+    }
     const exceptional = exceptionalTeachersByWorkplaceResidence.get(
       `${assignment.workplace_id}:${assignment.residence_id}`,
     ) ?? [];

@@ -29,7 +29,11 @@ COMPORTAMENTO IMPLEMENTADO — AJUSTES DO FLUXO
 - Depois de configurar vagas na residência simples, verificar primeiro se
   alguém foi contratado imediatamente. Isso pode acontecer ao iniciar a obra
   ou salvar a oferta, conforme o salário e a mão de obra desempregada elegível
-  próxima. Se já houver funcionário, explicar o timer sem esperar pelo meio-dia.
+  próxima. Jogadores com construções na cidade e patrimônio total abaixo de
+  C$ 150.000 também podem contratar temporários do pool municipal, sem limite
+  de tiles; o campo da Assembleia mostra quantos estão disponíveis. Esses
+  trabalhadores não ocupam residências nem consomem. Se já houver funcionário,
+  explicar o timer sem esperar pelo meio-dia.
   Se ninguém entrar, entre 10:00 e 12:00 o jogador pode aguardar a contratação
   regular; antes das 10:00 ou depois das 12:00, pode continuar para a Chácara.
   Nessa ramificação, salvar o próximo meio-dia e interromper brevemente o
@@ -165,8 +169,14 @@ Controles do diálogo implementados:
   regional ponderada e nunca passa de 100% do grupo elegível. A cota imediata
   é controlada por obra e dia: só uma nova oferta que eleve o limite pode
   liberar um complemento; repetir ou reduzir a proposta não reinicia as
-  contratações. A contagem é zerada diariamente. A distribuição regular de
-  trabalhadores às 12:00 continua existindo.
+  contratações. Novos jogadores (construções na cidade e patrimônio total da
+  conta abaixo de C$ 150.000) também podem contratar temporários disponíveis
+  para toda a cidade, sem limite de tiles. O pool tem 100 trabalhadores mais
+  10 por novo jogador, recebe a técnica e a QA médias ponderadas dos moradores
+  ativos da cidade e não ocupa residências nem consome produtos. A Assembleia
+  mostra quantos ainda estão disponíveis. A contagem imediata é zerada
+  diariamente. A distribuição regular de trabalhadores às 12:00 continua
+  existindo e reavalia a elegibilidade.
 - O primeiro armazém mais as seis construções propostas consomem, no total,
   exatamente os materiais iniciais do armazém:
       1 Residência simples 1:  60 Madeiras + 10 Pedras
@@ -491,10 +501,13 @@ confira o salário ofertado e a carga horária e clique em Salvar."
 
 Téo:
 "Ao salvar, alguns moradores desempregados próximos podem ser contratados na
-hora. O salário em relação às ofertas da região influencia quantos podem
-entrar. A cota é diária: só uma oferta que eleve o limite pode liberar um
-complemento; repetir ou reduzir a proposta não reinicia as contratações. Se
-ninguém for contratado agora, a distribuição regular acontece às 12:00."
+hora. Como novo jogador, você também pode receber trabalhadores temporários do
+pool da cidade, sem limite de tiles; veja quantos estão disponíveis na
+Assembleia. Eles não ocupam residências nem consomem produtos. O salário em
+relação às ofertas da região influencia quantos podem entrar. A cota é diária:
+só uma oferta que eleve o limite pode liberar um complemento; repetir ou
+reduzir a proposta não reinicia as contratações. Se ninguém for contratado
+agora, a distribuição regular acontece às 12:00."
 
 Quando houver funcionário:
 - Mostrar e destacar o timer acima da residência.

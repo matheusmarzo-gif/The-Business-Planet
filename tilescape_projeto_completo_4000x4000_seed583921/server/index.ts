@@ -185,6 +185,7 @@ import {
   advanceConstructionPeriod,
   allocateWorkers,
   allocateWorkersWithIndividualCandidates,
+  allocateWorkersWithTemporaryCandidates,
   getAverageWorkerTechnique,
   getAverageIncomes,
   getDailyWorkPoints,
@@ -192,6 +193,9 @@ import {
   getFixedResidentWorkplaceIds,
   getInitialDesiredWorkers,
   getImmediateConstructionHireCount,
+  isEligibleForTemporaryWorkers,
+  getTemporaryWorkerAverages,
+  getTemporaryWorkerPoolSize,
   getMaxDesiredWorkers,
   getWeightedAverageOfferedWage,
   getTechniqueAdjustedWage,
@@ -203,6 +207,7 @@ import {
   type EmploymentResidence,
   type EmploymentWorkplace,
   type JobAssignment,
+  type TemporaryWorkerProfile,
 } from '../src/types/employment.js';
 import {
   calculateShopCompetition,
@@ -1125,25 +1130,26 @@ function getCityWellbeingById(
   );
 }
 
-const AVERAGE_WORKER_TECHNIQUE_SQL = (buildingId: string) => `(SELECT SUM(j.count * CASE
-             WHEN LEAST(200::float8, GREATEST(0::float8, home.wellbeing)) <= 100
-               THEN 10 * (1 + LEAST(200::float8, GREATEST(0::float8, home.wellbeing)) / 100)
-             WHEN LEAST(200::float8, GREATEST(0::float8, home.wellbeing)) <= 125
-               THEN 10 * (2 + (LEAST(200::float8, GREATEST(0::float8, home.wellbeing)) - 100) / 25)
-             WHEN LEAST(200::float8, GREATEST(0::float8, home.wellbeing)) <= 150
-               THEN 10 * (3 + (LEAST(200::float8, GREATEST(0::float8, home.wellbeing)) - 125) / 25)
-             WHEN LEAST(200::float8, GREATEST(0::float8, home.wellbeing)) <= 162
-               THEN 10 * (4 + (LEAST(200::float8, GREATEST(0::float8, home.wellbeing)) - 150) / 12)
-             WHEN LEAST(200::float8, GREATEST(0::float8, home.wellbeing)) <= 177
-               THEN 10 * (5 + (LEAST(200::float8, GREATEST(0::float8, home.wellbeing)) - 162) / 15)
-             WHEN LEAST(200::float8, GREATEST(0::float8, home.wellbeing)) <= 189
-               THEN 10 * (6 + (LEAST(200::float8, GREATEST(0::float8, home.wellbeing)) - 177) / 12)
-             WHEN LEAST(200::float8, GREATEST(0::float8, home.wellbeing)) <= 197
-               THEN 10 * (7 + (LEAST(200::float8, GREATEST(0::float8, home.wellbeing)) - 189) / 8)
-             ELSE 10 * (8 + (LEAST(200::float8, GREATEST(0::float8, home.wellbeing)) - 197) / 3)
-           END) / NULLIF(SUM(j.count), 0)
+const AVERAGE_WORKER_TECHNIQUE_SQL = (buildingId: string) => `(SELECT
+             SUM(j.count * COALESCE(j.temporary_worker_technique, CASE
+               WHEN LEAST(200::float8, GREATEST(0::float8, home.wellbeing)) <= 100
+                 THEN 10 * (1 + LEAST(200::float8, GREATEST(0::float8, home.wellbeing)) / 100)
+               WHEN LEAST(200::float8, GREATEST(0::float8, home.wellbeing)) <= 125
+                 THEN 10 * (2 + (LEAST(200::float8, GREATEST(0::float8, home.wellbeing)) - 100) / 25)
+               WHEN LEAST(200::float8, GREATEST(0::float8, home.wellbeing)) <= 150
+                 THEN 10 * (3 + (LEAST(200::float8, GREATEST(0::float8, home.wellbeing)) - 125) / 25)
+               WHEN LEAST(200::float8, GREATEST(0::float8, home.wellbeing)) <= 162
+                 THEN 10 * (4 + (LEAST(200::float8, GREATEST(0::float8, home.wellbeing)) - 150) / 12)
+               WHEN LEAST(200::float8, GREATEST(0::float8, home.wellbeing)) <= 177
+                 THEN 10 * (5 + (LEAST(200::float8, GREATEST(0::float8, home.wellbeing)) - 162) / 15)
+               WHEN LEAST(200::float8, GREATEST(0::float8, home.wellbeing)) <= 189
+                 THEN 10 * (6 + (LEAST(200::float8, GREATEST(0::float8, home.wellbeing)) - 177) / 12)
+               WHEN LEAST(200::float8, GREATEST(0::float8, home.wellbeing)) <= 197
+                 THEN 10 * (7 + (LEAST(200::float8, GREATEST(0::float8, home.wellbeing)) - 189) / 8)
+               ELSE 10 * (8 + (LEAST(200::float8, GREATEST(0::float8, home.wellbeing)) - 197) / 3)
+             END)) / NULLIF(SUM(j.count), 0)
    FROM job_assignments j
-   JOIN all_buildings home ON home.id = j.residence_id
+   LEFT JOIN all_buildings home ON home.id = j.residence_id
    WHERE j.workplace_id = ${buildingId})`;
 
 const ALL_BUILDING_COLUMNS = `id, building_type, building_number, tile_x, tile_y, city_id, status, started_at, construction_started_world_time, completed_at, wage, wage_by_technique, wage_per_technique_rate,
@@ -3890,6 +3896,127 @@ async function publishDailyFullWorldStateIfDue(): Promise<void> {
   }
 }
 
+interface TemporaryWorkerPool {
+  cityId: string;
+  size: number;
+  available: number;
+  technique: number;
+  qualification: number;
+  eligiblePlayerIds: Set<string>;
+}
+
+async function getTemporaryWorkerPools(
+  client: PoolClient,
+  cityIds: readonly string[],
+  knownPatrimonies?: ReadonlyMap<string, number>,
+): Promise<Map<string, TemporaryWorkerPool>> {
+  const uniqueCityIds = [...new Set(cityIds)];
+  const pools = new Map<string, TemporaryWorkerPool>();
+  if (uniqueCityIds.length === 0) return pools;
+
+  const { rows: owners } = await client.query<{ city_id: string; user_id: string }>(
+    `SELECT DISTINCT building.city_id, building.created_by AS user_id
+     FROM all_buildings building
+     LEFT JOIN municipality_accounts municipal
+       ON municipal.account_id = building.created_by
+     WHERE building.city_id = ANY($1::uuid[])
+       AND municipal.account_id IS NULL`,
+    [uniqueCityIds],
+  );
+  const ownerIds = [...new Set(owners.map((owner) => owner.user_id))];
+  const missingPatrimonyIds = knownPatrimonies
+    ? ownerIds.filter((ownerId) => !knownPatrimonies.has(ownerId))
+    : ownerIds;
+  const calculatedPatrimonies = missingPatrimonyIds.length > 0
+    ? await getPlayerTotalPatrimonies(client, missingPatrimonyIds)
+    : new Map<string, number>();
+  const patrimonyOf = (ownerId: string): number => {
+    const patrimony = knownPatrimonies?.get(ownerId) ??
+      calculatedPatrimonies.get(ownerId);
+    if (patrimony === undefined) {
+      throw new Error(`O patrimônio total do jogador ${ownerId} não foi calculado.`);
+    }
+    return patrimony;
+  };
+  const eligiblePlayerIdsByCity = new Map<string, Set<string>>();
+  for (const owner of owners) {
+    if (!isEligibleForTemporaryWorkers(patrimonyOf(owner.user_id))) continue;
+    const eligible = eligiblePlayerIdsByCity.get(owner.city_id) ?? new Set<string>();
+    eligible.add(owner.user_id);
+    eligiblePlayerIdsByCity.set(owner.city_id, eligible);
+  }
+
+  const { rows: activeProfiles } = await client.query<{
+    city_id: string;
+    people: number;
+    wellbeing: number;
+    qualification: number;
+  }>(
+    `SELECT residents.city_id, residents.people, residents.wellbeing,
+            residents.qualification
+     FROM (
+       SELECT home.city_id, population.people,
+              home.wellbeing::float8 AS wellbeing,
+              population.average_qualification::float8 AS qualification
+       FROM resident_population_groups population
+       JOIN all_buildings home ON home.id = population.residence_id
+       WHERE home.city_id = ANY($1::uuid[])
+         AND home.status = 'completed'
+         AND home.building_type = ANY($2::text[])
+         AND population.status = 'active'
+       UNION ALL
+       SELECT home.city_id, 1 AS people,
+              home.wellbeing::float8 AS wellbeing,
+              person.qualification::float8 AS qualification
+       FROM extraordinary_residents person
+       JOIN all_buildings home ON home.id = person.residence_id
+       WHERE person.city_id = ANY($1::uuid[])
+         AND home.status = 'completed'
+         AND home.building_type = ANY($2::text[])
+         AND person.status = 'active'
+     ) residents`,
+    [uniqueCityIds, CITY_RESIDENCE_TYPES],
+  );
+  const profilesByCity = new Map<string, TemporaryWorkerProfile[]>();
+  for (const profile of activeProfiles) {
+    const profiles = profilesByCity.get(profile.city_id) ?? [];
+    profiles.push({
+      count: profile.people,
+      technique: getWorkerTechnique(profile.wellbeing),
+      qualification: profile.qualification,
+    });
+    profilesByCity.set(profile.city_id, profiles);
+  }
+
+  const { rows: assignedWorkers } = await client.query<{
+    city_id: string;
+    workers: number;
+  }>(
+    `SELECT temporary_city_id AS city_id, COALESCE(SUM(count), 0)::int AS workers
+     FROM job_assignments
+     WHERE temporary_city_id = ANY($1::uuid[])
+     GROUP BY temporary_city_id`,
+    [uniqueCityIds],
+  );
+  const assignedByCity = new Map(
+    assignedWorkers.map((row) => [row.city_id, row.workers]),
+  );
+  for (const cityId of uniqueCityIds) {
+    const eligiblePlayerIds = eligiblePlayerIdsByCity.get(cityId) ?? new Set<string>();
+    const size = getTemporaryWorkerPoolSize(eligiblePlayerIds.size);
+    const averages = getTemporaryWorkerAverages(profilesByCity.get(cityId) ?? []);
+    pools.set(cityId, {
+      cityId,
+      size,
+      available: Math.max(0, size - (assignedByCity.get(cityId) ?? 0)),
+      technique: averages.technique,
+      qualification: averages.qualification,
+      eligiblePlayerIds,
+    });
+  }
+  return pools;
+}
+
 async function getCities(): Promise<CityAssembly[]> {
   const [
     { rows },
@@ -3976,6 +4103,14 @@ async function getCities(): Promise<CityAssembly[]> {
        GROUP BY building.city_id`,
     ),
   ]);
+  const temporaryWorkerPools = await (async () => {
+    const client = await pool.connect();
+    try {
+      return await getTemporaryWorkerPools(client, rows.map((row) => row.id));
+    } finally {
+      client.release();
+    }
+  })();
   const wellbeingByCity = getCityWellbeingById(residenceRows);
   const workplacesByCity = new Map<string, EmploymentSummaryWorkplace[]>();
   const monthlySpendingByCity = new Map(
@@ -4003,6 +4138,10 @@ async function getCities(): Promise<CityAssembly[]> {
       currentLaws && proposedLaws
         ? describeMunicipalLawChanges(currentLaws, proposedLaws)
         : undefined;
+    const temporaryWorkerPool = temporaryWorkerPools.get(row.id);
+    if (!temporaryWorkerPool) {
+      throw new Error(`O pool temporário da cidade ${row.id} não foi carregado.`);
+    }
     return {
       ...employment,
       id: row.id,
@@ -4013,6 +4152,7 @@ async function getCities(): Promise<CityAssembly[]> {
       population: row.population,
       populationChangeLastMonth: row.population_change_last_month,
       wellbeing: wellbeingByCity.get(row.id) ?? 0,
+      temporaryWorkersAvailable: temporaryWorkerPool.available,
       economy: calculateCityEconomy(
         monthlySpendingByCity.get(row.id) ?? 0,
         employment.averageWage,
@@ -4857,14 +4997,14 @@ async function applyResidenceRelocations(
   );
   const { rows: assignments } = await client.query<{
     workplace_id: string;
-    residence_id: string;
+    residence_id: string | null;
     count: number;
   }>('SELECT workplace_id, residence_id, count FROM job_assignments');
-  const assignmentsForIncome = assignments.map((row) => ({
+  const assignmentsForIncome = assignments.flatMap((row) => row.residence_id === null ? [] : [{
     workplaceId: row.workplace_id,
     residenceId: row.residence_id,
     count: row.count,
-  }));
+  }]);
   const averageIncomes = getAverageIncomes(
     residences.map((row) => ({ id: row.id })),
     new Map(workplaces.map((row) => [row.id, row.wage])),
@@ -5721,12 +5861,21 @@ interface WarehouseTradeBuildingRow {
 }
 
 function mapAverageWorkerTechniques(
-  rows: readonly { workplace_id: string; count: number; residence_wellbeing: number }[],
+  rows: readonly {
+    workplace_id: string;
+    count: number;
+    residence_wellbeing: number | null;
+    temporary_worker_technique?: number | null;
+  }[],
 ): Map<string, number> {
   const workersByWorkplace = new Map<string, { technique: number; count: number }[]>();
   for (const row of rows) {
     const workers = workersByWorkplace.get(row.workplace_id) ?? [];
-    workers.push({ technique: getWorkerTechnique(row.residence_wellbeing), count: row.count });
+    workers.push({
+      technique: row.temporary_worker_technique ??
+        getWorkerTechnique(row.residence_wellbeing ?? 0),
+      count: row.count,
+    });
     workersByWorkplace.set(row.workplace_id, workers);
   }
   return new Map(
@@ -5745,12 +5894,14 @@ async function loadAverageWorkerTechniques(
   const { rows } = await client.query<{
     workplace_id: string;
     count: number;
-    residence_wellbeing: number;
+    residence_wellbeing: number | null;
+    temporary_worker_technique: number | null;
   }>(
     `SELECT assignments.workplace_id, assignments.count,
-            COALESCE(residence.wellbeing, 0)::float8 AS residence_wellbeing
+            residence.wellbeing::float8 AS residence_wellbeing,
+            assignments.temporary_worker_technique::float8 AS temporary_worker_technique
      FROM job_assignments assignments
-     JOIN all_buildings residence ON residence.id = assignments.residence_id
+     LEFT JOIN all_buildings residence ON residence.id = assignments.residence_id
      WHERE assignments.workplace_id = ANY($1::uuid[])`,
     [workplaceIds],
   );
@@ -5965,8 +6116,15 @@ async function limitJobAssignments(
   workplaceId: string,
   maximumWorkers: number,
 ): Promise<void> {
-  const { rows } = await client.query<{ residence_id: string; count: number }>(
-    'SELECT residence_id, count FROM job_assignments WHERE workplace_id = $1 ORDER BY residence_id',
+  const { rows } = await client.query<{
+    residence_id: string | null;
+    temporary_city_id: string | null;
+    count: number;
+  }>(
+    `SELECT residence_id, temporary_city_id, count
+     FROM job_assignments
+     WHERE workplace_id = $1
+     ORDER BY residence_id NULLS LAST, temporary_city_id`,
     [workplaceId],
   );
   let remaining = maximumWorkers;
@@ -5976,13 +6134,19 @@ async function limitJobAssignments(
     if (retained === assignment.count) continue;
     if (retained === 0) {
       await client.query(
-        'DELETE FROM job_assignments WHERE workplace_id = $1 AND residence_id = $2',
-        [workplaceId, assignment.residence_id],
+        `DELETE FROM job_assignments
+         WHERE workplace_id = $1
+           AND residence_id IS NOT DISTINCT FROM $2::uuid
+           AND temporary_city_id IS NOT DISTINCT FROM $3::uuid`,
+        [workplaceId, assignment.residence_id, assignment.temporary_city_id],
       );
     } else {
       await client.query(
-        'UPDATE job_assignments SET count = $3 WHERE workplace_id = $1 AND residence_id = $2',
-        [workplaceId, assignment.residence_id, retained],
+        `UPDATE job_assignments SET count = $4
+         WHERE workplace_id = $1
+           AND residence_id IS NOT DISTINCT FROM $2::uuid
+           AND temporary_city_id IS NOT DISTINCT FROM $3::uuid`,
+        [workplaceId, assignment.residence_id, assignment.temporary_city_id, retained],
       );
     }
   }
@@ -5999,12 +6163,18 @@ async function assignIntermittentConstructionWorkers(
     city_id: string;
     intermittent_hires_today: number;
     intermittent_unemployed_pool_today: number;
+    intermittent_temporary_pool_today: number;
+    intermittent_temporary_pool_initialized: boolean;
+    intermittent_unemployed_pool_initialized: boolean;
     intermittent_hiring_day: string | null;
   }>(
     `SELECT to_char(world.world_time AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
             building.status, building.active, building.city_id,
             building.intermittent_hires_today,
             building.intermittent_unemployed_pool_today,
+            building.intermittent_temporary_pool_today,
+            building.intermittent_temporary_pool_initialized,
+            building.intermittent_unemployed_pool_initialized,
             to_char(building.intermittent_hiring_day, 'YYYY-MM-DD') AS intermittent_hiring_day
      FROM all_buildings building
      CROSS JOIN world_state world
@@ -6021,11 +6191,21 @@ async function assignIntermittentConstructionWorkers(
   const dailyUnemployedPool = isSameHiringDay
     ? targetRow.intermittent_unemployed_pool_today
     : 0;
+  const dailyTemporaryPool = isSameHiringDay
+    ? targetRow.intermittent_temporary_pool_today
+    : 0;
+  const poolSnapshotInitialized =
+    isSameHiringDay && targetRow.intermittent_unemployed_pool_initialized;
+  const temporaryPoolSnapshotInitialized =
+    isSameHiringDay && targetRow.intermittent_temporary_pool_initialized;
   if (!isSameHiringDay) {
     await client.query(
       `UPDATE all_buildings
        SET intermittent_hires_today = 0,
            intermittent_unemployed_pool_today = 0,
+           intermittent_temporary_pool_today = 0,
+       intermittent_temporary_pool_initialized = FALSE,
+           intermittent_unemployed_pool_initialized = FALSE,
            intermittent_hiring_day = $2::date
        WHERE id = $1`,
       [buildingId, targetRow.day],
@@ -6104,8 +6284,17 @@ async function assignIntermittentConstructionWorkers(
 
   const ownerPatrimonies = await getPlayerTotalPatrimonies(
     client,
-    cityResidences.map((residence) => residence.ownerId),
+    buildings.map((building) => building.ownerId),
   );
+  const temporaryWorkerPools = await getTemporaryWorkerPools(
+    client,
+    [target.cityId],
+    ownerPatrimonies,
+  );
+  const temporaryPool = temporaryWorkerPools.get(target.cityId);
+  if (!temporaryPool) {
+    throw new Error(`O pool temporário da cidade ${target.cityId} não foi carregado.`);
+  }
   const employmentOffers = buildings.flatMap((building) => {
     if (
       !building.active ||
@@ -6170,15 +6359,30 @@ async function assignIntermittentConstructionWorkers(
       total + candidate.ordinaryWorkers + candidate.extraordinaryWorkers.length,
     0,
   );
-  const unemployedPool = dailyUnemployedPool > 0
-    ? dailyUnemployedPool
+  const canHireTemporaryWorkers = temporaryPool.eligiblePlayerIds.has(target.ownerId);
+  const temporaryPoolSnapshot = temporaryPoolSnapshotInitialized
+    ? dailyTemporaryPool
+    : canHireTemporaryWorkers
+      ? temporaryPool.available
+      : 0;
+  const regularPoolSnapshot = poolSnapshotInitialized
+    ? Math.max(0, dailyUnemployedPool - dailyTemporaryPool)
     : unemployedWorkers;
-  if (unemployedPool !== dailyUnemployedPool) {
+  const unemployedPool = regularPoolSnapshot + temporaryPoolSnapshot;
+  if (
+    !poolSnapshotInitialized ||
+    !temporaryPoolSnapshotInitialized ||
+    unemployedPool !== dailyUnemployedPool ||
+    temporaryPoolSnapshot !== dailyTemporaryPool
+  ) {
     await client.query(
       `UPDATE all_buildings
-       SET intermittent_unemployed_pool_today = $2
+       SET intermittent_unemployed_pool_today = $2,
+           intermittent_temporary_pool_today = $3,
+           intermittent_temporary_pool_initialized = TRUE,
+           intermittent_unemployed_pool_initialized = TRUE
        WHERE id = $1`,
-      [buildingId, unemployedPool],
+      [buildingId, unemployedPool, temporaryPoolSnapshot],
     );
   }
   const immediateHireLimit = getImmediateConstructionHireCount(
@@ -6279,14 +6483,63 @@ async function assignIntermittentConstructionWorkers(
       : {}),
     status: target.status,
   };
-  const { individualAssignments, aggregateAssignments } =
-    allocateWorkersWithIndividualCandidates(
-      availableHomes,
-      [workplace],
-      selectedExtraordinaryCandidates,
-    );
+  const temporaryCandidateCount = canHireTemporaryWorkers
+    ? Math.min(temporaryPool.available, temporaryPoolSnapshot)
+    : 0;
+  const temporaryCandidates: EmploymentResidence[] = temporaryCandidateCount > 0
+    ? [{
+        id: `temporary:${target.cityId}`,
+        cityId: target.cityId,
+        temporaryCityId: target.cityId,
+        temporaryEligiblePlayerIds: new Set([target.ownerId]),
+        type: 'house_poor1',
+        x: 0,
+        y: 0,
+        occupants: temporaryCandidateCount,
+        availableWorkers: temporaryCandidateCount,
+        wellbeing: 0,
+        internalAppeal: 0,
+        technique: temporaryPool.technique,
+        qualification: temporaryPool.qualification,
+      }]
+    : [];
+  const {
+    individualAssignments,
+    temporaryAssignments,
+    aggregateAssignments,
+  } = allocateWorkersWithTemporaryCandidates(
+    availableHomes,
+    [workplace],
+    selectedExtraordinaryCandidates,
+    temporaryCandidates,
+  );
   const additionsByResidence = new Map<string, number>();
-  for (const assignment of [...individualAssignments, ...aggregateAssignments]) {
+  const additionsByTemporaryCity = new Map<string, {
+    count: number;
+    technique: number;
+    qualification: number;
+  }>();
+  for (const assignment of [
+    ...individualAssignments,
+    ...temporaryAssignments,
+    ...aggregateAssignments,
+  ]) {
+    if (assignment.residenceId === null) {
+      const current = additionsByTemporaryCity.get(assignment.temporaryCityId);
+      const count = (current?.count ?? 0) + assignment.count;
+      additionsByTemporaryCity.set(assignment.temporaryCityId, {
+        count,
+        technique:
+          ((current?.technique ?? 0) * (current?.count ?? 0) +
+            assignment.temporaryWorkerTechnique * assignment.count) /
+          count,
+        qualification:
+          ((current?.qualification ?? 0) * (current?.count ?? 0) +
+            assignment.temporaryWorkerQualification * assignment.count) /
+          count,
+      });
+      continue;
+    }
     additionsByResidence.set(
       assignment.residenceId,
       (additionsByResidence.get(assignment.residenceId) ?? 0) + assignment.count,
@@ -6295,19 +6548,51 @@ async function assignIntermittentConstructionWorkers(
   const hiredWorkers = [...additionsByResidence.values()].reduce(
     (total, count) => total + count,
     0,
+  ) + [...additionsByTemporaryCity.values()].reduce(
+    (total, assignment) => total + assignment.count,
+    0,
   );
   if (hiredWorkers === 0) return 0;
 
-  await client.query(
-    `INSERT INTO job_assignments (workplace_id, residence_id, count)
-     SELECT $1, hires.residence_id, hires.count
-     FROM UNNEST($2::uuid[], $3::integer[]) AS hires(residence_id, count)
-     ON CONFLICT (workplace_id, residence_id)
-     DO UPDATE SET count = job_assignments.count + EXCLUDED.count`,
-    [buildingId, [...additionsByResidence.keys()], [...additionsByResidence.values()]],
-  );
+  if (additionsByResidence.size > 0) {
+    await client.query(
+      `INSERT INTO job_assignments (workplace_id, residence_id, count)
+       SELECT $1, hires.residence_id, hires.count
+       FROM UNNEST($2::uuid[], $3::integer[]) AS hires(residence_id, count)
+       ON CONFLICT (workplace_id, residence_id) WHERE residence_id IS NOT NULL
+       DO UPDATE SET count = job_assignments.count + EXCLUDED.count`,
+      [buildingId, [...additionsByResidence.keys()], [...additionsByResidence.values()]],
+    );
+  }
+  for (const [cityId, assignment] of additionsByTemporaryCity) {
+    await client.query(
+      `INSERT INTO job_assignments
+         (workplace_id, residence_id, temporary_city_id, count,
+          temporary_worker_technique, temporary_worker_qualification)
+       VALUES ($1, NULL, $2, $3, $4, $5)
+       ON CONFLICT (workplace_id, temporary_city_id)
+         WHERE temporary_city_id IS NOT NULL
+       DO UPDATE SET
+         temporary_worker_technique =
+           (job_assignments.count * job_assignments.temporary_worker_technique
+             + EXCLUDED.count * EXCLUDED.temporary_worker_technique)
+           / (job_assignments.count + EXCLUDED.count),
+         temporary_worker_qualification =
+           (job_assignments.count * job_assignments.temporary_worker_qualification
+             + EXCLUDED.count * EXCLUDED.temporary_worker_qualification)
+           / (job_assignments.count + EXCLUDED.count),
+         count = job_assignments.count + EXCLUDED.count`,
+      [
+        buildingId,
+        cityId,
+        assignment.count,
+        assignment.technique,
+        assignment.qualification,
+      ],
+    );
+  }
   const individualWorkerIds = individualAssignments.flatMap((assignment) =>
-    assignment.workerId ? [assignment.workerId] : [],
+    'workerId' in assignment && assignment.workerId ? [assignment.workerId] : [],
   );
   if (individualWorkerIds.length > 0) {
     const { rowCount } = await client.query(
@@ -6574,6 +6859,17 @@ async function removeCrossCityJobAssignments(
        AND assignment.residence_id = residence.id
        AND workplace.city_id <> residence.city_id
        AND ($1::uuid IS NULL OR workplace.id = $1 OR residence.id = $1)`,
+    [buildingId],
+  );
+  await client.query(
+    `DELETE FROM job_assignments assignment
+       USING all_buildings workplace
+       WHERE assignment.workplace_id = workplace.id
+         AND assignment.residence_id IS NULL
+         AND assignment.temporary_city_id IS NOT NULL
+         AND workplace.city_id <> assignment.temporary_city_id
+         AND ($1::uuid IS NULL OR workplace.id = $1
+           OR assignment.temporary_city_id = $1)`,
     [buildingId],
   );
 }
@@ -7355,14 +7651,18 @@ async function runDailyEmployment(): Promise<boolean> {
       Object.assign(payrollCounts, getPerformanceEntityCounts(workplaces));
       const { rows: assignmentRows } = await client.query<{
         workplace_id: string;
-        residence_id: string;
+        residence_id: string | null;
+        temporary_city_id: string | null;
         count: number;
-        residence_wellbeing: number;
+        residence_wellbeing: number | null;
+        temporary_worker_technique: number | null;
       }>(
         `SELECT assignments.workplace_id, assignments.residence_id, assignments.count,
-                COALESCE(residence.wellbeing, 0)::float8 AS residence_wellbeing
+                assignments.temporary_city_id,
+                residence.wellbeing::float8 AS residence_wellbeing,
+                assignments.temporary_worker_technique::float8 AS temporary_worker_technique
          FROM job_assignments assignments
-         JOIN all_buildings residence ON residence.id = assignments.residence_id
+         LEFT JOIN all_buildings residence ON residence.id = assignments.residence_id
          ORDER BY assignments.workplace_id, assignments.residence_id`,
       );
       const { rows: municipalPolicyRows } = await client.query<{
@@ -7469,7 +7769,6 @@ async function runDailyEmployment(): Promise<boolean> {
         })),
         assignmentRows.map((row) => ({
           workplaceId: row.workplace_id,
-          residenceId: row.residence_id,
           count: row.count,
         })),
       );
@@ -7643,6 +7942,7 @@ async function runDailyEmployment(): Promise<boolean> {
       );
       const employedResidents = new Map<string, number>();
       for (const assignment of assignmentRows) {
+        if (assignment.residence_id === null) continue;
         employedResidents.set(
           assignment.residence_id,
           (employedResidents.get(assignment.residence_id) ?? 0) + assignment.count,
@@ -7681,11 +7981,11 @@ async function runDailyEmployment(): Promise<boolean> {
       const incomeByEmployedResident = getAverageIncomes(
         [...employedResidents.keys()].map((id) => ({ id })),
         wageOf,
-        assignmentRows.map((row) => ({
+        assignmentRows.flatMap((row) => row.residence_id === null ? [] : [{
           workplaceId: row.workplace_id,
           residenceId: row.residence_id,
           count: row.count,
-        })),
+        }]),
       );
       for (const building of workplaces) {
         if (isFixedProductionResidence(building.building_type)) {
@@ -10207,7 +10507,12 @@ async function runDailyEmployment(): Promise<boolean> {
       );
       const ownerPatrimonies = await getPlayerTotalPatrimonies(
         client,
-        completedResidences.map((building) => building.ownerId),
+        buildings.map((building) => building.ownerId),
+      );
+      const temporaryWorkerPools = await getTemporaryWorkerPools(
+        client,
+        [...new Set(buildings.map((building) => building.cityId))],
+        ownerPatrimonies,
       );
       const fixedResidentWorkplaceIds = getFixedResidentWorkplaceIds(completedResidences);
       const activeResidentsByResidence = await getActiveResidentCounts(client);
@@ -10320,6 +10625,25 @@ async function runDailyEmployment(): Promise<boolean> {
             ? { minimumWorkerQualification: building.schoolMinimumTeacherQualification ?? 0 }
             : {}),
         }));
+      const temporaryEmploymentCandidates: EmploymentResidence[] = [
+        ...temporaryWorkerPools.values(),
+      ]
+        .filter((pool) => pool.eligiblePlayerIds.size > 0)
+        .map((pool) => ({
+          id: `temporary:${pool.cityId}`,
+          cityId: pool.cityId,
+          temporaryCityId: pool.cityId,
+          temporaryEligiblePlayerIds: pool.eligiblePlayerIds,
+          type: 'house_poor1',
+          x: 0,
+          y: 0,
+          occupants: pool.size,
+          availableWorkers: pool.size,
+          wellbeing: 0,
+          internalAppeal: 0,
+          technique: pool.technique,
+          qualification: pool.qualification,
+        }));
       const residencesById = new Map(residences.map((residence) => [residence.id, residence]));
       const extraordinaryEmploymentResidences = extraordinaryWorkers.flatMap((worker) => {
         const home = residencesById.get(worker.residence_id);
@@ -10337,11 +10661,13 @@ async function runDailyEmployment(): Promise<boolean> {
       });
       const {
         individualAssignments: extraordinaryAssignments,
+        temporaryAssignments,
         aggregateAssignments: ordinaryAssignments,
-      } = allocateWorkersWithIndividualCandidates(
+      } = allocateWorkersWithTemporaryCandidates(
         residences,
         workplaces,
         extraordinaryEmploymentResidences,
+        temporaryEmploymentCandidates,
       );
       const fixedAssignments: JobAssignment[] = completedResidences.flatMap((building) => {
         if (!building.active) return [];
@@ -10354,10 +10680,13 @@ async function runDailyEmployment(): Promise<boolean> {
       const combinedAssignments = new Map<string, JobAssignment>();
       for (const assignment of [
         ...extraordinaryAssignments,
+        ...temporaryAssignments,
         ...ordinaryAssignments,
         ...fixedAssignments,
       ]) {
-        const key = `${assignment.workplaceId}:${assignment.residenceId}`;
+        const sourceId = assignment.residenceId ??
+          `temporary:${assignment.temporaryCityId}`;
+        const key = `${assignment.workplaceId}:${sourceId}`;
         const current = combinedAssignments.get(key);
         combinedAssignments.set(key, {
             ...assignment,
@@ -10372,7 +10701,7 @@ async function runDailyEmployment(): Promise<boolean> {
         }
       }
       for (const assignment of extraordinaryAssignments) {
-        if (assignment.workerId) {
+        if ('workerId' in assignment && assignment.workerId) {
           extraordinaryWorkplaceById.set(assignment.workerId, assignment.workplaceId);
         }
       }
@@ -10399,14 +10728,31 @@ async function runDailyEmployment(): Promise<boolean> {
       await client.query('DELETE FROM job_assignments');
       if (assignments.length > 0) {
         await client.query(
-          `INSERT INTO job_assignments (workplace_id, residence_id, count)
-           SELECT batch.workplace_id, batch.residence_id, batch.count
-           FROM UNNEST($1::uuid[], $2::uuid[], $3::integer[])
-             AS batch(workplace_id, residence_id, count)`,
+          `INSERT INTO job_assignments
+             (workplace_id, residence_id, temporary_city_id, count,
+              temporary_worker_technique, temporary_worker_qualification)
+           SELECT batch.workplace_id, batch.residence_id, batch.temporary_city_id,
+                  batch.count, batch.temporary_worker_technique,
+                  batch.temporary_worker_qualification
+           FROM UNNEST(
+             $1::uuid[], $2::uuid[], $3::uuid[], $4::integer[],
+             $5::float8[], $6::float8[]
+           ) AS batch(workplace_id, residence_id, temporary_city_id, count,
+                      temporary_worker_technique, temporary_worker_qualification)`,
           [
             assignments.map((assignment) => assignment.workplaceId),
             assignments.map((assignment) => assignment.residenceId),
+            assignments.map((assignment) =>
+              assignment.residenceId === null ? assignment.temporaryCityId : null),
             assignments.map((assignment) => assignment.count),
+            assignments.map((assignment) =>
+              assignment.residenceId === null
+                ? assignment.temporaryWorkerTechnique
+                : null),
+            assignments.map((assignment) =>
+              assignment.residenceId === null
+                ? assignment.temporaryWorkerQualification
+                : null),
           ],
         );
       }
@@ -10416,9 +10762,15 @@ async function runDailyEmployment(): Promise<boolean> {
         residence.technique,
       ]));
       for (const assignment of assignments) {
-        const technique = residenceTechniqueById.get(assignment.residenceId);
+        const technique = assignment.residenceId === null
+          ? assignment.temporaryWorkerTechnique
+          : residenceTechniqueById.get(assignment.residenceId);
         if (technique === undefined) {
-          throw new Error(`Não foi possível calcular a técnica da residência ${assignment.residenceId}.`);
+          throw new Error(
+            assignment.residenceId === null
+              ? `Não foi possível calcular a técnica do pool temporário ${assignment.temporaryCityId}.`
+              : `Não foi possível calcular a técnica da residência ${assignment.residenceId}.`,
+          );
         }
         const workers = techniquesByWorkplace.get(assignment.workplaceId) ?? [];
         workers.push({ technique, count: assignment.count });
@@ -14137,6 +14489,31 @@ async function start() {
         household.otherGrossDailyIncome += salary;
       }
     }
+    const { rows: temporaryWorkerRows } = await client.query<{
+      building_type: ResidenceType;
+      workplace_status: ResidentialBuilding['status'];
+      wage: number;
+      employees: number;
+    }>(
+      `SELECT workplace.building_type, workplace.status AS workplace_status,
+              workplace.wage::float8 AS wage,
+              SUM(assignment.count)::int AS employees
+       FROM job_assignments assignment
+       JOIN all_buildings workplace ON workplace.id = assignment.workplace_id
+       WHERE assignment.temporary_city_id = $1
+         AND workplace.city_id = $1
+       GROUP BY workplace.id`,
+      [cityId],
+    );
+    for (const row of temporaryWorkerRows) {
+      const workplaceDefinition = RESIDENCES[row.building_type];
+      const fixedWorkers =
+        workplaceDefinition.fixedResidentWorkers === true &&
+        row.workplace_status === 'completed';
+      const salary = row.employees * (fixedWorkers ? 0 : row.wage);
+      const category = getMunicipalWorkplaceCategory(workplaceDefinition.kind);
+      if (category) grossDailySalaryByCategory[category] += salary;
+    }
 
     let territorialExemptionRefundExpense = 0;
     let territorialTaxExtraRevenue = 0;
@@ -16088,23 +16465,30 @@ async function start() {
         );
         const { rows: assignmentRows } = await client.query<{
           workplace_id: string;
-          residence_id: string;
+          residence_id: string | null;
+          temporary_city_id: string | null;
           count: number;
-          residence_wellbeing: number;
+          residence_wellbeing: number | null;
+          temporary_worker_technique: number | null;
         }>(
-          `SELECT assignments.workplace_id, assignments.residence_id, assignments.count,
-                  COALESCE(residence.wellbeing, 0)::float8 AS residence_wellbeing
+          `SELECT assignments.workplace_id, assignments.residence_id,
+                  assignments.temporary_city_id, assignments.count,
+                  residence.wellbeing::float8 AS residence_wellbeing,
+                  assignments.temporary_worker_technique::float8
+                    AS temporary_worker_technique
            FROM job_assignments assignments
            JOIN all_buildings workplace ON workplace.id = assignments.workplace_id
-           JOIN all_buildings residence ON residence.id = assignments.residence_id
-           WHERE workplace.city_id = $1 AND residence.city_id = $1`,
+           LEFT JOIN all_buildings residence ON residence.id = assignments.residence_id
+           WHERE workplace.city_id = $1
+             AND (residence.city_id = $1 OR assignments.temporary_city_id = $1)`,
           [cityId],
         );
-        const assignmentsForIncome = assignmentRows.map((assignment) => ({
+        const assignmentsForIncome = assignmentRows.flatMap((assignment) =>
+          assignment.residence_id === null ? [] : [{
           workplaceId: assignment.workplace_id,
           residenceId: assignment.residence_id,
           count: assignment.count,
-        }));
+          }]);
         const averageTechniques = mapAverageWorkerTechniques(assignmentRows);
         const residentialRows = buildingRows.filter((building) => {
           return (
@@ -16144,6 +16528,7 @@ async function start() {
             assignment.workplace_id,
             (workersByWorkplace.get(assignment.workplace_id) ?? 0) + assignment.count,
           );
+          if (assignment.residence_id === null) continue;
           consumersByResidence.set(
             assignment.residence_id,
             (consumersByResidence.get(assignment.residence_id) ?? 0) + assignment.count,
@@ -16534,18 +16919,24 @@ async function start() {
           assignmentWorkplaceIds.length > 0 || assignmentResidenceIds.length > 0
             ? await client.query<{
                 workplace_id: string;
-                residence_id: string;
+              residence_id: string | null;
+              temporary_city_id: string | null;
                 count: number;
-                residence_wellbeing: number;
+              residence_wellbeing: number | null;
+              temporary_worker_technique: number | null;
                 workplace_wage: number;
               }>(
-                `SELECT assignments.workplace_id, assignments.residence_id, assignments.count,
-                        COALESCE(residence.wellbeing, 0)::float8 AS residence_wellbeing,
+              `SELECT assignments.workplace_id, assignments.residence_id,
+                      assignments.temporary_city_id, assignments.count,
+                      residence.wellbeing::float8 AS residence_wellbeing,
+                      assignments.temporary_worker_technique::float8
+                        AS temporary_worker_technique,
                         workplace.wage::float8 AS workplace_wage
                  FROM job_assignments assignments
                  JOIN all_buildings workplace ON workplace.id = assignments.workplace_id
-                 JOIN all_buildings residence ON residence.id = assignments.residence_id
-                 WHERE workplace.city_id = $1 AND residence.city_id = $1
+               LEFT JOIN all_buildings residence ON residence.id = assignments.residence_id
+               WHERE workplace.city_id = $1
+                 AND (residence.city_id = $1 OR assignments.temporary_city_id = $1)
                    AND (
                      assignments.workplace_id = ANY($2::uuid[])
                      OR assignments.residence_id = ANY($3::uuid[])
@@ -16561,15 +16952,18 @@ async function start() {
             assignment.workplace_id,
             (workersByWorkplace.get(assignment.workplace_id) ?? 0) + assignment.count,
           );
-          employedByResidence.set(
-            assignment.residence_id,
-            (employedByResidence.get(assignment.residence_id) ?? 0) + assignment.count,
-          );
-          wageTotalByResidence.set(
-            assignment.residence_id,
-            (wageTotalByResidence.get(assignment.residence_id) ?? 0) +
-              assignment.count * assignment.workplace_wage,
-          );
+          if (assignment.residence_id !== null) {
+            employedByResidence.set(
+              assignment.residence_id,
+              (employedByResidence.get(assignment.residence_id) ?? 0) +
+                assignment.count,
+            );
+            wageTotalByResidence.set(
+              assignment.residence_id,
+              (wageTotalByResidence.get(assignment.residence_id) ?? 0) +
+                assignment.count * assignment.workplace_wage,
+            );
+          }
         }
         const averageTechniques = mapAverageWorkerTechniques(assignmentRows);
         const localResidences = nearbyBuildings
@@ -16853,16 +17247,22 @@ async function start() {
         );
         const { rows: assignmentRows } = await client.query<{
           workplace_id: string;
-          residence_id: string;
+          residence_id: string | null;
+          temporary_city_id: string | null;
           count: number;
-          residence_wellbeing: number;
+          residence_wellbeing: number | null;
+          temporary_worker_technique: number | null;
         }>(
-          `SELECT assignments.workplace_id, assignments.residence_id, assignments.count,
-                  COALESCE(residence.wellbeing, 0)::float8 AS residence_wellbeing
+          `SELECT assignments.workplace_id, assignments.residence_id,
+                  assignments.temporary_city_id, assignments.count,
+                  residence.wellbeing::float8 AS residence_wellbeing,
+                  assignments.temporary_worker_technique::float8
+                    AS temporary_worker_technique
            FROM job_assignments assignments
            JOIN all_buildings workplace ON workplace.id = assignments.workplace_id
-           JOIN all_buildings residence ON residence.id = assignments.residence_id
-           WHERE workplace.city_id = $1 AND residence.city_id = $1`,
+           LEFT JOIN all_buildings residence ON residence.id = assignments.residence_id
+           WHERE workplace.city_id = $1
+             AND (residence.city_id = $1 OR assignments.temporary_city_id = $1)`,
           [anchor.city_id],
         );
         const completedResidences = buildingRows.filter(
@@ -16873,11 +17273,11 @@ async function start() {
         const incomeByResidence = getAverageIncomes(
           completedResidences.map((residence) => ({ id: residence.id })),
           new Map(buildingRows.map((building) => [building.id, building.wage])),
-          assignmentRows.map((assignment) => ({
+          assignmentRows.flatMap((assignment) => assignment.residence_id === null ? [] : [{
             workplaceId: assignment.workplace_id,
             residenceId: assignment.residence_id,
             count: assignment.count,
-          })),
+          }]),
         );
         const averageTechniques = mapAverageWorkerTechniques(assignmentRows);
         const workersByShop = new Map<string, number>();
@@ -16887,6 +17287,7 @@ async function start() {
             assignment.workplace_id,
             (workersByShop.get(assignment.workplace_id) ?? 0) + assignment.count,
           );
+          if (assignment.residence_id === null) continue;
           consumersByResidence.set(
             assignment.residence_id,
             (consumersByResidence.get(assignment.residence_id) ?? 0) + assignment.count,

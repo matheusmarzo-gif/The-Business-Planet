@@ -3,9 +3,14 @@ import test from 'node:test';
 import {
   allocateWorkers,
   allocateWorkersWithIndividualCandidates,
+  allocateWorkersWithTemporaryCandidates,
+  getAverageIncomes,
   getFixedResidentWorkplaceIds,
   getMaxDesiredWorkers,
   getInitialDesiredWorkers,
+  getTemporaryWorkerAverages,
+  getTemporaryWorkerPoolSize,
+  isEligibleForTemporaryWorkers,
   getImmediateConstructionHireCount,
   getWeightedAverageOfferedWage,
   getSameOwnerWorkBenefitTier,
@@ -41,6 +46,104 @@ test('caps immediate construction hiring to the wage share and daily hires alrea
   assert.equal(getImmediateConstructionHireCount(100, 30, 50, 100, 100), 20);
   assert.equal(getImmediateConstructionHireCount(100, 30, 50, 100, 5), 5);
   assert.equal(getImmediateConstructionHireCount(10, 0, 200, 100, 10), 10);
+});
+
+test('sizes temporary worker pools by the number of eligible new players', () => {
+  assert.equal(getTemporaryWorkerPoolSize(0), 100);
+  assert.equal(getTemporaryWorkerPoolSize(3), 130);
+  assert.throws(() => getTemporaryWorkerPoolSize(-1), RangeError);
+  assert.throws(() => getTemporaryWorkerPoolSize(1.5), RangeError);
+});
+
+test('requires total account patrimony to be strictly below the new-player limit', () => {
+  assert.equal(isEligibleForTemporaryWorkers(149_999.99), true);
+  assert.equal(isEligibleForTemporaryWorkers(150_000), false);
+  assert.throws(() => isEligibleForTemporaryWorkers(Number.NaN), RangeError);
+});
+
+test('calculates city temporary worker technique and QA as person-weighted averages', () => {
+  assert.deepEqual(
+    getTemporaryWorkerAverages([
+      { count: 9, technique: 20, qualification: 4 },
+      { count: 1, technique: 80, qualification: 10 },
+    ]),
+    { technique: 26, qualification: 4.6 },
+  );
+  assert.deepEqual(getTemporaryWorkerAverages([]), { technique: 10, qualification: 0 });
+});
+
+test('allocates temporary workers throughout their city without assigning a residence', () => {
+  const workplace: EmploymentWorkplace = {
+    id: 'shop',
+    ownerId: 'new-player',
+    cityId: 'city-a',
+    type: 'furniture_factory',
+    x: 1000,
+    y: 1000,
+    wage: 10,
+    workHoursPerDay: 8,
+    desiredWorkers: 4,
+  };
+  const temporaryPool: EmploymentResidence = {
+    id: 'temporary:city-a',
+    cityId: 'city-a',
+    temporaryCityId: 'city-a',
+    type: 'house_poor1',
+    x: 0,
+    y: 0,
+    occupants: 8,
+    availableWorkers: 8,
+    wellbeing: 0,
+    internalAppeal: 0,
+    technique: 55,
+    qualification: 6.5,
+    temporaryEligiblePlayerIds: new Set(['new-player']),
+  };
+
+  const result = allocateWorkersWithTemporaryCandidates(
+    [],
+    [workplace],
+    [],
+    [temporaryPool],
+  );
+
+  assert.deepEqual(result.temporaryAssignments, [{
+    workplaceId: 'shop',
+    residenceId: null,
+    temporaryCityId: 'city-a',
+    temporaryWorkerTechnique: 55,
+    temporaryWorkerQualification: 6.5,
+    count: 4,
+  }]);
+  assert.deepEqual(result.aggregateAssignments, []);
+  const ineligibleWorkplace = { ...workplace, ownerId: 'established-player' };
+  assert.deepEqual(
+    allocateWorkersWithTemporaryCandidates(
+      [],
+      [ineligibleWorkplace],
+      [],
+      [temporaryPool],
+    ).temporaryAssignments,
+    [],
+  );
+});
+
+test('temporary workers do not create household employment income', () => {
+  assert.deepEqual(
+    [...getAverageIncomes(
+      [{ id: 'house' }],
+      new Map([['shop', 20]]),
+      [{
+        workplaceId: 'shop',
+        residenceId: null,
+        temporaryCityId: 'city-a',
+        temporaryWorkerTechnique: 10,
+        temporaryWorkerQualification: 0,
+        count: 3,
+      }],
+    )],
+    [['house', 0]],
+  );
 });
 
 test('weights regional wage offers by vacancies, proximity, and city', () => {
@@ -351,9 +454,9 @@ test('processes extraordinary residents globally by descending QA before househo
   );
 
   assert.deepEqual(
-    assignments.individualAssignments.map(({ residenceId, workerId }) => ({
-      residenceId,
-      workerId,
+    assignments.individualAssignments.map((assignment) => ({
+      residenceId: assignment.residenceId,
+      workerId: 'workerId' in assignment ? assignment.workerId : undefined,
     })),
     [
       { residenceId: 'higher-qa-home', workerId: 'higher-qa' },

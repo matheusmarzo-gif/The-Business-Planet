@@ -710,7 +710,7 @@ function getCurrentStep(
       dialogue:
         'Esta primeira Residência simples precisa de 1.000 Work Points. Os funcionários geram esses pontos de acordo com jornada, saúde e técnica. No painel, peça 1 funcionário, confira o salário e a jornada e clique em Salvar.',
       hint:
-        'Salvar abre as vagas. Alguns moradores ativos desempregados em até 60 tiles podem ser contratados imediatamente; o salário em relação às ofertas regionais influencia quantos. A cota é diária: só uma proposta que eleve o limite pode liberar um complemento; repetir ou reduzir a oferta não reinicia as contratações. Se ninguém entrar, a distribuição regular acontece às 12:00.',
+        'Salvar abre as vagas. Alguns moradores ativos desempregados em até 60 tiles podem ser contratados imediatamente; o salário em relação às ofertas regionais influencia quantos. Se você já tem construções nesta cidade e seu patrimônio total está abaixo de C$ 150.000, também pode receber temporários disponíveis para toda a cidade; consulte a Assembleia. Eles não ocupam residências nem consomem produtos. A cota é diária: só uma proposta que eleve o limite pode liberar um complemento; repetir ou reduzir a oferta não reinicia as contratações. Se ninguém entrar, a distribuição regular acontece às 12:00.',
       focus: { kind: 'fixed', target: 'building-workers-input' },
       condition: { kind: 'home-workers-configured' },
     };
@@ -758,7 +758,7 @@ function getCurrentStep(
       id: 'simple-home-hiring',
       title: 'Aguarde a contratação',
       dialogue:
-        'Ainda não houve contratação imediata. Aguarde até às 12:00, quando acontece a distribuição regular de trabalhadores disponíveis para as vagas.',
+        'Ainda não houve contratação imediata. Aguarde até às 12:00, quando acontece a distribuição regular de moradores e trabalhadores temporários elegíveis para as vagas.',
       hint:
         'Acompanhe o relógio no alto do mapa. Se ninguém estiver disponível, confira o salário e as vagas; a obra só avança quando tiver funcionários.',
       focus: { kind: 'fixed', target: 'game-clock' },

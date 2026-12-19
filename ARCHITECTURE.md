@@ -114,9 +114,10 @@ que já existia antes da produção e das entradas do mesmo dia. Armazéns e sil
 armazenam e transportam produtos; construções produtoras e comerciais podem se
 ligar a mais de um deles.
 População e pessoas empregadas são agregadas a partir das residências e dos
-vínculos de trabalho; a economia da cidade compara os gastos residenciais com
-a massa salarial mensal. O bem-estar individual das residências é calculado
-pelas necessidades supridas. No dia 7 de cada mês, às 03:00, a população cresce
+vínculos de trabalho; trabalhadores temporários são vínculos sem residência e
+não entram na população nem no consumo residencial. A economia da cidade compara
+os gastos residenciais com a massa salarial mensal. O bem-estar individual das
+residências é calculado pelas necessidades supridas. No dia 7 de cada mês, às 03:00, a população cresce
 ou decresce por residência conforme o bem-estar, o desemprego municipal, as
 vagas de emprego e a capacidade habitacional. O decrescimento exige ao mesmo
 tempo desemprego acima de 10% e população municipal de pelo menos 2.000 pessoas.
@@ -288,14 +289,27 @@ O fator de distância do benefício da oferta de trabalho é `60 / (60 + d)`,
 onde `d` é a distância entre os centros da residência e do local de trabalho.
 Movimentar uma construção entre cidades remove imediatamente as atribuições
 incompatíveis, e as existentes são reconciliadas na inicialização do servidor.
-Somente moradores ativos podem trabalhar; dependentes não entram na alocação,
-e personagens extraordinários ativos são alocados individualmente em ordem
-decrescente de QA antes dos grupos agregados das residências. A ordem das
-residências agregadas permanece por apreço interno, bem-estar e ID. Para um
+Moradores ativos e trabalhadores temporários podem trabalhar; dependentes não
+entram na alocação. Personagens extraordinários ativos são alocados
+individualmente em ordem decrescente de QA, seguidos pelo pool temporário e
+pelos grupos agregados das residências. A ordem das residências agregadas
+permanece por apreço interno, bem-estar e ID. Para um
 extraordinário, o benefício de uma vaga de professor em qualquer Escola I–IV
 recebe um multiplicador fixo de cinco, na alocação diária e na prévia de
 contratação; esse multiplicador substitui a faixa patrimonial do mesmo
 proprietário e não se acumula com ela.
+Cada cidade mantém um pool de trabalhadores temporários com capacidade de
+`100 + 10 × novos jogadores`. É novo jogador quem possui construções naquela
+cidade e tem patrimônio total da conta inferior a C$ 150.000; contas municipais
+não contam. Temporários só podem ser contratados por esses jogadores, estão
+disponíveis em toda a cidade sem limite de distância e recebem o salário normal
+do empregador. Sua técnica e QA são médias ponderadas por pessoa dos moradores
+ativos da cidade, incluindo moradores extraordinários ativos e excluindo
+dependentes. Não ocupam residências nem consomem produtos. O pool é reavaliado
+na alocação diária; a Assembleia exibe quantos temporários ainda estão
+disponíveis. A contratação também pode ocorrer imediatamente em construções,
+respeitando a cota diária por obra. `job_assignments` diferencia vínculos
+residenciais dos vínculos temporários e persiste técnica/QA do grupo temporário.
 O benefício de emprego recebe multiplicador conforme o patrimônio total do
 proprietário quando residência e local de trabalho pertencem ao mesmo jogador:
 5× até C$ 1 milhão; 4× acima de C$ 1 milhão até C$ 3 milhões; 3× acima de

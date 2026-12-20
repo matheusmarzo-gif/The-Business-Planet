@@ -338,7 +338,8 @@ preços e empregos atuais, além dos parâmetros editados no painel. A rota vali
 a propriedade da loja e lê um snapshot consistente sem persistir alterações; a
 simulação não depende do cache local de diagnósticos.
 O botão **Demanda Local** aparece nas construções concluídas das categorias
-artesanais, comerciais, recursos e indústrias, próprias ou de outros jogadores.
+artesanais, comerciais, recursos, indústrias e fazendas, além de Chácara, Casa
+Rural, Carvoaria Rural e Ferramentaria Rural, próprias ou de outros jogadores.
 `GET /api/residential-buildings/:id/local-demand` agrega, em
 um snapshot somente de leitura, as residências concluídas da mesma cidade a até
 60 tiles: moradores ativos e dependentes, empregados e folha salarial, além das

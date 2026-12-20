@@ -293,11 +293,13 @@ residência.
 ### Demanda Local
 
 Em construções concluídas das categorias **artesanais**, **comerciais**,
-**recursos** e **indústrias**, próprias ou de outro jogador, abra **Demanda
-Local** para consultar as residências e vagas de trabalho da mesma cidade em um
-raio de 60 tiles. O painel mostra moradores ativos e dependentes, moradores
-empregados, vagas de emprego e salário médio diário. A coluna **100% para as
-necessidades** estima o total diário por produto como moradores no raio
+**recursos**, **indústrias** e **fazendas**, além de **Chácara**, **Casa Rural**,
+**Carvoaria Rural** e **Ferramentaria Rural**, próprias ou de outro jogador,
+abra **Demanda Local** para consultar as residências e vagas de trabalho da
+mesma cidade em um raio de 60 tiles. O painel mostra moradores ativos e
+dependentes, moradores empregados, vagas de emprego e salário médio diário.
+A coluna **100% para as necessidades** estima o total diário por produto como
+moradores no raio
 multiplicados pela demanda diária configurada por pessoa. A tabela agrupa os
 produtos por cesta: **Demanda Potencial Total** soma a demanda potencial das
 lojas concluídas do produto em até 60 tiles da construção consultada. A demanda

@@ -85,9 +85,20 @@ const LOCAL_DEMAND_CATEGORIES: readonly ConstructionCategory[] = [
   'recursos',
   'industrias',
 ];
+const LOCAL_DEMAND_RURAL_RESIDENCES: readonly ResidenceType[] = [
+  'chacara',
+  'casa_rural',
+  'carvoaria_rural',
+  'ferramentaria_rural',
+];
 
 export function supportsLocalDemand(kind: BuildingKind, type?: ResidenceType): boolean {
-  return type !== 'galpao' && LOCAL_DEMAND_CATEGORIES.includes(KIND_CATEGORY[kind]);
+  return (
+    type !== 'galpao' &&
+    (kind === 'farm' ||
+      (type !== undefined && LOCAL_DEMAND_RURAL_RESIDENCES.includes(type)) ||
+      LOCAL_DEMAND_CATEGORIES.includes(KIND_CATEGORY[kind]))
+  );
 }
 
 // 'accumulate': 1 unidade a cada N Work Points, com resto acumulado.

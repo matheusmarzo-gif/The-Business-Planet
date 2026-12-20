@@ -34,15 +34,26 @@ test('rejects construction types outside the catalog', () => {
   assert.equal(isPlayerBuildableConstructionType(null), false);
 });
 
-test('allows local demand only for artisanal, commercial, resource, and industrial categories', () => {
+test('allows local demand for farms and selected rural residences', () => {
+  const farmTypes = Object.values(RESIDENCES)
+    .filter((definition) => definition.kind === 'farm')
+    .map((definition) => definition.type);
+  assert.ok(farmTypes.length > 0);
+  assert.ok(farmTypes.every((type) => supportsLocalDemand('farm', type)));
+  assert.deepEqual(
+    (['chacara', 'casa_rural', 'carvoaria_rural', 'ferramentaria_rural'] as const)
+      .map((type) => supportsLocalDemand(RESIDENCES[type].kind, type)),
+    [true, true, true, true],
+  );
+  assert.equal(supportsLocalDemand('residence', 'house_poor3'), false);
+  assert.equal(supportsLocalDemand('residence', 'galpao'), false);
+});
+
+test('keeps local demand enabled for artisanal, commercial, resource, and industrial categories', () => {
   assert.deepEqual(
     (['fishery', 'workshop', 'shop', 'resource', 'warehouse', 'industry'] as const)
       .map((kind) => supportsLocalDemand(kind)),
     [true, true, true, true, true, true],
-  );
-  assert.deepEqual(
-    (['residence', 'farm'] as const).map((kind) => supportsLocalDemand(kind)),
-    [false, false],
   );
   assert.equal(supportsLocalDemand('industry', 'galpao'), false);
 });

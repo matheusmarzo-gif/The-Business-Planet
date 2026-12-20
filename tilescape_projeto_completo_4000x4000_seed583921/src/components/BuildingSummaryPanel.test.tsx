@@ -42,10 +42,15 @@ test('offers on-demand consumption but not local demand for public residences', 
   assert.doesNotMatch(markup, /Demanda Local/);
 });
 
-test('offers local demand for eligible completed public businesses only', () => {
+test('offers local demand for farms and selected completed public buildings', () => {
   assert.match(renderPanel('shop_alcohol'), /Demanda Local/);
-  assert.doesNotMatch(renderPanel('farm_barley'), /Demanda Local/);
+  assert.match(renderPanel('farm_barley'), /Demanda Local/);
+  assert.match(renderPanel('chacara'), /Demanda Local/);
+  assert.match(renderPanel('casa_rural'), /Demanda Local/);
+  assert.match(renderPanel('carvoaria_rural'), /Demanda Local/);
+  assert.match(renderPanel('ferramentaria_rural'), /Demanda Local/);
   assert.doesNotMatch(renderPanel('shop_alcohol', 'under_construction'), /Demanda Local/);
+  assert.doesNotMatch(renderPanel('farm_barley', 'under_construction'), /Demanda Local/);
 });
 
 test('offers competition details only for completed shops', () => {

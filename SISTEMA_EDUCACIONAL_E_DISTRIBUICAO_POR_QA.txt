@@ -1,0 +1,785 @@
+SISTEMA EDUCACIONAL E DISTRIBUICAO DE MORADORES POR QA
+=====================================================
+
+Documento consolidado a partir da implementacao atual do projeto.
+QA = qualificacao media ou individual do residente. Quanto maior, maior sua
+produtividade, elegibilidade escolar/profissional e potencial de ganho em
+escolas.
+
+Arquivos principais usados como fonte:
+- src/types/resident-qualification.ts
+- src/types/residence-relocation.ts
+- src/types/schools.ts
+- server/resident-qualifications.ts
+- server/school-system.ts
+- database/schema.sql
+- ARCHITECTURE.md
+- README.md
+
+
+1. PERSONAGENS, STATUS E ESCOLARIDADE
+====================================
+
+Cada residencia concluida possui grupos persistidos por:
+- residencia;
+- status: ativo ou dependente;
+- nivel escolar: 0, 1, 2, 3 ou 4;
+- quantidade de pessoas;
+- QA media do grupo.
+
+Niveis escolares armazenados:
+- 0 = sem escolaridade / nenhum curso concluido;
+- 1 = Escola I concluida;
+- 2 = Escola II concluida;
+- 3 = Escola III concluida;
+- 4 = Escola IV concluida.
+
+Observacao: o sistema nao considera "nivel 0 como Escola I". O nivel 0 significa
+que o residente ainda nao concluiu qualquer escola.
+
+So dependentes podem frequentar escolas. Nao dependentes nao recebem matricula.
+
+Cada cidade comeca, em geral, com:
+- 90% dos moradores ativos;
+- 10% dos moradores dependentes;
+- nivel escolar 0;
+- QA media inicial 5.
+
+
+2. DISTRIBUICAO INICIAL DA QA
+=============================
+
+A QA dos grupos iniciais segue uma distribuicao exponencial com media 5.
+No codigo, a taxa da distribuicao exponencial e:
+
+Lambda = 1 / media = 1 / 5 = 0,2
+
+Para segmentar um grupo com P pessoas e QA media m, o sistema usa limites:
+
+f0 = inicio acumulado do segmento / P
+f1 = fim acumulado do segmento / P
+L  = -ln(1 - f0) * m
+U  = -ln(1 - f1) * m
+
+Se f0 = 0, entao L = 0.
+
+A QA media truncada do segmento [L, U] e:
+
+QA_segmento = L + m - (U - L) / expm1((U - L) / m)
+
+Onde expm1(x) = e^x - 1.
+
+Os segmentos preservam a media geral ponderada:
+
+media_real = soma(P_i * QA_i) / soma(P_i)
+
+Os segmentos sao separados pelas potencias decimais do tamanho da populacao
+(1, 9, 90, 900, etc.) para manter estabilidade da redistribuicao.
+
+
+3. MORADORES EXTRAORDINARIOS
+============================
+
+Segmentos de pelo menos 100 pessoas podem gerar moradores extraordinarios
+individualizados, persistidos separadamente.
+
+No nascimento normal de um segmento extraordinario, a idade fica entre 18 e 60:
+
+idade = 18 + floor(random() * 43)
+
+A QA individual usa uma pequena variacao positiva sobre a QA media do segmento:
+
+QA_extra = QA_media_segmento * (1 + random() * limite_bonus)
+
+limite_bonus depende do tamanho do segmento:
+
+- 1 pessoa: limite 0
+- 2 a 4 pessoas: 0,05
+- 5 a 10 pessoas: 0,15
+- 11 a 30 pessoas: 0,20
+- acima de 30 pessoas: 0,25
+
+Moradores extraordinarios:
+- possuem nome, idade, residencia, status e local de trabalho;
+- mantêm sua identidade ao mudar de status;
+- mantêm a QA individual;
+- nao sao removidos por mudanca de residencia;
+- morrem conforme a taxa abaixo e sao substituidos por um dependente agregado.
+
+Taxa de morte extraordinaria por faixa de idade:
+- ate 60 anos: 0%
+- 61 a 70 anos: 2%
+- 71 a 80 anos: 5%
+- 81 a 90 anos: 10%
+- acima de 90 anos: 25%
+
+O morador fundador de cada cidade:
+- surge apenas se houver vaga em casa concluida;
+- ocupa uma residencia ativa;
+- recebe nivel escolar 4;
+- recebe idade 28;
+- recebe QA entre 100 e 150:
+
+QA_fundador = 100 + floor(random() * 51)
+
+
+4. TRANSICOES ANUAIS DA POPULACAO
+=================================
+
+No inicio de cada ano sao aplicadas duas transformacoes.
+
+Promocao de dependente para ativo:
+
+promovidos = arredondamento_probabilistico(P_dependentes, 0,09)
+
+Arredondamento probabilistico:
+
+esperado = P * taxa
+inteiro = floor(esperado)
+fracao = esperado - inteiro
+resultado = inteiro + 1 se random() < fracao, senao inteiro
+
+Assim, a proporcao esperada de 9% dos dependentes vira ativa.
+
+Conversao de ativo para dependente:
+
+convertidos = arredondamento_probabilistico(P_ativos, 0,015)
+
+Consequencias:
+- o ativo convertido vira dependente;
+- seu nivel escolar volta a 0;
+- sua QA volta a 5.
+
+Moradores extraordinarios nao recebem essas transformacoes de grupos agregados
+sem controle: cada morador mantem sua identidade e status individual.
+
+
+5. REDISTRIBUICAO DE MORADORES ENTRE CASAS
+==========================================
+
+A redistribuicao respeita status, nivel escolar, QA e vagas.
+
+Regras principais:
+1. Casas sao ordenadas pelo beneficio associado.
+2. Grupos sao processados primeiro por status: ativo, depois dependente.
+3. Dentro de cada status, o nivel escolar mais alto aparece primeiro.
+4. Dentro do mesmo nivel, as QAs maiores aparecem primeiro.
+5. Moradores extraordinarios individuais sao alocados por QA individual.
+6. Moradores agregados sao alocados pela QA media do grupo.
+7. O desempate usa o ID da residencia ou da pessoa.
+
+No painel e no servidor, uma residencia possui um beneficio associado calculado
+pela renda, aluguel, custo mensal dos produtos, bem-estar interno, emprego e
+aprecos regionais/construtivos.
+
+O calculo completo recebe:
+- aluguel (rent);
+- custo mensal (rent + custo mensal dos produtos);
+- renda diaria disponivel;
+- apreco de empregabilidade;
+- apreco regional;
+- apreco construtivo;
+- apreco interno.
+
+Se custo_mensal <= 0 ou nao for finito, ou se a renda nao for finita:
+
+beneficio_associado = 0
+
+Caso contrario:
+
+apreco_interno = max(10, apreco_construtivo * apreco_regional)
+
+peso = (1 - aluguel / custo_mensal)^4
+
+ajuste = (0.8^peso - 1) * max(0, renda_diaria)
+
+base_erro = max(0, (renda_diaria - aluguel - ajuste) / custo_mensal)
+base_ideal = max(0, (renda_diaria - 0.5) / custo_mensal)
+
+beneficio_erro = max(0, apreco_interno / 50) * base_erro^1.25
+beneficio_ideal = base_ideal^1.25
+
+Se beneficio_ideal <= 0 ou beneficio_erro <= 0:
+
+beneficio_associado = 0
+
+senao:
+
+beneficio_associado = (beneficio_erro / beneficio_ideal)^1.2
+
+Para o calculo usado ao mover moradores:
+- empregabilidade = 0;
+- apreco regional = 1;
+- apreco construtivo = apreco interno da residencia.
+
+Isso produz o BAP utilizado pela distribuicao global das casas.
+
+
+6. COMO A POPULACAO OCUPA AS CASAS
+==================================
+
+Sejam:
+- TC = populacao total da cidade;
+- TE = capacidade total das residencias concluidas;
+- C_i = capacidade da casa i;
+- B_i = beneficio associado da casa i.
+
+Se TE <= TC:
+- as ocupacoes atuais das casas sao preservadas;
+- nao ocorre redistribuicao por capacidade livre.
+
+Se TC < TE:
+
+BAP_total = soma(C_i * B_i) / TC
+
+Para cada casa:
+- se B_i > BAP_total: ocupacao = C_i;
+- se B_i <= BAP_total: ocupacao = floor(C_i * B_i / BAP_total), quando BAP_total > 0;
+- se todos os beneficios forem zero: ocupacao inicial = 0.
+
+Depois disso, a soma pode ficar abaixo ou acima de TC.
+
+Se a soma exceder TC:
+- retirar excesso das casas menos beneficas;
+- desempate pelas casas menos beneficas usa o ID da casa.
+
+Se a soma ficar abaixo de TC:
+- distribuir o restante em ordem decrescente de beneficio associado;
+- preencher as vagas restantes das casas;
+- desempate por ID da residencia.
+
+Resultado:
+- casas mais beneficas recebem prioridade;
+- todo grupo distribuido usa o status e o nivel escolar do residente;
+- ao realocar, a soma dos grupos e extraordinarios deve continuar igual a TC.
+
+
+7. CRESCIMENTO E DECRESCIMENTO POPULACIONAL
+============================================
+
+O processamento ocorre no dia 7 de cada mes, as 03:00.
+
+Crescimento mensal por residencia exige:
+- vaga;
+- ofertas de emprego na cidade;
+- desemprego municipal de no maximo 10%.
+
+Taxa pela bem-estar da casa:
+
+- 0 a 50: 0,1%;
+- acima de 50 e abaixo de 100: 0,3%;
+- 100 a 124: 1,5%;
+- 125 a 149: 3%;
+- 150 a 162: 1,5%;
+- acima de 162 ate 200: 0,3%.
+
+Dentro das escalas, a formula da taxa vale:
+
+moradores_adicionados = P * taxa
+
+O resultado inteiro usa arredondamento probabilistico.
+
+Casas parcialmente ocupadas crescem pela propria taxa de bem-estar.
+Ha tambem crescimento adicional calculado sobre moradores das casas lotadas:
+
+BM = soma(P_i * bemestar_i) / soma(P_i)
+
+Esse crescimento usa o BM para determinar a taxa:
+- BM de 0 a 50: taxa 0,1%;
+- BM de 51 a 99: taxa 0,3%;
+- BM de 100 a 124: taxa 1,5%;
+- BM de 125 a 149: taxa 3%;
+- BM de 150 a 162: taxa 1,5%;
+- BM de 163 a 200: taxa 0,3%.
+
+O crescimento adicional espera:
+
+P_adicional = pessoas_lotadas * taxa(BM)
+
+Fracoes sao arredondadas probabilisticamente.
+O crescimento adicional e distribuido em ordem de ID entre casas da mesma
+cidade com vagas, inclusive parcialmente ocupadas.
+
+Decrescimento exige simultaneamente:
+- desemprego acima de 10%;
+- pelo menos 2.000 habitantes na cidade.
+
+Casas com bem-estar:
+- 0 a 50 perdem 2%;
+- acima de 100 perdem 1%.
+
+Os emigrantes podem seguir para uma cidade elegivel:
+- a menos de 850 tiles;
+- que nao esteja em decrescimento;
+- com capacidade residencial concluida.
+
+Recebem primeiro as casas concluidas mais baratas da cidade destino.
+
+
+8. ESCOLAS I A IV
+=================
+
+Somente dependentes podem estudar.
+
+Requisitos de entrada:
+- Escola I: dependentes com nivel escolar 0.
+- Escola II: dependentes que concluiram Escola I.
+- Escola III: dependentes que concluiram Escola II.
+- Escola IV: dependentes que concluiram Escola III.
+
+Mapeamento:
+
+Escola I   -> educationLevel exige 0 -> conclui para 1
+Escola II  -> educationLevel exige 1 -> conclui para 2
+Escola III -> educationLevel exige 2 -> conclui para 3
+Escola IV  -> educationLevel exige 3 -> conclui para 4
+
+Configuracoes da escola:
+- tamanho da turma: 1 a 80 alunos;
+- QA minima dos alunos;
+- QA minima dos professores;
+- diaria paga por aluno;
+- quantidade desejada de professores;
+- salario ou modelo fixo da equipe.
+
+A jornada escolar dos professores e fixa em 8 horas.
+
+
+9. REGISTRO DO CICLO ESCOLAR
+============================
+
+Uma turma comeca quando:
+- o ciclo esta ativo;
+- existe pelo menos um professor;
+- existe pelo menos um aluno.
+
+Duracao:
+- Escola I: 4 anos;
+- Escola II: 6 anos;
+- Escola III: 3 anos;
+- Escola IV: 6 anos.
+
+Os meses decorridos sao contados desde o inicio da turma por calendario.
+A duracao em dias usa o aniversario da data inicial:
+
+dias_ciclo = anos * 12 meses, respeitando anos bissextos
+
+No calculo diario, a duracao tambem usa:
+
+dias_ciclo_calculo = anos * 365
+
+Ao completar o periodo, a turma gradua.
+
+Enquanto o ciclo estiver ativo:
+- tamanho da turma fica bloqueado;
+- quantidade desejada de professores fica bloqueada;
+- salario, diaria e QA minima dos alunos podem mudar.
+
+Interromper o ciclo:
+- desativa o ensino;
+- apaga coortes e progresso em andamento;
+- libera os alunos para nova matricula;
+- nao reverte graduacoes ja concluidas.
+
+
+10. GANHO DIARIO DE QA NA ESCOLA
+================================
+
+As regras de cada escola sao:
+
+Escola I:
+- anos: 4
+- pMax: 4
+- gainTarget: 1,55
+- coeficiente: 1
+- bonus professor:
+  - offset 20
+  - divisor 20
+
+Escola II:
+- anos: 6
+- pMax: 12
+- gainTarget: 2,01
+- coeficiente: 3,2/4 = 0,8
+- bonus professor:
+  - offset 30
+  - divisor 25
+
+Escola III:
+- anos: 3
+- pMax: 20,4
+- gainTarget: 3
+- coeficiente: 3,6/4 = 0,9
+- bonus professor:
+  - offset 40
+  - divisor 25
+
+Escola IV:
+- anos: 6
+- pMax: 26,24
+- gainTarget: 17,56
+- coeficiente: 16,2/4 = 4,05
+- bonus professor:
+  - offset 50
+  - divisor 25
+
+
+10.1. Contribuicao do professor
+
+Bonus adicional:
+
+se QA_professor < 500:
+    bonus = 0
+senao:
+    bonus = ((QA_professor - 500) *
+             (QA_professor < 1000 ? 0,1 : 0,12)) /
+            divisor_professor
+
+Base do professor:
+
+base_professor =
+  min(500, QA_professor + offset_professor) /
+  divisor_professor
+  + bonus
+
+Contribuicao efetiva:
+
+contribuicao_professor = min(pMax, base_professor)
+
+
+10.2. Bonus do aluno
+
+Se o tipo nao tem faixa bonus, o bonus e 1.
+
+Escola II:
+- se QA_aluno <= 4:
+  bonus = QA_aluno / 4
+- senao:
+  bonus = QA_aluno / 16 + 0,75 / 4
+
+Escola III:
+- se QA_aluno <= 7,2:
+  bonus = QA_aluno / 7,2
+- senao:
+  bonus = QA_aluno / (7,2 * 6) + 1,75 / 2
+
+Escola IV:
+- se QA_aluno <= 10,8:
+  bonus = QA_aluno / 10,8
+- senao:
+  bonus = QA_aluno / (10,8 * 8) + 1,88 / 2
+
+Escola I nao possui bonus adicional por faixa: o bonus do aluno e 1.
+
+
+10.3. Influencia do tamanho da turma
+
+Para N alunos:
+
+influencia_turma = ((80 - N) / 79)^2 + 0,2
+
+Isso considera tamanho permitido entre 1 e 80.
+Turmas menores recebem mais influencia.
+
+
+10.4. Ganho previsto por ciclo
+
+ganho_ciclo =
+  coeficiente
+  * contribuicao_professor
+  * bonus_aluno
+  * influencia_turma
+
+O ganho diario do ciclo e:
+
+ganho_diario =
+  ganho_ciclo /
+  (anos_ciclo * 365)
+
+Com A alunos presentes:
+
+ganho_persona-dia_diario = ganho_diario * A
+
+A progressao acumulada usa:
+
+alunos-dia = soma de alunos presentes em cada dia processado
+QA_pessoa-dia = soma(ganho_diario * alunos presentes) por dia
+
+
+10.5. QA ja adquirida
+
+Tamanho medio da turma:
+
+T_turma = alunos-dia / dias_decorridos
+
+Se nao houver dias decorridos:
+
+T_turma = 0
+QA_adquirida = 0
+
+senao:
+
+QA_adquirida =
+  QA_pessoa-dia / T_turma
+
+No carregamento inicial de uma turma existente, o progresso reinicia pelo modelo
+atual, mas preserva os alunos.
+
+
+11. CONCLUSAO DA ESCOLA E GRADUACAO
+===================================
+
+Ao terminar o ciclo:
+
+quantidade_graduação =
+  min(alunos_atuais, round(T_turma))
+
+A graduacao das coortes presentes e proporcional:
+
+graduados_coorte_i =
+  proporcional entre coortes ate atingir quantidade_graduação
+
+A QA final de cada aluno graduado e:
+
+QA_final_coorte =
+  QA_media_da_coorte
+  + QA_adquirida
+
+Para moradores extraordinarios:
+- o campo education_level sobe;
+- a QA individual recebe QA_adquirida.
+
+Para grupos agregados:
+- o nivel escolar da coorte sobe;
+- a QA media da coorte recebe QA_adquirida.
+
+A turma reinicia e procura novos alunos para o novo ciclo.
+
+
+12. QA FINAL ESPERADA DURANTE A TURMA
+=====================================
+
+Dados usados:
+- QA atual media dos alunos;
+- QA adquirida acumulada;
+- ganho projetado para os dias restantes;
+- professor constante;
+- QA media constante;
+- tamanho configurado constante.
+
+QA_final_esperada =
+  QA_media_atual
+  + QA_adquirida
+  + ganho_ciclo * (dias_restantes / (anos_ciclo * 365))
+
+O ganho projetado respeita o calendario da turma e considera:
+- anos bissextos;
+- aniversario mensal;
+- numero exato de dias restantes.
+
+
+13. BENEFICIO ASSOCIADO DA ESCOLA
+=================================
+
+O beneficio de uma escola nao depende apenas da QA. Ele combina:
+- nivel da escola;
+- QA do professor;
+- QA media dos alunos;
+- tamanho da turma;
+- renda media da residencia/cidade;
+- cesta de consumo exigida;
+- diaria da escola;
+- distancia da residencia ate a escola;
+- mesmo dono.
+
+Cestas exigidas:
+
+- Escola I: Food1 + Food2;
+- Escola II: Food1 + Food2 + Food3 + Goods1;
+- Escola III: Food1 + Food2 + Food3 + Goods1 + Goods2;
+- Escola IV: Food1 + Food2 + Food3 + Food4 + Goods1 + Goods2.
+
+Se o rendimento medio for muito baixo:
+
+necessario = custo_total_cesta + diaria
+
+Se renda_media < necessario / 3:
+    beneficio = 0
+
+Senao:
+
+ganho_previsto = ganho_ciclo da escola
+ganho_alvo = gainTarget da escola
+
+apelo_escola = (ganho_previsto / ganho_alvo)^2
+
+razao_preco = diaria / necessario
+
+desconto =
+  (0.8 ^ ((1 - razao_preco)^3) - 1)
+  * renda_media
+
+fator_distancia = sqrt(60 / (60 + distancia))
+
+beneficio_erro =
+  fator_distancia
+  * ((renda_media - diaria - desconto) / necessario)^3
+
+beneficio_ideal =
+  (renda_media / necessario
+   - 1 / (necessario * 6)
+   - 1 / 110)^3
+
+Se beneficio_ideal == 0:
+    beneficio = 0
+senao:
+    beneficio =
+      apelo_escola
+      * (beneficio_erro / beneficio_ideal)^4
+
+Se a residencia e a escola tiverem o mesmo jogador:
+
+beneficio_final = beneficio * 5
+
+Caso contrario:
+
+beneficio_final = beneficio
+
+
+14. DISTRIBUICAO DAS MATRICULAS
+===============================
+
+A matricula diaria considera:
+- nivel escolar requerido;
+- QA minima do aluno;
+- vagas restantes com professor;
+- custo da cesta;
+- renda da residencia;
+- diaria;
+- beneficio associado;
+- distancia.
+
+Para uma escola candidata i:
+- B_i = beneficio associado;
+- V_i = vagas restantes com professor.
+
+O peso usado e:
+
+peso_i = (B_i / max(B)) * V_i
+
+Se nao houver vagas ou beneficio positivo, a escola e ignorada.
+
+Para P alunos elegiveis:
+
+esperado_i =
+  P
+  * (peso_i / soma(peso))
+  * min(B_i, 1)
+
+alunos_base_i = floor(esperado_i)
+
+As fracoes sao ordenadas em ordem decrescente.
+As vagas restantes sao distribuidas por desempate de fracao maior e ID da escola.
+
+Depois de cada matricula:
+- as vagas sao recalculadas;
+- uma turma sem professor nao recebe vagas reais;
+- escolas concorrentes com ciclo ativo sao consideradas na previsao e no servidor.
+
+A reserva e o numero final sempre respeitam:
+- tamanho da turma;
+- quantidade de professores;
+- vagas restantes;
+- QA minima;
+- nivel escolar correto.
+
+
+15. CONTRATACAO DOS PROFESSORES
+==============================
+
+Professores sao trabalhadores normais.
+A QA minima configurada pelo dono e aplicada tanto em contratacao quanto pre-visualizacao.
+
+Moradores comuns:
+- a QA usada e a QA media da residencia.
+
+Moradores extraordinarios:
+- a QA usada e a QA individual.
+
+A escola usa trabalhadores temporarios apenas em casos especificos de elegibilidade
+do novo jogador.
+
+A jornada permanece fixa em 8 horas.
+Durante ciclo ativo:
+- a quantidade desejada de professores fica bloqueada;
+- o salario oferecido pode ser alterado.
+
+
+16. MORADORES NA ESCOLA E NA CASA
+=================================
+
+Somente dependentes podem ser alunos.
+Os professores podem ser ativos ou extraordinarios desde que atendam a QA minima.
+A casa nao cobra aluguel separado da matricula escolar.
+A receita da escola e creditada ao dono.
+Como NPCs nao possuem carteira individual, nao ha debito direto por pessoa.
+
+Ao trocar de residencia:
+- status, nivel escolar e QA sao preservados;
+- moradores extraordinarios mantem sua identidade;
+- os grupos agregados sao recalculados sem perder a populacao total.
+
+
+17. EXEMPLO RAPIDO DE CALCULO ESCOLAR
+=====================================
+
+Exemplo hipotetico:
+- Escola II;
+- QA professor: 500;
+- QA aluno: 4;
+- turma: 20;
+- ciclo: 6 anos.
+
+1. Contribuicao do professor:
+   base = min(500, 500 + 30) / 25 + bonus
+   bonus a partir de 500 depende da faixa 500-999;
+   contribuicao = min(12, base)
+
+2. Bonus do aluno:
+   QA <= 4 => bonus = 4 / 4 = 1
+
+3. Influencia da turma:
+   ((80 - 20) / 79)^2 + 0,2
+
+4. Ganho previsto:
+   (3,2/4) * contribuicao * 1 * influencia
+
+5. Ganho diario:
+   ganho_previsto / (6 * 365)
+
+6. Com 20 alunos, ganho diario agregado:
+   ganho_diario * 20
+
+Esses valores sao acumulados em alunos-dia e QA pessoa-dia.
+
+
+18. ESTRUTURA DE DADOS PRINCIPAL
+================================
+
+Tabelas relevantes:
+- resident_population_groups:
+  residencia, status, nivel escolar, pessoas, QA media.
+- extraordinary_residents:
+  identidade, nome, idade, residencia, status, nivel escolar, QA individual.
+- school_cycle_teachers:
+  turma, QA do professor e identidade extraordinaria, quando aplicavel.
+- school_cycle_class_progress:
+  inicio, meses, dias processados, alunos-dia, QA pessoa-dia.
+- school_daily_history:
+  alunos, receita da diaria e quantidade de professores por dia.
+- resident_population_relocation_log:
+  mudancas de residencia e quantidades transferidas.
+
+A fonte da verdade persistente e o servidor/PostgreSQL.
+Os dados sao validados no servidor antes de persistir e publicados aos clientes
+por Redis/WebSocket.

@@ -165,9 +165,18 @@ territorial atribuída a cada cidade. Uma parcela igual ou inferior ao patamar
 pode receber reembolso de 0–100%; acima do patamar, a parcela pode receber
 sobretaxa de 0–300%. O acerto anual cobra o território já ajustado do
 contribuinte e credita o mesmo valor à cidade, permitindo que isenção e
-sobretaxa funcionem simultaneamente. O painel da prefeitura estima o custo,
-a receita e o resultado líquido com as parcelas territoriais atuais previstas
-para a próxima virada de ano.
+sobretaxa funcionem simultaneamente. Cada lei territorial aprovada armazena seu
+ano de expiração quatro anos após a promulgação; o processamento anual a
+desativa ao atingir esse ano e a interface exibe os anos restantes.
+O painel da prefeitura estima o custo, a receita e o resultado líquido com as
+parcelas territoriais atuais previstas para a próxima virada de ano.
+O Incentivo ao Estudo oferece níveis baixo, médio e alto, com custo diário
+`Cb × Pe × 0,5`, `Cb × Pe × 2` ou `Cb × Pe × 12`, respectivamente. `Cb` é o
+salário líquido médio diário usado pelas leis municipais e `Pe` conta estudantes
+com matrícula em ciclo escolar ativo. Na transição anual, somente dependentes
+estudantes usam a taxa reduzida (6,3%, 2,7% ou 0%); não estudantes permanecem
+na taxa de 9%. A regra inclui grupos populacionais e moradores extraordinários.
+O custo diário é debitado da tesouraria municipal.
 Mudanças nas leis municipais não são aplicadas diretamente: são persistidas em
 `municipal_law_proposals` como uma proposta completa da configuração. Uma única
 proposta pode ficar com `status = 'voting'` por cidade. Ela recebe o voto inicial
@@ -181,14 +190,20 @@ e o painel de leis informam a proposta ativa, os votos, o período e o voto
 individual; a Assembleia mostra a tag verde/dourada “Lei em Votação”. Todos os
 jogadores autenticados podem consultar as leis pela Assembleia; somente o
 prefeito em exercício ou a conta Master pode apresentar propostas de alteração.
+A tesouraria paga `P × Cb × 100` ao enviar cada proposta, aprovada ou não; `P`
+é a população atual da cidade e `Cb` é o salário líquido médio diário usado
+pelas leis municipais. O custo é debitado na mesma transação que grava a
+proposta.
 A descrição da proposta compara as leis vigentes com `proposed_laws` e é
 publicada junto das cidades em `lawProposalSummary`; o mapa mundial renderiza
 a tag verde/dourada abaixo da etiqueta da Prefeitura enquanto houver proposta.
-Os movimentos financeiros diários das leis (imposto salarial, incentivos,
-Restrição Alimentar e Complementação de Renda) são persistidos por cidade em
-`municipal_law_finance_history` para exibição no Contábil da prefeitura; o
-histórico começa com a implantação desse registro e não é reconstruído para
-períodos anteriores.
+Os movimentos financeiros das leis (imposto salarial, incentivos, Restrição
+Alimentar, Complementação de Renda e Incentivo ao Estudo) são persistidos por
+cidade e dia em `municipal_law_finance_history`; a despesa de apresentação de
+propostas também é registrada no dia do envio. As colunas novas são adicionadas
+com `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` para bancos existentes. O Contábil
+agrega os movimentos e calcula o saldo líquido; o histórico começa com a
+implantação desse registro e não é reconstruído para períodos anteriores.
 No dia 7 de cada mês, às 03:00, o servidor primeiro aplica a
 variação populacional e depois redistribui moradores entre residências concluídas
 da mesma cidade pelo benefício associado. Uma alteração de aluguel recalcula
@@ -712,10 +727,13 @@ das cidades legíveis em tamanho fixo na tela.
 - **Leis** aparece na Assembleia para Master ou prefeito ativo. `GET` e `PUT`
   `/api/cities/:id/laws` limitam leitura e alteração ao administrador da cidade;
   o servidor valida todos os valores e limites alimentares contra a demanda-base.
-  Configurações e estados dos seis tipos de leis são gravados em
+  Configurações e estados das leis são gravados em
   `city_assemblies.municipal_laws`; o processamento diário aplica folha líquida,
-  transferências da conta municipal, limites de consumo e os dois modificadores
-  de bem-estar.
+  transferências da conta municipal, limites de consumo e modificadores de
+  bem-estar. A apresentação de proposta debita `P × Cb × 100` e registra a
+  despesa no histórico financeiro; o Incentivo ao Estudo cobra diariamente e
+  reduz apenas a promoção de dependentes matriculados. A rotina anual também
+  encerra as leis territoriais cujo prazo de quatro anos terminou.
 - `x-active-municipality` só é aceito quando o JWT pertence ao prefeito cujo
   mandato está em vigor para aquela cidade. Nas rotas de economia, o servidor
   mantém separadas a identidade humana autenticada e a conta efetiva: saldo,
@@ -1772,8 +1790,9 @@ de sucesso.
   inclui o patrimônio atual por cidade (empresa, estoque, carteira e tiles) e
   a cobrança anual mais recente.
 - `municipal_law_finance_history` guarda por cidade e dia os ganhos do imposto
-  sobre salários e os custos dos incentivos, da Restrição Alimentar e da
-  Complementação de Renda. No Contábil municipal, `GET /api/accounting` agrega
+  sobre salários, os custos dos incentivos, da Restrição Alimentar, da
+  Complementação de Renda e do Incentivo ao Estudo, além da apresentação de
+  propostas. No Contábil municipal, `GET /api/accounting` agrega
   esses movimentos para a semana selecionada, lista os últimos pagamentos
   anuais recebidos por contribuinte e projeta o rateio do próximo ano com os
   patrimônios, carteiras e lucros atuais.

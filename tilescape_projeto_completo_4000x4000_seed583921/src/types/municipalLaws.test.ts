@@ -9,10 +9,15 @@ import {
   getMunicipalFoodRestrictionDailyCost,
   getMunicipalIncomeSupplement,
   getMunicipalIncomeSupplementEstimate,
+  getMunicipalLawProposalCost,
+  getMunicipalStudyIncentiveDailyCost,
+  getMunicipalStudyPromotionRate,
   getMunicipalWorkplaceCategory,
   isMunicipalIncentiveEnabled,
   isMunicipalSalaryTaxEnabled,
+  expireMunicipalTerritorialLaws,
   parseMunicipalLaws,
+  prepareMunicipalLawPromulgation,
 } from './municipalLaws.js';
 import { BASIC_BASKET_PRODUCT_IDS } from './commerceDemand.js';
 
@@ -31,6 +36,8 @@ test('defaults all municipal laws to inactive and uses base demand as food minim
   assert.equal(laws.salaryTax.active, false);
   assert.equal(laws.territorialExemption.active, false);
   assert.equal(laws.territorialTaxExtra.active, false);
+  assert.equal(laws.studyIncentive.active, false);
+  assert.equal(laws.studyIncentive.level, 'low');
   assert.equal(laws.foodRestriction.maximumConsumptionPerPerson.rice, 0.5);
 });
 
@@ -40,10 +47,12 @@ test('accepts territorial laws and keeps old law JSON compatible', () => {
     active: true,
     threshold: 500,
     refundRate: 0.75,
+    expiresAtYear: null,
   };
   laws.territorialTaxExtra = {
     active: true,
     extraRate: 3,
+    expiresAtYear: null,
   };
 
   assert.deepEqual(parseMunicipalLaws(laws, baseDemand), laws);
@@ -54,6 +63,68 @@ test('accepts territorial laws and keeps old law JSON compatible', () => {
   const parsedOld = parseMunicipalLaws(oldLawJson, baseDemand);
   assert.equal(parsedOld?.territorialExemption.active, false);
   assert.equal(parsedOld?.territorialTaxExtra.active, false);
+});
+
+test('calculates study incentive costs and dependent promotion rates for each level', () => {
+  assert.ok(Math.abs(getMunicipalStudyPromotionRate('low') - 0.063) < 1e-12);
+  assert.ok(Math.abs(getMunicipalStudyPromotionRate('medium') - 0.027) < 1e-12);
+  assert.equal(getMunicipalStudyPromotionRate('high'), 0);
+  assert.equal(getMunicipalStudyIncentiveDailyCost(20, 10, 'low'), 100);
+  assert.equal(getMunicipalStudyIncentiveDailyCost(20, 10, 'medium'), 400);
+  assert.equal(getMunicipalStudyIncentiveDailyCost(20, 10, 'high'), 2_400);
+});
+
+test('charges proposal costs and expires territorial laws four years after promulgation', () => {
+  const current = createDefaultMunicipalLaws(baseDemand);
+  const proposed = createDefaultMunicipalLaws(baseDemand);
+  proposed.territorialExemption = {
+    active: true,
+    threshold: 500,
+    refundRate: 0.75,
+    expiresAtYear: null,
+  };
+  proposed.territorialTaxExtra = {
+    active: true,
+    extraRate: 1,
+    expiresAtYear: null,
+  };
+  assert.equal(getMunicipalLawProposalCost(10, 20), 20_000);
+
+  const promulgated = prepareMunicipalLawPromulgation(current, proposed, 1100);
+  assert.equal(promulgated.territorialExemption.expiresAtYear, 1104);
+  assert.equal(promulgated.territorialTaxExtra.expiresAtYear, 1104);
+  assert.equal(expireMunicipalTerritorialLaws(promulgated, 1103).territorialTaxExtra.active, true);
+  const expired = expireMunicipalTerritorialLaws(promulgated, 1104);
+  assert.equal(expired.territorialExemption.active, false);
+  assert.equal(expired.territorialTaxExtra.active, false);
+  assert.equal(expired.territorialExemption.expiresAtYear, null);
+});
+
+test('preserves a territorial law deadline for unrelated proposals and resets it after a law change', () => {
+  const defaults = createDefaultMunicipalLaws(baseDemand);
+  const active = prepareMunicipalLawPromulgation(defaults, {
+    ...defaults,
+    territorialExemption: {
+      active: true,
+      threshold: 500,
+      refundRate: 0.75,
+      expiresAtYear: null,
+    },
+  }, 1100);
+  const unrelatedChange = prepareMunicipalLawPromulgation(active, {
+    ...active,
+    industryIncentive: true,
+  }, 1101);
+  assert.equal(unrelatedChange.territorialExemption.expiresAtYear, 1104);
+
+  const changedTerms = prepareMunicipalLawPromulgation(active, {
+    ...active,
+    territorialExemption: {
+      ...active.territorialExemption,
+      threshold: 600,
+    },
+  }, 1101);
+  assert.equal(changedTerms.territorialExemption.expiresAtYear, 1105);
 });
 
 test('parses law settings only when food limits are at least the base demand', () => {
@@ -146,10 +217,12 @@ test('applies territorial exemption and extra taxation around the same threshold
     active: true,
     threshold: 100,
     refundRate: 0.5,
+    expiresAtYear: null,
   };
   laws.territorialTaxExtra = {
     active: true,
     extraRate: 1,
+    expiresAtYear: null,
   };
 
   assert.deepEqual(applyMunicipalTerritorialLaw(80, laws), {

@@ -23,6 +23,11 @@ export interface MunicipalIncomeEstimateHousehold {
 export interface MunicipalLawEstimateData {
   grossDailySalaryByCategory: Record<MunicipalTaxableCategory, number>;
   incomeSupplementHouseholds: MunicipalIncomeEstimateHousehold[];
+  averageNetDailySalary: number;
+  population: number;
+  studyingPopulation: number;
+  studyIncentiveDailyCost: number;
+  proposalPromulgationCost: number;
   foodRestrictionDailyCost: number;
   territorialExemptionRefundExpense: number;
   territorialTaxExtraRevenue: number;
@@ -38,6 +43,23 @@ export const MUNICIPAL_FOOD_RESTRICTION_COST_RATE = 0.05;
 export const MUNICIPAL_TERRITORIAL_EXEMPTION_MAX_THRESHOLD = 1_000_000_000_000;
 export const MUNICIPAL_TERRITORIAL_EXEMPTION_MAX_REFUND_RATE = 1;
 export const MUNICIPAL_TERRITORIAL_EXTRA_MAX_RATE = 3;
+export const MUNICIPAL_TERRITORIAL_LAW_DURATION_YEARS = 4;
+export const MUNICIPAL_LAW_PROPOSAL_COST_MULTIPLIER = 100;
+export const MUNICIPAL_DEPENDENT_PROMOTION_RATE = 0.09;
+
+export type MunicipalStudyIncentiveLevel = 'low' | 'medium' | 'high';
+
+const STUDY_PROMOTION_RATE_REDUCTION: Record<MunicipalStudyIncentiveLevel, number> = {
+  low: 0.3,
+  medium: 0.7,
+  high: 1,
+};
+
+const STUDY_INCENTIVE_DAILY_COST_MULTIPLIER: Record<MunicipalStudyIncentiveLevel, number> = {
+  low: 0.5,
+  medium: 2,
+  high: 12,
+};
 
 export function createZeroMunicipalCategoryAmounts(): Record<MunicipalTaxableCategory, number> {
   return {
@@ -68,10 +90,16 @@ export interface MunicipalLaws {
     active: boolean;
     threshold: number;
     refundRate: number;
+    expiresAtYear: number | null;
   };
   territorialTaxExtra: {
     active: boolean;
     extraRate: number;
+    expiresAtYear: number | null;
+  };
+  studyIncentive: {
+    active: boolean;
+    level: MunicipalStudyIncentiveLevel;
   };
 }
 
@@ -118,11 +146,14 @@ export function createDefaultMunicipalLaws(
       active: false,
       threshold: 0,
       refundRate: 0,
+      expiresAtYear: null,
     },
     territorialTaxExtra: {
       active: false,
       extraRate: 0,
+      expiresAtYear: null,
     },
+    studyIncentive: { active: false, level: 'low' },
   };
 }
 
@@ -143,6 +174,11 @@ export function parseMunicipalLaws(
   const territorialTaxExtra = isRecord(value.territorialTaxExtra)
     ? value.territorialTaxExtra
     : defaults.territorialTaxExtra;
+  const studyIncentive = value.studyIncentive === undefined
+    ? defaults.studyIncentive
+    : isRecord(value.studyIncentive)
+      ? value.studyIncentive
+      : null;
   if (
     !isRecord(incomeSupplement) ||
     typeof incomeSupplement.active !== 'boolean' ||
@@ -174,7 +210,20 @@ export function parseMunicipalLaws(
     typeof territorialTaxExtra.extraRate !== 'number' ||
     !Number.isFinite(territorialTaxExtra.extraRate) ||
     territorialTaxExtra.extraRate < 0 ||
-    territorialTaxExtra.extraRate > MUNICIPAL_TERRITORIAL_EXTRA_MAX_RATE
+    territorialTaxExtra.extraRate > MUNICIPAL_TERRITORIAL_EXTRA_MAX_RATE ||
+    (territorialExemption.expiresAtYear !== undefined &&
+      territorialExemption.expiresAtYear !== null &&
+      (typeof territorialExemption.expiresAtYear !== 'number' ||
+        !Number.isSafeInteger(territorialExemption.expiresAtYear) ||
+        territorialExemption.expiresAtYear < 1100)) ||
+    (territorialTaxExtra.expiresAtYear !== undefined &&
+      territorialTaxExtra.expiresAtYear !== null &&
+      (typeof territorialTaxExtra.expiresAtYear !== 'number' ||
+        !Number.isSafeInteger(territorialTaxExtra.expiresAtYear) ||
+        territorialTaxExtra.expiresAtYear < 1100)) ||
+    !studyIncentive ||
+    typeof studyIncentive.active !== 'boolean' ||
+    !['low', 'medium', 'high'].includes(String(studyIncentive.level))
   ) {
     return null;
   }
@@ -220,12 +269,136 @@ export function parseMunicipalLaws(
       active: territorialExemption.active,
       threshold: territorialExemption.threshold,
       refundRate: territorialExemption.refundRate,
+      expiresAtYear: typeof territorialExemption.expiresAtYear === 'number'
+        ? territorialExemption.expiresAtYear
+        : null,
     },
     territorialTaxExtra: {
       active: territorialTaxExtra.active,
       extraRate: territorialTaxExtra.extraRate,
+      expiresAtYear: typeof territorialTaxExtra.expiresAtYear === 'number'
+        ? territorialTaxExtra.expiresAtYear
+        : null,
+    },
+    studyIncentive: {
+      active: studyIncentive.active,
+      level: studyIncentive.level as MunicipalStudyIncentiveLevel,
     },
   };
+}
+
+export function getMunicipalStudyPromotionRate(
+  level: MunicipalStudyIncentiveLevel,
+): number {
+  return MUNICIPAL_DEPENDENT_PROMOTION_RATE * (1 - STUDY_PROMOTION_RATE_REDUCTION[level]);
+}
+
+export function getMunicipalStudyIncentiveDailyCost(
+  averageNetDailySalary: number,
+  studyingPopulation: number,
+  level: MunicipalStudyIncentiveLevel,
+): number {
+  if (
+    !Number.isFinite(averageNetDailySalary) ||
+    averageNetDailySalary < 0 ||
+    !Number.isSafeInteger(studyingPopulation) ||
+    studyingPopulation < 0
+  ) {
+    throw new RangeError('Os valores do Incentivo ao Estudo são inválidos.');
+  }
+  return roundCurrency(
+    averageNetDailySalary *
+      studyingPopulation *
+      STUDY_INCENTIVE_DAILY_COST_MULTIPLIER[level],
+  );
+}
+
+export function getMunicipalLawProposalCost(
+  population: number,
+  averageNetDailySalary: number,
+): number {
+  if (
+    !Number.isSafeInteger(population) ||
+    population < 0 ||
+    !Number.isFinite(averageNetDailySalary) ||
+    averageNetDailySalary < 0
+  ) {
+    throw new RangeError('Os valores do custo de promulgação são inválidos.');
+  }
+  const cost = population * averageNetDailySalary * MUNICIPAL_LAW_PROPOSAL_COST_MULTIPLIER;
+  if (!Number.isFinite(cost)) {
+    throw new RangeError('O custo de promulgação excede o limite numérico permitido.');
+  }
+  return roundCurrency(cost);
+}
+
+function sameTerritorialExemptionSettings(
+  first: MunicipalLaws['territorialExemption'],
+  second: MunicipalLaws['territorialExemption'],
+): boolean {
+  return first.active === second.active &&
+    first.threshold === second.threshold &&
+    first.refundRate === second.refundRate;
+}
+
+function sameTerritorialTaxExtraSettings(
+  first: MunicipalLaws['territorialTaxExtra'],
+  second: MunicipalLaws['territorialTaxExtra'],
+): boolean {
+  return first.active === second.active && first.extraRate === second.extraRate;
+}
+
+export function prepareMunicipalLawPromulgation(
+  current: MunicipalLaws,
+  proposed: MunicipalLaws,
+  year: number,
+): MunicipalLaws {
+  if (!Number.isSafeInteger(year) || year < 1100) {
+    throw new RangeError('O ano de promulgação é inválido.');
+  }
+  const next = structuredClone(proposed);
+  if (next.territorialExemption.active) {
+    next.territorialExemption.expiresAtYear =
+      sameTerritorialExemptionSettings(current.territorialExemption, next.territorialExemption)
+        ? current.territorialExemption.expiresAtYear ?? year + MUNICIPAL_TERRITORIAL_LAW_DURATION_YEARS
+        : year + MUNICIPAL_TERRITORIAL_LAW_DURATION_YEARS;
+  } else {
+    next.territorialExemption.expiresAtYear = null;
+  }
+  if (next.territorialTaxExtra.active) {
+    next.territorialTaxExtra.expiresAtYear =
+      sameTerritorialTaxExtraSettings(current.territorialTaxExtra, next.territorialTaxExtra)
+        ? current.territorialTaxExtra.expiresAtYear ?? year + MUNICIPAL_TERRITORIAL_LAW_DURATION_YEARS
+        : year + MUNICIPAL_TERRITORIAL_LAW_DURATION_YEARS;
+  } else {
+    next.territorialTaxExtra.expiresAtYear = null;
+  }
+  return next;
+}
+
+export function expireMunicipalTerritorialLaws(
+  laws: MunicipalLaws,
+  year: number,
+): MunicipalLaws {
+  if (!Number.isSafeInteger(year) || year < 1100) {
+    throw new RangeError('O ano de vigência das leis municipais é inválido.');
+  }
+  const next = structuredClone(laws);
+  for (const territorialLaw of [
+    next.territorialExemption,
+    next.territorialTaxExtra,
+  ]) {
+    if (!territorialLaw.active) {
+      territorialLaw.expiresAtYear = null;
+      continue;
+    }
+    territorialLaw.expiresAtYear ??= year + MUNICIPAL_TERRITORIAL_LAW_DURATION_YEARS;
+    if (territorialLaw.expiresAtYear <= year) {
+      territorialLaw.active = false;
+      territorialLaw.expiresAtYear = null;
+    }
+  }
+  return next;
 }
 
 export interface MunicipalTerritorialLawAdjustment {
@@ -318,6 +491,16 @@ export function describeMunicipalLawChanges(
       proposed.territorialTaxExtra.active
         ? `Alterar ou ativar Taxação Territorial Extra: ${(proposed.territorialTaxExtra.extraRate * 100).toFixed(0)}% acima do patamar`
         : 'Desativar Taxação Territorial Extra',
+    );
+  }
+  if (
+    current.studyIncentive.active !== proposed.studyIncentive.active ||
+    current.studyIncentive.level !== proposed.studyIncentive.level
+  ) {
+    changes.push(
+      proposed.studyIncentive.active
+        ? `Ativar Incentivo ao Estudo: nível ${proposed.studyIncentive.level}`
+        : 'Desativar Incentivo ao Estudo',
     );
   }
   return changes;

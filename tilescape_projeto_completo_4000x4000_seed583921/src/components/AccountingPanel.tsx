@@ -1188,6 +1188,16 @@ export default function AccountingPanel({
                         <small>Repasses pagos às residências</small>
                       </article>
                       <article>
+                        <span>Incentivo ao Estudo</span>
+                        <strong>{formatMoney(municipality.lawFinance.studyIncentiveExpense)}</strong>
+                        <small>Custo municipal diário</small>
+                      </article>
+                      <article>
+                        <span>Promulgação de propostas</span>
+                        <strong>{formatMoney(municipality.lawFinance.lawProposalExpense)}</strong>
+                        <small>Custos pagos ao apresentar propostas</small>
+                      </article>
+                      <article>
                         <span>Saldo líquido das leis</span>
                         <strong
                           className={

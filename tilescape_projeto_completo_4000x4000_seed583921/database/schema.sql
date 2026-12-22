@@ -92,8 +92,19 @@ CREATE TABLE IF NOT EXISTS municipal_law_finance_history (
     CHECK (food_restriction_expense >= 0),
   income_supplement_expense NUMERIC(20, 2) NOT NULL DEFAULT 0
     CHECK (income_supplement_expense >= 0),
+  study_incentive_expense NUMERIC(20, 2) NOT NULL DEFAULT 0
+    CHECK (study_incentive_expense >= 0),
+  law_proposal_expense NUMERIC(20, 2) NOT NULL DEFAULT 0
+    CHECK (law_proposal_expense >= 0),
   PRIMARY KEY (city_id, day)
 );
+
+ALTER TABLE municipal_law_finance_history
+  ADD COLUMN IF NOT EXISTS study_incentive_expense NUMERIC(20, 2) NOT NULL DEFAULT 0
+    CHECK (study_incentive_expense >= 0);
+ALTER TABLE municipal_law_finance_history
+  ADD COLUMN IF NOT EXISTS law_proposal_expense NUMERIC(20, 2) NOT NULL DEFAULT 0
+    CHECK (law_proposal_expense >= 0);
 
 CREATE TABLE IF NOT EXISTS municipal_candidates (
   id UUID PRIMARY KEY,

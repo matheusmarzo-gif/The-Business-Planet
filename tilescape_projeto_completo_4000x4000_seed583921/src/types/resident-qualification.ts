@@ -504,7 +504,12 @@ export function roundPopulationCount(
 export function transitionResidentGroups(
   groups: readonly ResidentGroup[],
   random: () => number = Math.random,
+  studyingDependentsByEducationLevel: ReadonlyMap<number, number> = new Map(),
+  studyingPromotionRate = 0.09,
 ): ResidentGroup[] {
+  if (!Number.isFinite(studyingPromotionRate) || studyingPromotionRate < 0 || studyingPromotionRate > 0.09) {
+    throw new RangeError('A taxa de promoção de estudantes é inválida.');
+  }
   const merged = new Map<string, ResidentGroup>();
   const add = (group: ResidentGroup) => {
     if (group.people <= 0) return;
@@ -529,7 +534,16 @@ export function transitionResidentGroups(
   for (const group of groups) {
     assertGroup(group);
     if (group.status === 'dependent') {
-      promotionCounts.set(group, roundPopulationCount(group.people, 0.09, random));
+      const studying = Math.min(
+        group.people,
+        studyingDependentsByEducationLevel.get(group.educationLevel) ?? 0,
+      );
+      const notStudying = group.people - studying;
+      const promoted = studying > 0
+        ? roundPopulationCount(studying, studyingPromotionRate, random) +
+          roundPopulationCount(notStudying, 0.09, random)
+        : roundPopulationCount(group.people, 0.09, random);
+      promotionCounts.set(group, promoted);
     }
   }
   for (const group of groups) {

@@ -8,6 +8,7 @@ import {
   MUNICIPAL_TERRITORIAL_EXEMPTION_MAX_THRESHOLD,
   MUNICIPAL_BUSINESS_INCENTIVE_RATE,
   MUNICIPAL_SALARY_TAX_RATE,
+  getMunicipalStudyIncentiveDailyCost,
   type MunicipalFoodProductId,
   type MunicipalLawEstimateData,
   type MunicipalLaws,
@@ -40,6 +41,7 @@ export interface MunicipalLawsPanelData {
   canEdit: boolean;
   baseDemandByProduct: Record<MunicipalFoodProductId, number>;
   treasuryBalance: number;
+  currentYear: number;
   estimates: MunicipalLawEstimateData;
   lawProposal: {
     id: string;
@@ -115,7 +117,7 @@ export default function MunicipalLawsPanel({
       setData(saved);
       setLaws(saved.laws);
       setNotice(saved.lawProposal
-        ? 'Mudança apresentada à Assembleia para votação por 1 ano.'
+        ? `Mudança apresentada à Assembleia para votação por 1 ano. C$ ${amountFormatter.format(saved.estimates.proposalPromulgationCost)} foram debitados da prefeitura, mesmo que a proposta seja rejeitada.`
         : 'Nenhuma mudança precisa ser submetida.');
     } catch (saveError) {
       setError(
@@ -194,6 +196,37 @@ export default function MunicipalLawsPanel({
         { refundExpense: 0, extraRevenue: 0 },
       )
     : { refundExpense: 0, extraRevenue: 0 };
+  const studyIncentiveDailyCost = laws && data && laws.studyIncentive.active
+    ? getMunicipalStudyIncentiveDailyCost(
+        data.estimates.averageNetDailySalary,
+        data.estimates.studyingPopulation,
+        laws.studyIncentive.level,
+      )
+    : 0;
+  const territorialLawCountdown = (
+    expiresAtYear: number | null,
+    active: boolean,
+    currentYear: number,
+  ) => {
+    if (!active) return null;
+    const effectiveExpiryYear = expiresAtYear ?? currentYear + 4;
+    const remainingYears = Math.max(0, effectiveExpiryYear - currentYear);
+    return `${remainingYears} ${remainingYears === 1 ? 'ano restante' : 'anos restantes'}`;
+  };
+  const territorialExemptionCountdown = data
+    ? territorialLawCountdown(
+        data.laws.territorialExemption.expiresAtYear,
+        data.laws.territorialExemption.active,
+        data.currentYear,
+      )
+    : null;
+  const territorialTaxExtraCountdown = data
+    ? territorialLawCountdown(
+        data.laws.territorialTaxExtra.expiresAtYear,
+        data.laws.territorialTaxExtra.active,
+        data.currentYear,
+      )
+    : null;
 
   return (
     <div
@@ -329,6 +362,11 @@ export default function MunicipalLawsPanel({
                     })}
                   />
                   Isenção Territorial
+                  {territorialExemptionCountdown && (
+                    <small className="municipal-law-duration">
+                      {territorialExemptionCountdown}
+                    </small>
+                  )}
                 </label>
               </legend>
               <p>
@@ -394,6 +432,11 @@ export default function MunicipalLawsPanel({
                     })}
                   />
                   Taxação Territorial Extra
+                  {territorialTaxExtraCountdown && (
+                    <small className="municipal-law-duration">
+                      {territorialTaxExtraCountdown}
+                    </small>
+                  )}
                 </label>
               </legend>
               <p>
@@ -472,6 +515,47 @@ export default function MunicipalLawsPanel({
                   </label>
                 ))}
               </div>
+            </fieldset>
+
+            <fieldset className="municipal-law-card">
+              <legend>Incentivo ao Estudo</legend>
+              <p>
+                Reduz a chance anual de dependentes que estudam se tornarem ativos.
+                Quem não está estudando continua com a taxa normal de 9%.
+              </p>
+              <div className="municipal-study-incentive-options">
+                {([
+                  ['off', 'Desativado'],
+                  ['low', 'Baixo · 6,3% · Cb × Pe / 2'],
+                  ['medium', 'Médio · 2,7% · Cb × 2 × Pe'],
+                  ['high', 'Alto · 0% · Cb × 12 × Pe'],
+                ] as const).map(([level, label]) => (
+                  <label className="municipal-law-toggle" key={level}>
+                    <input
+                      type="radio"
+                      name={`study-incentive-${cityId}`}
+                      checked={level === 'off'
+                        ? !laws.studyIncentive.active
+                        : laws.studyIncentive.active && laws.studyIncentive.level === level}
+                      disabled={!data.canEdit}
+                      onChange={() => setLaws({
+                        ...laws,
+                        studyIncentive: level === 'off'
+                          ? { ...laws.studyIncentive, active: false }
+                          : { active: true, level },
+                      })}
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+              <small className="municipal-law-estimate">
+                Cb = C$ {amountFormatter.format(data.estimates.averageNetDailySalary)} de
+                salário líquido médio diário; Pe = {data.estimates.studyingPopulation} estudantes.
+                Custo diário estimado para a opção atual: C$ {amountFormatter.format(
+                  studyIncentiveDailyCost,
+                )}. Redução para estudantes: 30%, 70% ou 100% da taxa-base de 9%.
+              </small>
             </fieldset>
 
             <fieldset className="municipal-law-card">
@@ -559,6 +643,11 @@ export default function MunicipalLawsPanel({
             </fieldset>
 
             <div className="municipal-laws-actions">
+              <p className="municipal-law-proposal-cost">
+                Custo ao apresentar qualquer proposta: C$ {amountFormatter.format(
+                  data.estimates.proposalPromulgationCost,
+                )} (P × Cb × 100). A prefeitura paga no envio, mesmo se a proposta for rejeitada.
+              </p>
               <button
                 className="auth-submit"
                 type="submit"

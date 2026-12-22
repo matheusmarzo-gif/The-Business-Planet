@@ -646,6 +646,7 @@ export async function initializeResidentPopulation(client: PoolClient): Promise<
 
 export async function transitionResidentPopulationForYear(
   client: PoolClient,
+  studyingPromotionRateByCity: ReadonlyMap<string, number> = new Map(),
 ): Promise<boolean> {
   const { rows: groupRows } = await client.query<ResidentGroupRow>(
     `SELECT population.residence_id, home.city_id, population.status,
@@ -667,6 +668,39 @@ export async function transitionResidentPopulationForYear(
     ...groupRows.map((group) => group.city_id),
     ...individualRows.map((person) => person.city_id),
   ])];
+  const studyingPopulationByCity = new Map<string, Map<number, number>>();
+  const studyingExtraordinaryResidentIds = new Set<string>();
+  if ([...studyingPromotionRateByCity.values()].some((rate) => rate < 0.09)) {
+    const { rows: studyingRows } = await client.query<{
+      city_id: string;
+      education_level: number;
+      source_key: string;
+      students: number;
+    }>(
+      `SELECT home.city_id, progress.education_level, progress.source_key,
+              SUM(progress.students)::int AS students
+       FROM school_student_progress progress
+       JOIN all_buildings home ON home.id = progress.residence_id
+       JOIN all_buildings school
+         ON school.id = progress.school_id
+        AND school.school_cycle_active = true
+       WHERE progress.school_id IS NOT NULL
+         AND home.status = 'completed'
+       GROUP BY home.city_id, progress.education_level, progress.source_key`,
+    );
+    for (const row of studyingRows) {
+      if (row.source_key.startsWith('person:')) {
+        studyingExtraordinaryResidentIds.add(row.source_key.slice('person:'.length));
+        continue;
+      }
+      const byEducationLevel = studyingPopulationByCity.get(row.city_id) ?? new Map<number, number>();
+      byEducationLevel.set(
+        row.education_level,
+        (byEducationLevel.get(row.education_level) ?? 0) + row.students,
+      );
+      studyingPopulationByCity.set(row.city_id, byEducationLevel);
+    }
+  }
   for (const cityId of cityIds) {
     const cityGroups = mergeResidentGroups(
       groupRows
@@ -678,7 +712,13 @@ export async function transitionResidentPopulationForYear(
           averageQualification: group.average_qualification,
         })),
     );
-    const transitionedGroups = transitionResidentGroups(cityGroups);
+    const promotionRate = studyingPromotionRateByCity.get(cityId) ?? 0.09;
+    const transitionedGroups = transitionResidentGroups(
+      cityGroups,
+      Math.random,
+      studyingPopulationByCity.get(cityId),
+      promotionRate,
+    );
     const { rows: residenceRows } = await client.query<{ id: string }>(
       `SELECT id FROM all_buildings
        WHERE city_id = $1 AND status = 'completed'
@@ -715,7 +755,10 @@ export async function transitionResidentPopulationForYear(
       let status = person.status;
       let educationLevel = person.education_level;
       let qualification = person.qualification;
-      if (status === 'dependent' && Math.random() < 0.09) {
+      const studyPromotionRate = studyingExtraordinaryResidentIds.has(person.id)
+        ? promotionRate
+        : 0.09;
+      if (status === 'dependent' && Math.random() < studyPromotionRate) {
         status = 'active';
       } else if (status === 'active' && Math.random() < 0.015) {
         status = 'dependent';

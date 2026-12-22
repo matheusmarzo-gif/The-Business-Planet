@@ -458,8 +458,10 @@ button { color: inherit; }
 .municipal-law-card { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 13px; border: 1px solid rgba(219,201,158,.16); border-radius: 9px; color: #bfc2b0; background: rgba(255,255,255,.025); }
 .municipal-law-card legend { padding: 0 5px; color: #ead9a6; font: 600 13px 'Manrope', sans-serif; }
 .municipal-law-card legend label, .municipal-law-toggle { display: flex; align-items: center; gap: 8px; }
+.municipal-law-duration { margin-left: auto; color: #b6c99c; font-size: 9px; font-weight: 500; white-space: nowrap; }
 .municipal-law-card p { margin: 0; color: #a6a897; font-size: 10px; line-height: 1.5; }
 .municipal-law-card input[type='checkbox'] { width: 15px; height: 15px; flex: 0 0 15px; margin: 0; accent-color: #c4a964; }
+.municipal-law-card input[type='radio'] { width: 15px; height: 15px; flex: 0 0 15px; margin: 0; accent-color: #c4a964; }
 .municipal-law-field { display: grid; gap: 6px; color: #c9c1ad; font-size: 10px; }
 .municipal-law-estimate-row { display: grid; gap: 4px; }
 .municipal-law-estimate { display: block; margin-left: 23px; color: #a6a897; font-size: 9px; line-height: 1.4; }
@@ -470,6 +472,8 @@ button { color: inherit; }
 .municipal-food-limits label { display: grid; grid-template-columns: 1fr 90px; align-items: center; gap: 5px 8px; color: #eee8d8; font-size: 10px; }
 .municipal-food-limits small { grid-column: 1 / -1; color: #929888; font-size: 9px; }
 .municipal-law-toggle { color: #eee8d8; font-size: 10px; line-height: 1.4; }
+.municipal-study-incentive-options { display: grid; gap: 7px; }
+.municipal-law-proposal-cost { margin: 0; color: #a6a897; font-size: 10px; line-height: 1.5; }
 .municipal-laws-actions { display: grid; gap: 8px; }
 .municipal-laws-actions .auth-submit, .municipal-laws-actions .auth-mode-toggle { width: 100%; margin: 0; }
 .municipal-laws-notice { color: #b8d7a8; }

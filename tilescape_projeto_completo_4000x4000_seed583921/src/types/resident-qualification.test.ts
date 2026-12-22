@@ -155,6 +155,26 @@ describe('resident qualification', () => {
     assert.ok(Math.abs(dependent.averageQualification - (91 * 3 + 15 * 5) / 106) < 1e-10);
   });
 
+  it('uses the reduced promotion rate only for dependent students', () => {
+    const result = transitionResidentGroups(
+      [
+        { status: 'dependent', educationLevel: 0, people: 100, averageQualification: 5 },
+        { status: 'dependent', educationLevel: 1, people: 100, averageQualification: 5 },
+      ],
+      () => 0.9,
+      new Map([[0, 100]]),
+      0.063,
+    );
+    const activeByEducation = new Map(
+      result
+        .filter((group) => group.status === 'active')
+        .map((group) => [group.educationLevel, group.people]),
+    );
+
+    assert.equal(activeByEducation.get(0), 6);
+    assert.equal(activeByEducation.get(1), 9);
+  });
+
   it('applies the extraordinary age-based mortality bands', () => {
     assert.equal(getExtraordinaryDeathRate(60), 0);
     assert.equal(getExtraordinaryDeathRate(61), 0.02);

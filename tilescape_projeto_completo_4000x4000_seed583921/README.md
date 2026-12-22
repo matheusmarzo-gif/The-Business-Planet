@@ -628,7 +628,17 @@ diário:
   Contribuintes cuja parcela do imposto territorial seja igual ou inferior ao
   patamar podem receber de volta o percentual configurado de até 100%. Contribuintes
   acima do patamar podem pagar uma alíquota extra de até 300% sobre essa parcela.
-  As duas opções podem ficar ativas ao mesmo tempo.
+  As duas opções podem ficar ativas ao mesmo tempo. Cada uma expira
+  automaticamente quatro anos de jogo após sua promulgação; o painel mostra o
+  tempo restante ao lado da lei.
+- **Incentivo ao Estudo** reduz a promoção anual de dependentes matriculados em
+  escolas com ciclo ativo. A opção **Baixo** custa `Cb × Pe / 2` por dia e reduz
+  em 30% a taxa-base de 9% (para 6,3%); **Médio** custa `Cb × 2 × Pe` e reduz
+  70% (para 2,7%); **Alto** custa `Cb × 12 × Pe` e reduz 100% (para 0%).
+  Dependentes que não estudam continuam com 9%, inclusive moradores
+  extraordinários. `Cb` é o salário líquido médio diário usado pelas leis
+  municipais e `Pe` é a quantidade de estudantes matriculados. A prefeitura
+  paga o custo diariamente.
 
 Toda alteração de lei, inclusive ativar, desativar ou mudar um fator de uma lei
 existente, é apresentada à Assembleia como uma proposta. Apenas uma proposta
@@ -653,6 +663,10 @@ moradores, salários e categorias selecionadas no formulário; o custo da
 complementação é exibido antes do limite imposto pelo saldo municipal. No painel
 de uma residência, passe o cursor sobre o bem-estar para ver os pontos de cada
 cesta e os efeitos das leis no último processamento diário.
+Apresentar qualquer proposta custa `P × Cb × 100`, debitado da tesouraria
+municipal no envio, mesmo que a Assembleia a rejeite. `P` é a população da cidade
+e `Cb` é o mesmo salário líquido médio diário. Os custos do Incentivo ao Estudo
+e das propostas também aparecem nas despesas municipais do Contábil.
 
 Use **Demolir** na barra inferior para abrir o painel à direita. Ele mostra um
 ícone por tipo de construção que você possui e a quantidade daquele tipo.

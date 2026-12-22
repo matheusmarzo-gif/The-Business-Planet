@@ -11,6 +11,7 @@ import {
   getMunicipalIncomeSupplementEstimate,
   getMunicipalLawProposalCost,
   getMunicipalStudyIncentiveDailyCost,
+  getMunicipalStudyIncentiveHouseholdIncome,
   getMunicipalStudyPromotionRate,
   getMunicipalWorkplaceCategory,
   isMunicipalIncentiveEnabled,
@@ -72,6 +73,17 @@ test('calculates study incentive costs and dependent promotion rates for each le
   assert.equal(getMunicipalStudyIncentiveDailyCost(20, 10, 'low'), 100);
   assert.equal(getMunicipalStudyIncentiveDailyCost(20, 10, 'medium'), 400);
   assert.equal(getMunicipalStudyIncentiveDailyCost(20, 10, 'high'), 2_400);
+});
+
+test('adds study benefits to household average income and counts all dependents as consumers', () => {
+  assert.deepEqual(
+    getMunicipalStudyIncentiveHouseholdIncome(40, 2, 4, 2, 100, 'low'),
+    { averageIncome: 30, consumers: 6 },
+  );
+  assert.deepEqual(
+    getMunicipalStudyIncentiveHouseholdIncome(40, 2, 4, 2, 100, 'medium'),
+    { averageIncome: 80, consumers: 6 },
+  );
 });
 
 test('charges proposal costs and expires territorial laws four years after promulgation', () => {

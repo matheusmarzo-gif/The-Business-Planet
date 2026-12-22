@@ -313,6 +313,48 @@ export function getMunicipalStudyIncentiveDailyCost(
   );
 }
 
+export function getMunicipalStudyIncentiveHouseholdIncome(
+  employedAverageIncome: number,
+  employedResidents: number,
+  dependentResidents: number,
+  studyingDependents: number,
+  averageNetDailySalary: number,
+  level: MunicipalStudyIncentiveLevel,
+): { averageIncome: number; consumers: number } {
+  if (
+    !Number.isFinite(employedAverageIncome) ||
+    employedAverageIncome < 0 ||
+    !Number.isFinite(averageNetDailySalary) ||
+    averageNetDailySalary < 0 ||
+    !Number.isSafeInteger(employedResidents) ||
+    employedResidents < 0 ||
+    !Number.isSafeInteger(dependentResidents) ||
+    dependentResidents < 0 ||
+    !Number.isSafeInteger(studyingDependents) ||
+    studyingDependents < 0 ||
+    studyingDependents > dependentResidents
+  ) {
+    throw new RangeError('Os valores de renda dos moradores são inválidos.');
+  }
+  const consumers = employedResidents + dependentResidents;
+  if (!Number.isSafeInteger(consumers)) {
+    throw new RangeError('A quantidade de consumidores excede o limite permitido.');
+  }
+  if (consumers === 0) {
+    return { averageIncome: employedAverageIncome, consumers };
+  }
+  const studyBenefit = getMunicipalStudyIncentiveDailyCost(
+    averageNetDailySalary,
+    studyingDependents,
+    level,
+  );
+  return {
+    averageIncome:
+      (employedAverageIncome * employedResidents + studyBenefit) / consumers,
+    consumers,
+  };
+}
+
 export function getMunicipalLawProposalCost(
   population: number,
   averageNetDailySalary: number,

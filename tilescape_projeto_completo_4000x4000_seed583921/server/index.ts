@@ -174,6 +174,7 @@ import {
   getMunicipalIncomeSupplement,
   getMunicipalLawProposalCost,
   getMunicipalStudyIncentiveDailyCost,
+  getMunicipalStudyIncentiveHouseholdIncome,
   getMunicipalStudyPromotionRate,
   getMunicipalWorkplaceCategory,
   isMunicipalIncentiveEnabled,
@@ -8402,22 +8403,66 @@ async function runDailyEmployment(): Promise<boolean> {
           (populationByCity.get(home.city_id) ?? 0) + home.occupants,
         );
       }
-      const { rows: studyingPopulationRows } = await client.query<{
-        city_id: string;
-        students: number;
-      }>(
-        `SELECT home.city_id, COALESCE(SUM(progress.students), 0)::int AS students
-         FROM school_student_progress progress
-         JOIN all_buildings home ON home.id = progress.residence_id
-         JOIN all_buildings school
-           ON school.id = progress.school_id
-          AND school.school_cycle_active = true
-         WHERE home.status = 'completed'
-         GROUP BY home.city_id`,
-      );
-      const studyingPopulationByCityId = new Map(
-        studyingPopulationRows.map((row) => [row.city_id, row.students]),
-      );
+      const studyIncentiveCityIds = [...municipalLawsByCityId]
+        .filter(([, laws]) => laws.studyIncentive.active)
+        .map(([cityId]) => cityId);
+      const studyingPopulationByCityId = new Map<string, number>();
+      const studyingDependentsByResidenceId = new Map<string, number>();
+      const dependentResidentsByResidenceId = new Map<string, number>();
+      if (studyIncentiveCityIds.length > 0) {
+        const { rows: studyingPopulationRows } = await client.query<{
+          city_id: string;
+          residence_id: string;
+          students: number;
+        }>(
+          `SELECT home.city_id, progress.residence_id,
+                  COALESCE(SUM(progress.students), 0)::int AS students
+           FROM school_student_progress progress
+           JOIN all_buildings home ON home.id = progress.residence_id
+           JOIN all_buildings school
+             ON school.id = progress.school_id
+            AND school.school_cycle_active = true
+           WHERE home.status = 'completed'
+             AND home.city_id = ANY($1::uuid[])
+           GROUP BY home.city_id, progress.residence_id`,
+          [studyIncentiveCityIds],
+        );
+        for (const row of studyingPopulationRows) {
+          studyingPopulationByCityId.set(
+            row.city_id,
+            (studyingPopulationByCityId.get(row.city_id) ?? 0) + row.students,
+          );
+          studyingDependentsByResidenceId.set(row.residence_id, row.students);
+        }
+        const { rows: dependentPopulationRows } = await client.query<{
+          residence_id: string;
+          dependents: number;
+        }>(
+          `SELECT residents.residence_id, SUM(residents.dependents)::int AS dependents
+           FROM (
+             SELECT population.residence_id, SUM(population.people)::int AS dependents
+             FROM resident_population_groups population
+             JOIN all_buildings home ON home.id = population.residence_id
+             WHERE population.status = 'dependent'
+               AND home.status = 'completed'
+               AND home.city_id = ANY($1::uuid[])
+             GROUP BY population.residence_id
+             UNION ALL
+             SELECT person.residence_id, COUNT(*)::int AS dependents
+             FROM extraordinary_residents person
+             JOIN all_buildings home ON home.id = person.residence_id
+             WHERE person.status = 'dependent'
+               AND home.status = 'completed'
+               AND home.city_id = ANY($1::uuid[])
+             GROUP BY person.residence_id
+           ) residents
+           GROUP BY residents.residence_id`,
+          [studyIncentiveCityIds],
+        );
+        for (const row of dependentPopulationRows) {
+          dependentResidentsByResidenceId.set(row.residence_id, row.dependents);
+        }
+      }
 
       const restrictionCostsByMunicipalAccount = new Map<string, number>();
       const restrictionCostsByCity = new Map<string, number>();
@@ -8581,13 +8626,31 @@ async function runDailyEmployment(): Promise<boolean> {
           ],
         );
       }
-      for (const [residenceId, supplement] of supplementByResidence) {
-        const consumers = employedResidents.get(residenceId) ?? 0;
-        if (consumers === 0) continue;
-        incomeByEmployedResident.set(
-          residenceId,
-          (incomeByEmployedResident.get(residenceId) ?? 0) + supplement / consumers,
-        );
+      const consumersByResidenceId = new Map<string, number>();
+      const consumptionIncomeByResidenceId = new Map<string, number>();
+      for (const home of completedHomes) {
+        const employed = employedResidents.get(home.id) ?? 0;
+        const laws = municipalLawsByCityId.get(home.city_id);
+        const studyIncentive = laws?.studyIncentive;
+        let consumers = employed;
+        let averageIncome = incomeByEmployedResident.get(home.id) ?? 0;
+        if (studyIncentive?.active) {
+          const studyIncome = getMunicipalStudyIncentiveHouseholdIncome(
+            averageIncome,
+            employed,
+            dependentResidentsByResidenceId.get(home.id) ?? 0,
+            studyingDependentsByResidenceId.get(home.id) ?? 0,
+            cityAverageIncomeById.get(home.city_id) ?? 0,
+            studyIncentive.level,
+          );
+          consumers = studyIncome.consumers;
+          averageIncome = studyIncome.averageIncome;
+        }
+        if (consumers > 0) {
+          averageIncome += (supplementByResidence.get(home.id) ?? 0) / consumers;
+        }
+        consumersByResidenceId.set(home.id, consumers);
+        consumptionIncomeByResidenceId.set(home.id, averageIncome);
       }
       if (supplementDebitsByMunicipalAccount.size > 0) changed = true;
 
@@ -8671,8 +8734,8 @@ async function runDailyEmployment(): Promise<boolean> {
           type: row.building_type,
           x: row.tile_x,
           y: row.tile_y,
-          consumers: employedResidents.get(row.id) ?? 0,
-          averageIncome: incomeByEmployedResident.get(row.id) ?? 0,
+          consumers: consumersByResidenceId.get(row.id) ?? 0,
+          averageIncome: consumptionIncomeByResidenceId.get(row.id) ?? 0,
           wellbeing: row.wellbeing,
         }));
       const populationByResidence = new Map(

@@ -638,7 +638,13 @@ diário:
   Dependentes que não estudam continuam com 9%, inclusive moradores
   extraordinários. `Cb` é o salário líquido médio diário usado pelas leis
   municipais e `Pe` é a quantidade de estudantes matriculados. A prefeitura
-  paga o custo diariamente.
+  paga o custo diariamente. Enquanto o incentivo está ativo, todos os
+  dependentes entram na contagem de consumidores da residência; somente os
+  dependentes matriculados em turma ativa recebem renda diária, igual ao custo
+  unitário do benefício do nível escolhido (`0,5 × Cb`, `2 × Cb` ou `12 × Cb`).
+  A renda média para o consumo divide a renda dos empregados mais esses
+  benefícios pelo total de empregados e dependentes. Com a lei desligada,
+  permanece a contagem atual, apenas de empregados.
 
 Toda alteração de lei, inclusive ativar, desativar ou mudar um fator de uma lei
 existente, é apresentada à Assembleia como uma proposta. Apenas uma proposta

@@ -8408,7 +8408,6 @@ async function runDailyEmployment(): Promise<boolean> {
         .map(([cityId]) => cityId);
       const studyingPopulationByCityId = new Map<string, number>();
       const studyingDependentsByResidenceId = new Map<string, number>();
-      const dependentResidentsByResidenceId = new Map<string, number>();
       if (studyIncentiveCityIds.length > 0) {
         const { rows: studyingPopulationRows } = await client.query<{
           city_id: string;
@@ -8433,34 +8432,6 @@ async function runDailyEmployment(): Promise<boolean> {
             (studyingPopulationByCityId.get(row.city_id) ?? 0) + row.students,
           );
           studyingDependentsByResidenceId.set(row.residence_id, row.students);
-        }
-        const { rows: dependentPopulationRows } = await client.query<{
-          residence_id: string;
-          dependents: number;
-        }>(
-          `SELECT residents.residence_id, SUM(residents.dependents)::int AS dependents
-           FROM (
-             SELECT population.residence_id, SUM(population.people)::int AS dependents
-             FROM resident_population_groups population
-             JOIN all_buildings home ON home.id = population.residence_id
-             WHERE population.status = 'dependent'
-               AND home.status = 'completed'
-               AND home.city_id = ANY($1::uuid[])
-             GROUP BY population.residence_id
-             UNION ALL
-             SELECT person.residence_id, COUNT(*)::int AS dependents
-             FROM extraordinary_residents person
-             JOIN all_buildings home ON home.id = person.residence_id
-             WHERE person.status = 'dependent'
-               AND home.status = 'completed'
-               AND home.city_id = ANY($1::uuid[])
-             GROUP BY person.residence_id
-           ) residents
-           GROUP BY residents.residence_id`,
-          [studyIncentiveCityIds],
-        );
-        for (const row of dependentPopulationRows) {
-          dependentResidentsByResidenceId.set(row.residence_id, row.dependents);
         }
       }
 
@@ -8638,7 +8609,6 @@ async function runDailyEmployment(): Promise<boolean> {
           const studyIncome = getMunicipalStudyIncentiveHouseholdIncome(
             averageIncome,
             employed,
-            dependentResidentsByResidenceId.get(home.id) ?? 0,
             studyingDependentsByResidenceId.get(home.id) ?? 0,
             cityAverageIncomeById.get(home.city_id) ?? 0,
             studyIncentive.level,

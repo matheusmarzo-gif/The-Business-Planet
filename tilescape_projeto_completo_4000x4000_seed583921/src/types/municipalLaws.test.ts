@@ -75,14 +75,14 @@ test('calculates study incentive costs and dependent promotion rates for each le
   assert.equal(getMunicipalStudyIncentiveDailyCost(20, 10, 'high'), 2_400);
 });
 
-test('adds study benefits to household average income and counts all dependents as consumers', () => {
+test('adds study benefits and counts only enrolled dependents as consumers', () => {
   assert.deepEqual(
-    getMunicipalStudyIncentiveHouseholdIncome(40, 2, 4, 2, 100, 'low'),
-    { averageIncome: 30, consumers: 6 },
+    getMunicipalStudyIncentiveHouseholdIncome(40, 2, 2, 100, 'low'),
+    { averageIncome: 45, consumers: 4 },
   );
   assert.deepEqual(
-    getMunicipalStudyIncentiveHouseholdIncome(40, 2, 4, 2, 100, 'medium'),
-    { averageIncome: 80, consumers: 6 },
+    getMunicipalStudyIncentiveHouseholdIncome(40, 2, 2, 100, 'medium'),
+    { averageIncome: 120, consumers: 4 },
   );
 });
 

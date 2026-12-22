@@ -177,11 +177,11 @@ com matrícula em ciclo escolar ativo. Na transição anual, somente dependentes
 estudantes usam a taxa reduzida (6,3%, 2,7% ou 0%); não estudantes permanecem
 na taxa de 9%. A regra inclui grupos populacionais e moradores extraordinários.
 O custo diário é debitado da tesouraria municipal. Durante o consumo, quando a
-lei está ativa, todos os dependentes da residência entram na contagem de
-consumidores, mas somente dependentes matriculados em turma ativa recebem renda
-diária igual ao custo unitário do benefício do nível (`0,5 × Cb`, `2 × Cb` ou
-`12 × Cb`). A média passada à simulação é
-`(renda dos empregados + benefícios dos dependentes estudantes) / (empregados + dependentes)`;
+lei está ativa, somente dependentes matriculados em turma ativa entram na
+contagem de consumidores e recebem renda diária igual ao custo unitário do
+benefício do nível (`0,5 × Cb`, `2 × Cb` ou `12 × Cb`). A média passada à
+simulação é
+`(renda dos empregados + benefícios dos dependentes estudantes) / (empregados + dependentes estudantes)`;
 com a lei desligada, permanecem a renda média e a contagem atuais, somente dos
 empregados. O cálculo usa os grupos populacionais e moradores extraordinários.
 Mudanças nas leis municipais não são aplicadas diretamente: são persistidas em

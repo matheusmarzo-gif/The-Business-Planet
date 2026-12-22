@@ -316,7 +316,6 @@ export function getMunicipalStudyIncentiveDailyCost(
 export function getMunicipalStudyIncentiveHouseholdIncome(
   employedAverageIncome: number,
   employedResidents: number,
-  dependentResidents: number,
   studyingDependents: number,
   averageNetDailySalary: number,
   level: MunicipalStudyIncentiveLevel,
@@ -328,15 +327,12 @@ export function getMunicipalStudyIncentiveHouseholdIncome(
     averageNetDailySalary < 0 ||
     !Number.isSafeInteger(employedResidents) ||
     employedResidents < 0 ||
-    !Number.isSafeInteger(dependentResidents) ||
-    dependentResidents < 0 ||
     !Number.isSafeInteger(studyingDependents) ||
-    studyingDependents < 0 ||
-    studyingDependents > dependentResidents
+    studyingDependents < 0
   ) {
     throw new RangeError('Os valores de renda dos moradores são inválidos.');
   }
-  const consumers = employedResidents + dependentResidents;
+  const consumers = employedResidents + studyingDependents;
   if (!Number.isSafeInteger(consumers)) {
     throw new RangeError('A quantidade de consumidores excede o limite permitido.');
   }

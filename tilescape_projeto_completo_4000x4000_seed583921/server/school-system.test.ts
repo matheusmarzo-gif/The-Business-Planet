@@ -170,6 +170,153 @@ test('school processing binds the school id when writing daily history', async (
   assert.deepEqual(teacherQuery.values?.[3], [extraordinaryTeacherId]);
 });
 
+test('School IV graduates aggregate and extraordinary residents as active', async () => {
+  const schoolId = '00000000-0000-0000-0000-000000000011';
+  const cityId = '00000000-0000-0000-0000-000000000012';
+  const studentResidenceId = '00000000-0000-0000-0000-000000000013';
+  const teacherResidenceId = '00000000-0000-0000-0000-000000000014';
+  const individualId = '00000000-0000-0000-0000-000000000015';
+  const queries: { sql: string; values: unknown[] | undefined }[] = [];
+  const client = {
+    query: async (sql: string, values?: unknown[]) => {
+      queries.push({ sql, values });
+      const normalizedSql = sql.replace(/\s+/g, ' ').toLowerCase();
+      if (normalizedSql.includes('from job_assignments')) {
+        return {
+          rows: [{
+            workplace_id: schoolId,
+            residence_id: teacherResidenceId,
+            count: 1,
+          }],
+        };
+      }
+      if (normalizedSql.includes('from resident_population_groups population')) {
+        return {
+          rows: [{
+            residence_id: studentResidenceId,
+            city_id: cityId,
+            building_type: 'house_poor1',
+            tile_x: 0,
+            tile_y: 0,
+            education_level: 3,
+            people: 10,
+            average_qualification: 40,
+          }],
+        };
+      }
+      if (
+        normalizedSql.includes('from extraordinary_residents person') ||
+        normalizedSql.includes('from extraordinary_residents')
+      ) {
+        return {
+          rows: [{
+            id: individualId,
+            residence_id: studentResidenceId,
+            city_id: cityId,
+            building_type: 'house_poor1',
+            tile_x: 0,
+            tile_y: 0,
+            education_level: 3,
+            qualification: 80,
+          }],
+        };
+      }
+      if (normalizedSql.startsWith('select id, source_key, residence_id, school_id')) {
+        return {
+          rows: [
+            {
+              id: '00000000-0000-0000-0000-000000000016',
+              source_key: `group:${studentResidenceId}:3`,
+              residence_id: studentResidenceId,
+              school_id: schoolId,
+              education_level: 3,
+              students: 10,
+              average_qualification: 40,
+              class_index: 0,
+              teacher_qualification: 500,
+            },
+            {
+              id: '00000000-0000-0000-0000-000000000017',
+              source_key: `person:${individualId}`,
+              residence_id: studentResidenceId,
+              school_id: schoolId,
+              education_level: 3,
+              students: 1,
+              average_qualification: 80,
+              class_index: 0,
+              teacher_qualification: 500,
+            },
+          ],
+        };
+      }
+      if (
+        normalizedSql.startsWith('select school_id, class_index') &&
+        normalizedSql.includes('from school_cycle_class_progress')
+      ) {
+        return {
+          rows: [{
+            school_id: schoolId,
+            class_index: 0,
+            cycle_started_at: '2020-12-01',
+            progress_months: 72,
+            elapsed_days: 10,
+            student_days: 100,
+            accumulated_person_qa: 100,
+            last_processed_day: '2026-11-30',
+          }],
+        };
+      }
+      return { rows: [] };
+    },
+  } as unknown as PoolClient;
+
+  await runSchoolSystem(client, {
+    day: '2026-12-01',
+    schools: [{
+      id: schoolId,
+      cityId,
+      ownerId: 'owner',
+      type: 'school_iv',
+      x: 0,
+      y: 0,
+      price: 25,
+      classSize: 10,
+      minimumStudentQualification: 0,
+      cycleActive: true,
+      classCount: 1,
+    }],
+    residences: [{
+      id: studentResidenceId,
+      cityId,
+      type: 'house_poor1',
+      x: 0,
+      y: 0,
+      averageIncome: 1_000,
+    }],
+    demandByProduct: new Map(CONSUMPTION_PRODUCT_IDS.map((id) => [id, 1])),
+    averagePrices: new Map(CONSUMPTION_PRODUCT_IDS.map((id) => [id, 10])),
+    shops: [],
+    history: [],
+  });
+
+  const groupGraduation = queries.find(({ sql, values }) =>
+    sql.replace(/\s+/g, ' ').toLowerCase()
+      .startsWith('insert into resident_population_groups') &&
+    values?.[1] === 4,
+  );
+  assert.ok(groupGraduation);
+  assert.equal(groupGraduation.values?.[4], 'active');
+
+  const individualGraduation = queries.find(({ sql, values }) =>
+    sql.replace(/\s+/g, ' ').toLowerCase()
+      .startsWith('update extraordinary_residents') &&
+    values?.[0] === individualId,
+  );
+  assert.ok(individualGraduation);
+  assert.equal(individualGraduation.values?.[1], 4);
+  assert.equal(individualGraduation.values?.[3], 'active');
+});
+
 test('a completed class graduates its historical average size and restarts enrollment', async () => {
   const schoolId = '00000000-0000-0000-0000-000000000001';
   const cityId = '00000000-0000-0000-0000-000000000002';

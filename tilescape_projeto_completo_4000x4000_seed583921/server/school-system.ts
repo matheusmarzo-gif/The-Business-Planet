@@ -531,12 +531,14 @@ async function graduateStudents(
       if (source.individualId) {
         await client.query(
           `UPDATE extraordinary_residents
-           SET education_level = $2, qualification = $3
+           SET education_level = $2, qualification = $3,
+               status = $4
            WHERE id = $1 AND status = 'dependent'`,
           [
             source.individualId,
             source.educationLevel + 1,
             graduatedQualification,
+            source.educationLevel === 3 ? 'active' : 'dependent',
           ],
         );
         continue;
@@ -583,7 +585,7 @@ async function graduateStudents(
     await client.query(
       `INSERT INTO resident_population_groups
          (residence_id, status, education_level, people, average_qualification)
-       VALUES ($1, 'dependent', $2, $3, $4)
+       VALUES ($1, $5, $2, $3, $4)
        ON CONFLICT (residence_id, status, education_level)
        DO UPDATE SET
          average_qualification =
@@ -596,6 +598,7 @@ async function graduateStudents(
         source.educationLevel + 1,
         students,
         graduatedQualification,
+        source.educationLevel === 3 ? 'active' : 'dependent',
       ],
     );
   }

@@ -230,6 +230,8 @@ quantidade de alunos presentes. A turma registra a QA já adquirida e o tamanho
 médio dos alunos ao longo do ciclo. Ao concluir, gradua até o tamanho médio
 histórico (arredondado e limitado aos alunos atuais), aplica a QA acumulada por
 pessoa e procura novos alunos para o próximo ciclo.
+Quem conclui a Escola IV passa automaticamente para a classe ativa da
+população, inclusive quando é um morador extraordinário.
 Interromper o ciclo apaga o progresso em andamento e libera novamente essas
 configurações.
 Turmas que já estavam em andamento mantêm seus alunos, mas iniciam um novo

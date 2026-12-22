@@ -254,6 +254,9 @@ a QA já adquirida é o primeiro valor dividido pelo tamanho médio da turma
 (alunos-dia / dias decorridos). Ao concluir, a turma gradua até o tamanho médio
 histórico arredondado, limitado aos alunos atuais, distribui as graduações
 proporcionalmente entre as coortes presentes e aplica a QA acumulada por pessoa.
+Ao concluir a Escola IV, os graduados passam automaticamente para o status
+ativo. Essa promoção vale tanto para grupos agregados quanto para moradores
+extraordinários individuais.
 A turma é reiniciada e busca alunos para novo ciclo. Interromper o ciclo apaga
 as coortes em andamento, liberando os alunos para nova matrícula sem reverter
 graduações já concluídas. `school_cycle_teachers` registra a QA do professor por

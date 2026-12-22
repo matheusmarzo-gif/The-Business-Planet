@@ -1,0 +1,373 @@
+VALDORA: CRONICAS DE UM REINO
+Apresentacao do jogo e guia de mecanicas para comunicacao publica
+==================================================================
+
+OBJETIVO DESTE DOCUMENTO
+------------------------
+Este texto resume os elementos centrais de Valdora em linguagem acessivel e
+modular. Pode servir como base para um futuro site, pagina de apresentacao,
+materiais de divulgacao e perguntas frequentes.
+
+As descricoes abaixo explicam sistemas existentes no jogo. Evite prometer
+recursos, datas, recompensas ou modos que nao estejam descritos aqui ou
+confirmados pela equipe.
+
+
+RESUMO EM UMA FRASE
+-------------------
+Valdora e um jogo de estrategia e simulacao medieval em mundo compartilhado,
+no qual cada jogador desenvolve negocios e construcoes, emprega moradores e
+participa da economia e da vida das cidades.
+
+
+APRESENTACAO CURTA
+------------------
+Explore um vasto mapa, escolha onde investir e transforme recursos em uma
+economia em movimento. Em Valdora, voce pode construir moradias, fazendas,
+oficinas, lojas e industrias, organizar trabalhadores, produzir e vender
+mercadorias e acompanhar o crescimento das cidades.
+
+O mundo continua compartilhado com outros jogadores. Suas decisoes de
+localizacao, salarios, precos, estoques e producao influenciam o desempenho de
+suas construcoes e as oportunidades ao redor. Cada cidade tambem tem moradores,
+escolas e uma administracao municipal que afetam a forma como a comunidade se
+desenvolve.
+
+
+O QUE E VALDORA
+---------------
+Valdora: Cronicas de um Reino e um jogo de estrategia e simulacao economica
+medieval jogado no navegador. Os jogadores exploram um mundo amplo, escolhem
+onde estabelecer suas construcoes e desenvolvem atividades que se conectam:
+moradia, trabalho, producao, armazenamento, comercio, educacao e governanca
+municipal.
+
+Em vez de controlar um heroi em combate, o jogador administra uma parte viva do
+mundo: planeja construcoes, abre vagas de trabalho, coordena a cadeia de
+suprimentos e acompanha a populacao e os resultados das cidades. O foco esta
+nas escolhas economicas, no planejamento espacial e na evolucao de um mundo
+compartilhado.
+
+
+PILARES DA EXPERIENCIA
+----------------------
+
+1. Construir com planejamento
+   Cada edificio precisa de um local adequado. Zonas municipais, terreno,
+   espaco ocupado e acesso por estrada determinam onde uma construcao pode ser
+   iniciada. A posicao tambem pode aproximar uma atividade de trabalhadores,
+   fornecedores, clientes ou armazens.
+
+2. Gerir trabalhadores
+   Cada atividade pode oferecer vagas, definir salarios e organizar jornadas.
+   A contratacao e influenciada por fatores como distancia, salario, vagas
+   disponiveis e atratividade das oportunidades. Os funcionarios geram a mao de
+   obra que impulsiona construcao, producao e operacao.
+
+3. Criar uma economia conectada
+   Materias-primas, produtos, armazens, transportes e lojas formam cadeias
+   economicas. O jogador decide o que produzir, onde guardar e como colocar
+   mercadorias a venda.
+
+4. Desenvolver cidades habitadas
+   As cidades tem residencias, moradores ativos e dependentes, emprego,
+   necessidades de consumo e crescimento populacional. Bem-estar, vagas,
+   moradias e oportunidades de trabalho influenciam seu desenvolvimento.
+
+5. Aprender e se especializar
+   Escolas oferecem ciclos de ensino para moradores dependentes. A educacao
+   aumenta a qualificacao e pode abrir novas possibilidades para os moradores.
+   Concluir a Escola IV transforma automaticamente o graduado em morador ativo.
+
+6. Viver em um mundo compartilhado
+   O mundo e persistente e pode ser explorado por diversos jogadores. Eles
+   podem desenvolver atividades em diferentes cidades e competir ou coexistir
+   dentro da economia regional.
+
+
+COMO COMECAR
+------------
+Ao entrar no mundo, o jogador pode seguir um tutorial interativo que apresenta
+os controles e os primeiros passos de desenvolvimento. O guia ajuda a conhecer
+o mapa, as estradas, o armazem, as residencias, a producao rural e o comercio.
+O tutorial pode ser pausado, retomado ou dispensado.
+
+Um fluxo inicial tipico e:
+
+1. Explorar o mapa e conhecer uma cidade.
+2. Planejar o espaco e conectar as areas por estradas.
+3. Estabelecer um armazem e residencias ou atividades rurais.
+4. Oferecer empregos e aguardar a contratacao de trabalhadores.
+5. Construir uma atividade produtiva ou comercial.
+6. Conectar a producao a um armazem e acompanhar estoques e resultados.
+7. Expandir a operacao conforme as necessidades e oportunidades da cidade.
+
+Este fluxo e apenas um exemplo. O jogador pode adaptar sua estrategia as
+condicoes do mapa, a economia local e seus objetivos.
+
+
+O MUNDO E AS CIDADES
+--------------------
+O mapa de Valdora e um grande mundo procedural dividido em tiles, com biomas,
+terrenos e cidades. O jogador pode navegar pelo mapa, aproximar e afastar a
+camera e consultar informacoes do terreno.
+
+As cidades possuem areas urbanas e rurais. As regras locais orientam quais
+construcoes podem ser posicionadas em cada zona. Estradas conectam edificios e
+sao parte importante do planejamento: uma boa rede facilita a implantacao das
+construcoes e a logistica entre produtores e armazens.
+
+O mapa e compartilhado. Construcoes, estradas, cidades e atualizacoes do mundo
+sao sincronizadas para que os jogadores vejam o estado atual do reino.
+
+
+CONSTRUCOES E ATIVIDADES
+------------------------
+O catalogo organiza as construcoes por atividade:
+
+- Residencias: abrigam os moradores e possuem capacidades diferentes.
+- Fazendas: cultivam produtos ou criam animais, com ciclos proprios.
+- Recursos: extraem materias-primas do terreno.
+- Construcoes artesanais: transformam materiais em produtos manufaturados.
+- Industrias: processam insumos e ampliam a producao e o armazenamento.
+- Comercio: lojas oferecem produtos aos consumidores da cidade.
+- Prefeitura: inclui escolas, estradas e estruturas ligadas a administracao.
+
+As construcoes podem exigir materiais, mao de obra e tempo de trabalho. O dono
+define parametros operacionais, como funcionarios desejados e salario; em
+atividades comerciais ou escolares, tambem pode definir o preco correspondente.
+As opcoes variam de acordo com o tipo de edificio.
+
+O planejamento importa: uma construcao pode precisar de uma zona especifica,
+estrada, insumos, estoque disponivel ou ligacao a um armazem. Antes de expandir,
+vale considerar se a cidade tem trabalhadores, materiais e demanda suficientes.
+
+
+TRABALHO E WORK POINTS
+----------------------
+Os moradores ativos podem trabalhar em construcoes com vagas. O dono organiza
+quantos funcionarios deseja, define salarios e, em algumas atividades, pode
+usar uma meta diaria de producao ou de Work Points.
+
+Work Points sao a unidade de trabalho usada pelo jogo para representar o esforco
+aplicado em uma construcao, producao ou transporte. A quantidade gerada depende
+da equipe e de fatores como jornada, saude e tecnica dos trabalhadores. Obras
+avancam conforme recebem trabalho; atividades concluidas usam esse trabalho
+para produzir ou executar suas operacoes.
+
+A contratacao depende das vagas e da atratividade das ofertas na regiao. Salario,
+distancia e caracteristicas do posto influenciam a distribuicao dos trabalhadores.
+Por isso, abrir vagas nao garante que todos os postos serao preenchidos
+imediatamente.
+
+
+PRODUCAO E CADEIAS DE SUPRIMENTOS
+---------------------------------
+Muitas atividades transformam recursos em mercadorias. Fazendas produzem
+alimentos e outros insumos; extracoes fornecem materiais; oficinas e industrias
+processam produtos para outras etapas da economia.
+
+Uma cadeia de producao pode envolver:
+
+Materia-prima -> Armazenamento -> Transformacao -> Loja ou outra industria
+
+Cada receita pode exigir insumos, mao de obra, espaco no estoque e Work Points.
+Algumas producoes operam em lotes e podem produzir unidades adicionais de forma
+probabilistica. O estoque disponivel limita o que pode ser produzido e
+transportado.
+
+O jogador pode ajustar a producao manualmente ou, em atividades compativeis,
+usar metas automaticas que consideram insumos e espaco de armazenamento. A
+automacao ajuda a manter a operacao alinhada aos recursos que realmente estao
+disponiveis.
+
+
+ARMAZENS, SILOS E LOGISTICA
+---------------------------
+Armazens e silos guardam produtos e participam do transporte entre construcoes.
+Produtores e lojas podem se conectar a depositos elegiveis para movimentar
+mercadorias e suprimentos.
+
+O jogador pode acompanhar estoques, definir limites desejados e configurar
+ordens de compra ou venda conforme o tipo de armazenamento. A logistica tambem
+usa capacidade fisica e trabalho: distancia, espaco livre, quantidade de
+produtos e Work Points disponiveis podem limitar uma transferencia.
+
+Uma rede bem planejada ajuda a evitar que uma fabrica pare por falta de insumos
+ou que a producao fique bloqueada por falta de espaco.
+
+
+COMERCIO E ECONOMIA
+-------------------
+Lojas vendem produtos aos moradores empregados da regiao, respeitando a oferta
+disponivel, o estoque e a capacidade de venda. Os proprietarios definem precos
+e acompanham vendas, receitas, custos, salarios e historicos.
+
+A competicao entre lojas considera fatores como produto, distancia, oferta,
+preco e beneficio associado. A procura local e distribuida entre os
+estabelecimentos elegiveis; por isso, abrir uma loja pode ser uma oportunidade,
+mas seu resultado depende da economia e da concorrencia ao redor.
+
+O jogo oferece relatorios contabeis para acompanhar resultados por cidade e por
+tipo de atividade. Eles ajudam a comparar receitas e despesas, verificar
+estoques e avaliar a operacao antes de fazer novos investimentos.
+
+
+MORADORES, RESIDENCIAS E CRESCIMENTO
+------------------------------------
+As residencias abrigam a populacao da cidade e podem variar em capacidade e
+atratividade. Os moradores sao organizados em grupos conforme seu status,
+escolaridade e qualificacao; alguns moradores extraordinarios possuem dados
+individuais.
+
+Moradores ativos podem ocupar empregos. Dependentes podem frequentar escolas
+adequadas ao nivel que ja concluiram. As residencias tambem participam da
+economia local por meio de renda, consumo, aluguel e bem-estar.
+
+A populacao pode crescer quando ha espaco habitacional e oportunidades de
+trabalho. Em determinadas condicoes economicas, tambem pode diminuir e migrar.
+Quando a cidade possui capacidade livre, os moradores podem ser redistribuidos
+entre residencias, priorizando casas com maior beneficio associado.
+
+O bem-estar residencial reflete o atendimento das necessidades de consumo ao
+longo do tempo. Uma populacao com melhor bem-estar pode contribuir para maior
+tecnica dos trabalhadores e para o desenvolvimento da cidade.
+
+
+ESCOLAS E EDUCACAO
+------------------
+Valdora possui quatro niveis de escola. Cada uma recebe dependentes que
+concluiram o nivel anterior:
+
+- Escola I: moradores sem escolaridade.
+- Escola II: graduados da Escola I.
+- Escola III: graduados da Escola II.
+- Escola IV: graduados da Escola III.
+
+O proprietario configura o tamanho das turmas, criterios de qualificacao,
+professores e diaria. As matriculas consideram vagas com professor e fatores
+como qualificacao minima, custo, renda, distancia e atratividade da escola.
+
+O ensino ocorre em ciclos. O progresso acumula ao longo do tempo, e a
+qualificacao adquirida depende de fatores como a escola, a qualificacao do
+professor, a dos alunos e o tamanho da turma. Ao concluir o ciclo, os alunos
+graduam e recebem o progresso acumulado. Quem conclui a Escola IV passa
+automaticamente para a classe ativa da populacao, inclusive moradores
+extraordinarios.
+
+
+GOVERNANCA MUNICIPAL
+--------------------
+As cidades possuem uma administracao municipal e podem ter um prefeito em
+exercicio. A prefeitura tem funcoes de gestao local, como definir parametros
+municipais e propor mudancas nas leis da cidade.
+
+As leis podem influenciar aspectos economicos, como incentivos a setores,
+tributacao, consumo e complementacao de renda. Propostas de alteracao podem ser
+submetidas a votacao, com participacao de eleitores elegiveis. Assim, a
+administracao municipal pode afetar as condicoes em que moradores e negocios
+operam.
+
+
+DECISOES E ESTRATEGIA
+---------------------
+O jogo nao depende de uma unica estrategia vencedora. Algumas perguntas que
+podem orientar as decisoes do jogador:
+
+- Qual cidade oferece boas condicoes para iniciar uma atividade?
+- Ha trabalhadores e moradias suficientes perto da construcao?
+- A producao tem materias-primas e espaco para armazenar as mercadorias?
+- Vale a pena vender diretamente ou fornecer insumos a outras atividades?
+- O preco e competitivo considerando a oferta local?
+- Como a educacao e o bem-estar podem afetar a qualificacao da populacao?
+- Uma expansao vai fortalecer a economia local ou criar custos sem demanda?
+
+O desempenho depende das condicoes do mundo e da gestao de cada jogador.
+Planejar, observar os relatorios e ajustar as operacoes faz parte da experiencia.
+
+
+PERGUNTAS FREQUENTES
+--------------------
+
+O que e Valdora?
+Um jogo medieval de estrategia e simulacao economica em mundo compartilhado,
+jogado no navegador.
+
+O que posso fazer no jogo?
+Explorar o mapa, construir, empregar moradores, produzir mercadorias,
+administrar estoques, abrir lojas, desenvolver residencias e escolas e
+acompanhar a economia das cidades.
+
+O jogo e apenas de construcao?
+Nao. A construcao e uma parte do planejamento; trabalho, producao, comercio,
+populacao, educacao, logistica e governanca tambem se conectam ao
+desenvolvimento.
+
+Preciso entender economia para comecar?
+Nao. O tutorial interativo apresenta os primeiros sistemas. Os relatorios e
+paineis ajudam a observar o funcionamento das construcoes enquanto voce
+aprende.
+
+O que sao Work Points?
+Sao a unidade de trabalho usada para avancar obras e apoiar operacoes como
+producao e transporte.
+
+Os moradores podem estudar?
+Sim. Moradores dependentes podem frequentar escolas compativeis com a
+escolaridade que ja possuem. Ao concluir a Escola IV, tornam-se ativos.
+
+O mundo e compartilhado?
+Sim. Os jogadores participam do mesmo mundo persistente e podem desenvolver
+atividades nas cidades e na economia compartilhada.
+
+Como sei se uma atividade esta funcionando bem?
+O jogador pode consultar paineis de construcao e relatorios contabeis,
+comerciais, de producao, estoque e historico para acompanhar os resultados.
+
+
+SUGESTOES DE TEXTO PARA UM FUTURO SITE
+--------------------------------------
+
+Titulo principal:
+Construa seu lugar em um reino em movimento.
+
+Subtitulo:
+Explore Valdora, desenvolva negocios, organize cadeias de producao e ajude as
+cidades a crescer em um mundo medieval compartilhado.
+
+Chamada para destaque:
+De residencias e fazendas a oficinas, lojas e industrias: cada decisao conecta
+pessoas, recursos e oportunidades.
+
+Bloco "Uma economia viva":
+Contrate trabalhadores, produza mercadorias e conecte seus edificios a uma rede
+de armazens. A oferta, a procura e a concorrencia local fazem parte dos
+resultados de cada negocio.
+
+Bloco "Cidades com moradores":
+As cidades de Valdora nao sao apenas um cenario. Seus moradores trabalham,
+consomem, estudam e ocupam residencias. Emprego, bem-estar e capacidade
+habitacional participam do crescimento da populacao.
+
+Bloco "Planeje sua expansao":
+Escolha onde construir, avalie os recursos e organize a logistica antes de
+expandir. Uma boa estrategia combina localizacao, equipe, estoque e demanda.
+
+Bloco "Aprendizado e governanca":
+Desenvolva escolas para elevar a qualificacao dos moradores e acompanhe a vida
+municipal por meio da administracao e das propostas de leis.
+
+Chamada final:
+Descubra Valdora e comece a construir sua historia no reino.
+
+
+TOM E PRECISAO PARA CONTEUDO PUBLICO
+------------------------------------
+- Apresente Valdora como jogo de estrategia e simulacao, nao como RPG de combate.
+- Destaque sistemas conectados e escolhas do jogador, sem prometer um resultado
+  garantido para negocios ou cidades.
+- Explique termos como Work Points em linguagem simples na primeira mencao.
+- Use "mundo compartilhado" e "jogado no navegador" ao apresentar o formato.
+- Trate escolas, leis, comercio e populacao como mecanicas do jogo.
+- Nao prometa plataformas, recursos futuros, premios ou prazos sem confirmacao.
+- Atualize este material se as mecanicas publicas mudarem.

@@ -1322,6 +1322,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
         setResidentialBuildings([]);
         setHasLoadedCityBuildings(false);
       },
+      activeMunicipalityId,
     );
     worldConnectionRef.current = connection;
     connection.setRoadView(currentRoadViewRef.current);
@@ -1329,7 +1330,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       if (worldConnectionRef.current === connection) worldConnectionRef.current = null;
       connection.close();
     };
-  }, [user.email]);
+  }, [activeMunicipalityId, user.email]);
 
   useEffect(() => {
     if (

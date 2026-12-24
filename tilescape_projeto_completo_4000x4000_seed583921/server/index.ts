@@ -3344,8 +3344,13 @@ async function applyDailySpoilage(client: PoolClient, day: string): Promise<bool
 const authenticatedUserIds = new WeakMap<express.Request, string>();
 const authenticatedActorIds = new WeakMap<express.Request, string>();
 const authenticatedMunicipalityCityIds = new WeakMap<express.Request, string>();
+const websocketOwnerIds = new WeakMap<WebSocket, string>();
 let mayoralElectionProcessedYear: number | null = null;
 let mayoralElectionRetryAfter = 0;
+
+function getWebSocketOwnerId(websocket: WebSocket): string | undefined {
+  return websocketOwnerIds.get(websocket) ?? websocketUsers.get(websocket);
+}
 
 redis.on('error', (error) => console.error('Redis:', error));
 subscriber.on('error', (error) => console.error('Redis subscriber:', error));
@@ -3691,7 +3696,7 @@ async function deliverCityBuildingSnapshot(
   revision: number,
   summaries: readonly WorldResidentialBuilding[],
 ): Promise<void> {
-  const userId = websocketUsers.get(websocket);
+  const userId = getWebSocketOwnerId(websocket);
   const [citySummaries, ownedBuildings] = await Promise.all([
     Promise.resolve(summaries.filter((building) => building.cityId === cityId)),
     getOwnedResidentialBuildings(cityId, userId ?? ''),
@@ -3721,7 +3726,7 @@ async function deliverCityBuildingDelta(
   const groups = new Map<string, { cityId: string; userId: string; clients: WebSocket[] }>();
   for (const client of clients) {
     const cityId = websocketRoadCity.get(client);
-    const userId = websocketUsers.get(client);
+    const userId = getWebSocketOwnerId(client);
     if (
       client.readyState !== WebSocket.OPEN ||
       !websocketCityBuildingSyncSupport.get(client) ||
@@ -3861,7 +3866,7 @@ async function deliverCities(message: string): Promise<void> {
           websocketWorldInitialized.get(client) &&
           publication.delta,
       );
-      const userId = websocketUsers.get(client);
+      const userId = getWebSocketOwnerId(client);
       if (websocketCityBuildingSyncSupport.get(client)) {
         if (sendDelta && publication.delta) {
           const payload = JSON.stringify(
@@ -3943,7 +3948,7 @@ async function deliverCities(message: string): Promise<void> {
     : undefined;
   for (const client of clients) {
     if (client.readyState === WebSocket.OPEN) {
-      const userId = websocketUsers.get(client);
+      const userId = getWebSocketOwnerId(client);
       if (websocketCityBuildingSyncSupport.get(client)) {
         const fullUpdate: FullWorldUpdate = {
           ...update,
@@ -3975,7 +3980,7 @@ async function deliverCities(message: string): Promise<void> {
           !websocketCityRoadSyncSupport.get(client) && update.roads === undefined
             ? { ...update, roads: legacyRoads ?? [] }
             : update,
-          websocketUsers.get(client),
+          getWebSocketOwnerId(client),
         ),
       );
       client.send(payload);
@@ -4035,7 +4040,7 @@ async function deliverRoadChanges(message: string): Promise<void> {
   const full: FullWorldUpdate = { type: 'cities', revision, ...world, roads };
   for (const client of legacyClients) {
     const legacyPayload = JSON.stringify(
-      createPlayerWorldUpdate(full, websocketUsers.get(client)),
+      createPlayerWorldUpdate(full, getWebSocketOwnerId(client)),
     );
     client.send(legacyPayload);
     recordWebSocketMessage('worldUpdate', legacyPayload);
@@ -4781,7 +4786,7 @@ async function handleRoadViewRequest(
       ? getWorldResidentialBuildings(city.id)
       : Promise.resolve([]),
     websocketCityBuildingSyncSupport.get(websocket)
-      ? getOwnedResidentialBuildings(city.id, websocketUsers.get(websocket) ?? '')
+      ? getOwnedResidentialBuildings(city.id, getWebSocketOwnerId(websocket) ?? '')
       : Promise.resolve([]),
   ]);
   if (
@@ -4803,7 +4808,7 @@ async function handleRoadViewRequest(
         worldRevision,
         buildingSummaries,
         ownedBuildings,
-        websocketUsers.get(websocket),
+        getWebSocketOwnerId(websocket),
       ),
     );
   }
@@ -12864,9 +12869,17 @@ async function completeResidentialBuilding(
   }
 }
 
-function rejectWebSocketUpgrade(socket: Duplex, status: 401 | 404 | 503) {
+function rejectWebSocketUpgrade(socket: Duplex, status: 400 | 401 | 403 | 404 | 503) {
   if (socket.destroyed) return;
-  const statusText = status === 401 ? 'Unauthorized' : status === 404 ? 'Not Found' : 'Service Unavailable';
+  const statusText = status === 400
+    ? 'Bad Request'
+    : status === 401
+      ? 'Unauthorized'
+      : status === 403
+        ? 'Forbidden'
+        : status === 404
+          ? 'Not Found'
+          : 'Service Unavailable';
   socket.write(`HTTP/1.1 ${status} ${statusText}\r\nConnection: close\r\n\r\n`);
   socket.destroy();
 }
@@ -21692,9 +21705,31 @@ async function start() {
         rejectWebSocketUpgrade(socket, 401);
         return;
       }
+      const municipalityCityId = url.searchParams.get('municipalityCityId');
+      let ownerId = wsUserId;
+      if (municipalityCityId !== null) {
+        if (
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+            municipalityCityId,
+          )
+        ) {
+          rejectWebSocketUpgrade(socket, 400);
+          return;
+        }
+        const municipalityAccountId = await getMunicipalityAccountForMayor(
+          municipalityCityId,
+          wsUserId,
+        );
+        if (!municipalityAccountId) {
+          rejectWebSocketUpgrade(socket, 403);
+          return;
+        }
+        ownerId = municipalityAccountId;
+      }
 
       websocketServer.handleUpgrade(request, socket, head, (websocket) => {
         websocketUsers.set(websocket, wsUserId);
+        websocketOwnerIds.set(websocket, ownerId);
         websocketReconnects.set(websocket, url.searchParams.get('reconnect') === '1');
         websocketWorldDeltaSupport.set(
           websocket,

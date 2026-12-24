@@ -318,6 +318,7 @@ export function connectToWorld(
   onCityRoadsChange: (update: CityRoadUpdate) => void,
   onCityBuildingsChange: (update: CityBuildingsUpdate) => void,
   onCityBuildingsCleared: () => void,
+  activeMunicipalityId: string | null = null,
 ): { setRoadView: (position: RoadViewPosition | null) => void; close: () => void } {
   let socket: WebSocket | null = null;
   let reconnectTimer: number | undefined;
@@ -449,6 +450,9 @@ export function connectToWorld(
       url.searchParams.set('worldUpdates', 'delta-v1');
       url.searchParams.set('roadSync', 'city-v1');
       url.searchParams.set('buildingSync', 'city-v1');
+      if (activeMunicipalityId) {
+        url.searchParams.set('municipalityCityId', activeMunicipalityId);
+      }
       socket = new WebSocket(url);
     } catch (error) {
       console.error('Não foi possível autenticar a conexão com o mundo:', error);

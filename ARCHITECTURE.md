@@ -1992,8 +1992,13 @@ outros proprietários recebem resumos públicos (tipo, número, posição,
 proprietário e situação), enquanto cada jogador recebe os dados completos
 somente das próprias construções. Os nomes de proprietários vêm do perfil de
 usuário ou, para uma conta municipal, do nome da prefeitura e da cidade.
-Alterações posteriores são enviadas como
-deltas da cidade visível; ao mudar de cidade, o cliente descarta a lista anterior.
+Ao conectar pelo modo municipal, o WebSocket valida a cidade com o mandato do
+usuário autenticado e usa o ID da conta municipal para decidir propriedade e
+acesso aos detalhes, sem alterar a identidade pessoal usada para presença.
+Assim, as construções da prefeitura aparecem como próprias nesse modo,
+incluindo a etiqueta com o nome da prefeitura. Alterações posteriores são
+enviadas como deltas da cidade visível; ao mudar de cidade, o cliente descarta
+a lista anterior.
 Para detectar mudanças em dados privados sem transferi-los ao servidor de
 aplicação, a consulta global de sincronização retorna os campos públicos e um
 hash calculado no PostgreSQL; os campos completos são consultados separadamente

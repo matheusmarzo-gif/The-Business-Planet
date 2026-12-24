@@ -394,9 +394,11 @@ jogador recebe as cidades; estradas e construções são sincronizadas depois
 que o centro da câmera identifica a cidade atual. Para outros jogadores, cada
 construção mostra apenas o tipo, número, posição, proprietário e situação;
 construções da conta municipal identificam a prefeitura e sua cidade como
-proprietário. Detalhes completos só são enviados ao proprietário enquanto a
-cidade estiver em exibição. Alterações posteriores chegam como deltas da cidade
-visível, e os dados da cidade anterior são descartados ao trocar de viewpoint. As
+proprietário. Ao acessar a conta da prefeitura, suas construções também ficam
+disponíveis para consulta e exibem a etiqueta da prefeitura no mapa. Detalhes
+completos só são enviados ao proprietário enquanto a cidade estiver em exibição.
+Alterações posteriores chegam como deltas da cidade visível, e os dados da
+cidade anterior são descartados ao trocar de viewpoint. As
 estradas são carregadas apenas para a cidade indicada pelo centro da câmera.
 A primeira visita carrega essa cidade completa. Ao sair e voltar, o cliente
 recebe somente as alterações acumuladas, incluindo demolições; enquanto a

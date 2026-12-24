@@ -2058,7 +2058,7 @@ async function getMunicipalAccountingSummary(
   );
   let latestTaxReceipts: AccountingMunicipalSummary['latestTaxReceipts'] = null;
   if (receiptRows.length > 0) {
-    const payerNames = await getPlayerNames(receiptRows.map((row) => row.user_id));
+    const payerNames = await getAccountDisplayNames(receiptRows.map((row) => row.user_id));
     latestTaxReceipts = {
       taxYear: receiptRows[0].tax_year,
       capitalTax: roundCurrency(
@@ -4398,17 +4398,37 @@ async function getAllRoadTiles(): Promise<RoadTile[]> {
   }));
 }
 
-async function getPlayerNames(userIds: readonly string[]): Promise<Map<string, string>> {
+async function getAccountDisplayNames(userIds: readonly string[]): Promise<Map<string, string>> {
   const uniqueIds = [...new Set(userIds)];
   if (uniqueIds.length === 0) return new Map();
+  const municipalAccountIds = uniqueIds.filter(isMunicipalityAccountId);
 
-  const { rows } = await authPool.query<{ id: string; name: string | null }>(
-    `SELECT id, name
-     FROM neon_auth."user"
-     WHERE id::text = ANY($1::text[])`,
-    [uniqueIds],
+  const municipalityQuery: Promise<{ account_id: string; city_name: string }[]> =
+    municipalAccountIds.length === 0
+      ? Promise.resolve([])
+      : pool.query<{ account_id: string; city_name: string }>(
+          `SELECT account.account_id, city.name AS city_name
+           FROM municipality_accounts account
+           JOIN city_assemblies city ON city.id = account.city_id
+           WHERE account.account_id = ANY($1::text[])`,
+          [municipalAccountIds],
+        ).then(({ rows }) => rows);
+  const [userResult, municipalities] = await Promise.all([
+    authPool.query<{ id: string; name: string | null }>(
+      `SELECT id, name
+       FROM neon_auth."user"
+       WHERE id::text = ANY($1::text[])`,
+      [uniqueIds],
+    ),
+    municipalityQuery,
+  ]);
+  const names = new Map(
+    userResult.rows.map((row) => [row.id, row.name?.trim() || 'Jogador']),
   );
-  return new Map(rows.map((row) => [row.id, row.name?.trim() || 'Jogador']));
+  for (const row of municipalities) {
+    names.set(row.account_id, `Prefeitura de ${row.city_name}`);
+  }
+  return names;
 }
 
 async function getLegacyResidentialBuildings(): Promise<LegacyWorldResidentialBuilding[]> {
@@ -4417,7 +4437,7 @@ async function getLegacyResidentialBuildings(): Promise<LegacyWorldResidentialBu
      FROM all_buildings
      ORDER BY started_at, id`,
   );
-  const playerNames = await getPlayerNames(rows.map((row) => row.created_by));
+  const playerNames = await getAccountDisplayNames(rows.map((row) => row.created_by));
   return rows.map((row) => ({
     ...mapResidentialBuilding({
       ...row,
@@ -4459,7 +4479,7 @@ async function getWorldResidentialBuildings(cityId?: string): Promise<WorldResid
      ORDER BY started_at, id`,
     values,
   );
-  const playerNames = await getPlayerNames(rows.map((row) => row.created_by));
+  const playerNames = await getAccountDisplayNames(rows.map((row) => row.created_by));
   return rows.map((row) => {
     const ownerName = playerNames.get(row.created_by) ?? null;
     const syncHash = createHash('md5')
@@ -4496,7 +4516,7 @@ async function getOwnedResidentialBuildings(
      ORDER BY started_at, id`,
     [cityId, ownerId],
   );
-  const playerNames = await getPlayerNames(rows.map((row) => row.created_by));
+  const playerNames = await getAccountDisplayNames(rows.map((row) => row.created_by));
   return rows.map((row) => ({
     ...mapResidentialBuilding({
       ...row,
@@ -4519,7 +4539,7 @@ async function getOwnedResidentialBuildingsByIds(
      ORDER BY started_at, id`,
     [cityId, ownerId, ids],
   );
-  const playerNames = await getPlayerNames(rows.map((row) => row.created_by));
+  const playerNames = await getAccountDisplayNames(rows.map((row) => row.created_by));
   return rows.map((row) => ({
     ...mapResidentialBuilding({
       ...row,
@@ -4540,7 +4560,7 @@ async function getLegacyResidentialBuildingsByIds(
      ORDER BY started_at, id`,
     [ids],
   );
-  const playerNames = await getPlayerNames(rows.map((row) => row.created_by));
+  const playerNames = await getAccountDisplayNames(rows.map((row) => row.created_by));
   return rows.map((row) => ({
     ...mapResidentialBuilding({
       ...row,
@@ -17840,7 +17860,7 @@ async function start() {
             building.status === 'completed' &&
             getResidenceDefinition(building.building_type)?.kind === 'shop',
         );
-        const ownerNames = await getPlayerNames(shopRows.map((shop) => shop.created_by));
+        const ownerNames = await getAccountDisplayNames(shopRows.map((shop) => shop.created_by));
         const shops: CompetitionShop[] = shopRows.flatMap((building) => {
           const definition = getResidenceDefinition(building.building_type);
           if (!definition?.stockProductId) return [];

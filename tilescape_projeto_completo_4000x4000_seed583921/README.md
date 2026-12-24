@@ -323,7 +323,8 @@ Em uma loja concluída, **Ver concorrência** abre uma tabela com as lojas
 concluídas da mesma cidade que vendem o mesmo produto e estão a até 60 tiles da
 loja selecionada. **Oferta** é o menor valor entre o estoque atual e a
 capacidade diária de venda calculada pelos funcionários e Work Points.
-**Dono** mostra o nome do jogador proprietário de cada loja.
+**Dono** mostra o nome do jogador proprietário de cada loja ou, quando
+pertence à conta municipal, **Prefeitura de [nome da cidade]**.
 As lojas aparecem por distância crescente da loja selecionada, que fica sempre
 em primeiro lugar.
 **Benefício médio** é a média ponderada pelo número de empregados de cada
@@ -392,9 +393,10 @@ presença e a distribuição das atualizações em tempo real. Ao conectar, cada
 jogador recebe as cidades; estradas e construções são sincronizadas depois
 que o centro da câmera identifica a cidade atual. Para outros jogadores, cada
 construção mostra apenas o tipo, número, posição, proprietário e situação;
-detalhes completos são enviados somente ao dono e apenas enquanto sua cidade
-está em exibição. Alterações posteriores chegam como deltas da cidade visível,
-e os dados da cidade anterior são descartados ao trocar de viewpoint. As
+construções da conta municipal identificam a prefeitura e sua cidade como
+proprietário. Detalhes completos só são enviados ao proprietário enquanto a
+cidade estiver em exibição. Alterações posteriores chegam como deltas da cidade
+visível, e os dados da cidade anterior são descartados ao trocar de viewpoint. As
 estradas são carregadas apenas para a cidade indicada pelo centro da câmera.
 A primeira visita carrega essa cidade completa. Ao sair e voltar, o cliente
 recebe somente as alterações acumuladas, incluindo demolições; enquanto a

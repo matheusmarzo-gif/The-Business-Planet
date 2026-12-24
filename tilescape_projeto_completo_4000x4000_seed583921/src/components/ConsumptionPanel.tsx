@@ -24,6 +24,49 @@ export interface ProductConsumption {
   monthAveragePrice: number | null;
 }
 
+const basketGroups = [
+  {
+    firstProductId: BASIC_BASKET_PRODUCT_IDS[0],
+    label: 'Cesta básica',
+    productIds: BASIC_BASKET_PRODUCT_IDS,
+  },
+  {
+    firstProductId: INTERMEDIATE_BASKET_PRODUCT_IDS[0],
+    label: 'Cesta intermediária',
+    productIds: INTERMEDIATE_BASKET_PRODUCT_IDS,
+  },
+  {
+    firstProductId: ADVANCED_BASKET_PRODUCT_IDS[0],
+    label: 'Cesta avançada',
+    productIds: ADVANCED_BASKET_PRODUCT_IDS,
+  },
+  {
+    firstProductId: NOBLE_BASKET_PRODUCT_IDS[0],
+    label: 'Cesta nobre',
+    productIds: NOBLE_BASKET_PRODUCT_IDS,
+  },
+  {
+    firstProductId: GOODS_BASKET_PRODUCT_IDS[0],
+    label: 'Cesta básica de bens',
+    productIds: GOODS_BASKET_PRODUCT_IDS,
+  },
+  {
+    firstProductId: INTERMEDIATE_GOODS_BASKET_PRODUCT_IDS[0],
+    label: 'Cesta intermediária de bens',
+    productIds: INTERMEDIATE_GOODS_BASKET_PRODUCT_IDS,
+  },
+  {
+    firstProductId: ADVANCED_GOODS_BASKET_PRODUCT_IDS[0],
+    label: 'Cesta avançada de bens',
+    productIds: ADVANCED_GOODS_BASKET_PRODUCT_IDS,
+  },
+  {
+    firstProductId: NOBLE_GOODS_BASKET_PRODUCT_IDS[0],
+    label: 'Cesta nobre de bens',
+    productIds: NOBLE_GOODS_BASKET_PRODUCT_IDS,
+  },
+] as const;
+
 export const CONSUMED_PRODUCT_IDS = CONSUMPTION_PRODUCT_IDS;
 
 interface ConsumptionPanelProps {
@@ -46,6 +89,29 @@ const wellbeingContributionDecimal = new Intl.NumberFormat('pt-BR', { maximumFra
 const price = (value: number | null) => (value === null ? '—' : formatMoney(value));
 const quantityWithDesired = (quantity: number, desired: number | null | undefined) =>
   `${decimal.format(quantity)} (${desired == null ? '—' : decimal.format(desired)})`;
+
+function getBasketCost(
+  consumption: Map<string, ProductConsumption>,
+  productIds: readonly string[],
+  period: 'lastDay' | 'month',
+  isLoading: boolean,
+  error: string,
+): number | null {
+  if (isLoading || error) return null;
+
+  return productIds.reduce<number | null>((total, productId) => {
+    if (total === null) return null;
+    const data = consumption.get(productId);
+    if (!data) return total;
+
+    const quantity = period === 'lastDay' ? data.lastDayPerPerson : data.monthPerPerson;
+    if (quantity === 0) return total;
+
+    const averagePrice =
+      period === 'lastDay' ? data.lastDayAveragePrice : data.monthAveragePrice;
+    return averagePrice === null ? null : total + quantity * averagePrice;
+  }, 0);
+}
 
 export default function ConsumptionPanel({
   consumption,
@@ -70,6 +136,8 @@ export default function ConsumptionPanel({
       <p className="warehouse-summary">
         Quantidade consumida por pessoa (quantidade desejada entre parênteses).
         A média mensal é diária e considera os últimos 30 dias de jogo.
+        {scope === 'RESIDÊNCIA' &&
+          ' O custo de cada cesta por pessoa aparece nas colunas do último dia e da média diária mensal.'}
         {isLoading && ' Carregando…'}
       </p>
       {error && <p role="alert" className="warehouse-error">{error}</p>}
@@ -83,6 +151,7 @@ export default function ConsumptionPanel({
         </div>
         {CONSUMED_PRODUCT_IDS.map((productId) => {
           const product = PRODUCTS.find((item) => item.id === productId);
+          const basketGroup = basketGroups.find((group) => group.firstProductId === productId);
           const baseConsumption = baseConsumptionByProduct?.[productId];
           const wellbeingContribution = wellbeingContributionByProduct?.[productId];
           const wellbeingDetails = wellbeingContributionDetailsByProduct?.[productId];
@@ -91,29 +160,42 @@ export default function ConsumptionPanel({
           const monthDesired = data?.monthDesiredPerPerson;
           return (
             <Fragment key={productId}>
-              {productId === BASIC_BASKET_PRODUCT_IDS[0] && (
-                <div className="consumption-basket-group">Cesta básica</div>
-              )}
-              {productId === INTERMEDIATE_BASKET_PRODUCT_IDS[0] && (
-                <div className="consumption-basket-group">Cesta intermediária</div>
-              )}
-              {productId === ADVANCED_BASKET_PRODUCT_IDS[0] && (
-                <div className="consumption-basket-group">Cesta avançada</div>
-              )}
-              {productId === GOODS_BASKET_PRODUCT_IDS[0] && (
-                <div className="consumption-basket-group">Cesta básica de bens</div>
-              )}
-              {productId === NOBLE_BASKET_PRODUCT_IDS[0] && (
-                <div className="consumption-basket-group">Cesta nobre</div>
-              )}
-              {productId === INTERMEDIATE_GOODS_BASKET_PRODUCT_IDS[0] && (
-                <div className="consumption-basket-group">Cesta intermediária de bens</div>
-              )}
-              {productId === ADVANCED_GOODS_BASKET_PRODUCT_IDS[0] && (
-                <div className="consumption-basket-group">Cesta avançada de bens</div>
-              )}
-              {productId === NOBLE_GOODS_BASKET_PRODUCT_IDS[0] && (
-                <div className="consumption-basket-group">Cesta nobre de bens</div>
+              {basketGroup && (
+                <div className="consumption-basket-group">
+                  {scope === 'RESIDÊNCIA' ? (
+                    <>
+                      <span>{basketGroup.label}</span>
+                      <span
+                        className="consumption-basket-cost"
+                        title="Custo por pessoa no último dia"
+                      >
+                        {price(getBasketCost(
+                          consumption,
+                          basketGroup.productIds,
+                          'lastDay',
+                          isLoading,
+                          error,
+                        ))}
+                      </span>
+                      <span
+                        className="consumption-basket-cost"
+                        title="Custo médio diário por pessoa no mês"
+                      >
+                        {price(getBasketCost(
+                          consumption,
+                          basketGroup.productIds,
+                          'month',
+                          isLoading,
+                          error,
+                        ))}
+                      </span>
+                      <span />
+                      <span />
+                    </>
+                  ) : (
+                    <span className="consumption-basket-label">{basketGroup.label}</span>
+                  )}
+                </div>
               )}
               <div className="consumption-row">
                 <span className="warehouse-product">

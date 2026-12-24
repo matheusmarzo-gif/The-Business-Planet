@@ -1592,7 +1592,10 @@ avançada (pão, queijo, frutas e chocolate), nobre (azeite, tabaco, álcool e
 vinho), básica de bens (roupas, móveis, utilitários e vidro), intermediária de
 bens (tinturas, tapetes e porcelana), avançada de bens (artes e jóias) e nobre
 de bens (raridades). A cesta nobre aparece antes da cesta básica de bens no
-painel. O consumo é mostrado no
+painel. Cada linha de cesta mostra também o custo por pessoa no último dia e a
+média diária do custo nos últimos 30 dias, somando, para cada produto, a
+quantidade consumida multiplicada pelo preço médio do respectivo período. O
+consumo é mostrado no
 último dia e a média diária por pessoa nos últimos 30 dias, além do preço médio
 pago no dia e no mês. Em **Ver consumo da casa**, passe o mouse sobre o ícone de
 um produto para consultar quantos pontos ele contribui atualmente para o

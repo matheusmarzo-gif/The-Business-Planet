@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import type { BasketType } from '../types/commerce.js';
 import ConsumptionPanel, { type ProductConsumption } from './ConsumptionPanel.js';
 
 function renderPanel(
   scope: 'RESIDÊNCIA' | 'CIDADE',
   options: {
     consumption?: Map<string, ProductConsumption>;
+    commerceBasketCosts?: Partial<Record<BasketType, number>> | null;
     baseConsumptionByProduct?: Record<string, number>;
     wellbeingContributionByProduct?: Record<string, number>;
     wellbeingContributionDetailsByProduct?: Record<
@@ -55,15 +57,40 @@ test('shows per-person basket costs in the last-day and monthly-average columns 
       },
     ],
   ]);
-  const residenceMarkup = renderPanel('RESIDÊNCIA', { consumption });
+  const commerceBasketCosts: Record<BasketType, number> = {
+    basic: 12,
+    intermediate: 13,
+    advanced: 14,
+    goods: 15,
+    noble: 16,
+    goodsIntermediate: 17,
+    goodsAdvanced: 18,
+    goodsNoble: 19,
+  };
+  const residenceMarkup = renderPanel('RESIDÊNCIA', {
+    consumption,
+    commerceBasketCosts,
+  });
 
   assert.match(
     residenceMarkup,
-    /<div class="consumption-basket-group"><span>Cesta básica<\/span><span class="consumption-basket-cost"[^>]*>C\$ 10<\/span><span class="consumption-basket-cost"[^>]*>C\$ 5<\/span>/,
+    /<div class="consumption-basket-group"><span>Cesta básica<\/span><span class="consumption-basket-cost"[^>]*>C\$ 10<\/span><span class="consumption-basket-cost"[^>]*>C\$ 5<\/span><span><\/span><span class="consumption-basket-reference-cost"[^>]*>C\$ 12<\/span>/,
+  );
+  const basketRows = [...residenceMarkup.matchAll(
+    /<div class="consumption-basket-group">([\s\S]*?)<\/div>/g,
+  )];
+  assert.deepEqual(
+    basketRows.map(([, row]) =>
+      row?.match(/class="consumption-basket-reference-cost"[^>]*>([^<]*)/)?.[1] ?? null,
+    ),
+    ['C$ 12', 'C$ 13', 'C$ 14', 'C$ 16', 'C$ 15', 'C$ 17', 'C$ 18', 'C$ 19'],
   );
   assert.doesNotMatch(
-    renderPanel('CIDADE', { consumption }),
-    /class="consumption-basket-cost"/,
+    renderPanel('CIDADE', {
+      consumption,
+      commerceBasketCosts,
+    }),
+    /class="consumption-basket-(?:cost|reference-cost)"/,
   );
 });
 

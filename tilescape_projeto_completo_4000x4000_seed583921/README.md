@@ -1594,8 +1594,12 @@ bens (tinturas, tapetes e porcelana), avançada de bens (artes e jóias) e nobre
 de bens (raridades). A cesta nobre aparece antes da cesta básica de bens no
 painel. Cada linha de cesta mostra também o custo por pessoa no último dia e a
 média diária do custo nos últimos 30 dias, somando, para cada produto, a
-quantidade consumida multiplicada pelo preço médio do respectivo período. O
-consumo é mostrado no
+quantidade consumida multiplicada pelo preço médio do respectivo período. Na
+coluna **Preço médio (mês)** da linha da cesta aparece também o valor de
+referência usado pelo comércio para calcular a demanda: a soma da demanda-base
+diária de cada produto multiplicada por seu preço médio municipal. Esse cálculo
+segue a mesma composição e as mesmas estimativas para itens sem preço explicadas
+no **Histórico do comércio**. O consumo é mostrado no
 último dia e a média diária por pessoa nos últimos 30 dias, além do preço médio
 pago no dia e no mês. Em **Ver consumo da casa**, passe o mouse sobre o ícone de
 um produto para consultar quantos pontos ele contribui atualmente para o

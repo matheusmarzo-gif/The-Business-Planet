@@ -1,6 +1,7 @@
 import { Fragment } from 'react';
 import { PRODUCTS } from '../types/product';
 import { formatMoney } from '../types/wallet';
+import type { BasketType } from '../types/commerce';
 import type { ResidenceProductWellbeingContribution } from '../types/wellbeing';
 import {
   BASIC_BASKET_PRODUCT_IDS,
@@ -26,41 +27,49 @@ export interface ProductConsumption {
 
 const basketGroups = [
   {
+    basketType: 'basic',
     firstProductId: BASIC_BASKET_PRODUCT_IDS[0],
     label: 'Cesta básica',
     productIds: BASIC_BASKET_PRODUCT_IDS,
   },
   {
+    basketType: 'intermediate',
     firstProductId: INTERMEDIATE_BASKET_PRODUCT_IDS[0],
     label: 'Cesta intermediária',
     productIds: INTERMEDIATE_BASKET_PRODUCT_IDS,
   },
   {
+    basketType: 'advanced',
     firstProductId: ADVANCED_BASKET_PRODUCT_IDS[0],
     label: 'Cesta avançada',
     productIds: ADVANCED_BASKET_PRODUCT_IDS,
   },
   {
+    basketType: 'noble',
     firstProductId: NOBLE_BASKET_PRODUCT_IDS[0],
     label: 'Cesta nobre',
     productIds: NOBLE_BASKET_PRODUCT_IDS,
   },
   {
+    basketType: 'goods',
     firstProductId: GOODS_BASKET_PRODUCT_IDS[0],
     label: 'Cesta básica de bens',
     productIds: GOODS_BASKET_PRODUCT_IDS,
   },
   {
+    basketType: 'goodsIntermediate',
     firstProductId: INTERMEDIATE_GOODS_BASKET_PRODUCT_IDS[0],
     label: 'Cesta intermediária de bens',
     productIds: INTERMEDIATE_GOODS_BASKET_PRODUCT_IDS,
   },
   {
+    basketType: 'goodsAdvanced',
     firstProductId: ADVANCED_GOODS_BASKET_PRODUCT_IDS[0],
     label: 'Cesta avançada de bens',
     productIds: ADVANCED_GOODS_BASKET_PRODUCT_IDS,
   },
   {
+    basketType: 'goodsNoble',
     firstProductId: NOBLE_GOODS_BASKET_PRODUCT_IDS[0],
     label: 'Cesta nobre de bens',
     productIds: NOBLE_GOODS_BASKET_PRODUCT_IDS,
@@ -71,6 +80,7 @@ export const CONSUMED_PRODUCT_IDS = CONSUMPTION_PRODUCT_IDS;
 
 interface ConsumptionPanelProps {
   consumption: Map<string, ProductConsumption>;
+  commerceBasketCosts?: Partial<Record<BasketType, number>> | null;
   baseConsumptionByProduct?: Readonly<Record<string, number>>;
   wellbeingContributionByProduct?: Readonly<Record<string, number>>;
   wellbeingContributionDetailsByProduct?: Readonly<
@@ -115,6 +125,7 @@ function getBasketCost(
 
 export default function ConsumptionPanel({
   consumption,
+  commerceBasketCosts,
   baseConsumptionByProduct,
   wellbeingContributionByProduct,
   wellbeingContributionDetailsByProduct,
@@ -137,7 +148,7 @@ export default function ConsumptionPanel({
         Quantidade consumida por pessoa (quantidade desejada entre parênteses).
         A média mensal é diária e considera os últimos 30 dias de jogo.
         {scope === 'RESIDÊNCIA' &&
-          ' O custo de cada cesta por pessoa aparece nas colunas do último dia e da média diária mensal.'}
+          ' O custo de cada cesta por pessoa aparece no último dia e na média diária mensal. O preço médio (mês) na linha da cesta mostra o valor de referência usado pelo comércio para calcular a demanda.'}
         {isLoading && ' Carregando…'}
       </p>
       {error && <p role="alert" className="warehouse-error">{error}</p>}
@@ -190,7 +201,12 @@ export default function ConsumptionPanel({
                         ))}
                       </span>
                       <span />
-                      <span />
+                      <span
+                        className="consumption-basket-reference-cost"
+                        title="Valor de referência da cesta usado pelo comércio; consulte o histórico do comércio para ver o cálculo"
+                      >
+                        {price(commerceBasketCosts?.[basketGroup.basketType] ?? null)}
+                      </span>
                     </>
                   ) : (
                     <span className="consumption-basket-label">{basketGroup.label}</span>

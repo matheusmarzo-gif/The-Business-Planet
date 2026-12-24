@@ -46,6 +46,7 @@ import {
   type WarehouseProductSetting,
 } from './types/warehouse';
 import { GameMap } from './game/GameMap';
+import type { BasketType } from './types/commerce';
 import type { ResidenceResidentDetails } from './types/resident-qualification';
 import { getAccessToken } from './auth/authClient';
 import type { LocalDemandSummary } from './types/localDemand';
@@ -952,6 +953,8 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   const [isConsumptionLoading, setIsConsumptionLoading] = useState(false);
   const [consumptionError, setConsumptionError] = useState('');
   const [consumption, setConsumption] = useState<Map<string, ProductConsumption>>(new Map());
+  const [commerceBasketCosts, setCommerceBasketCosts] =
+    useState<Record<BasketType, number> | null>(null);
   const [baseConsumptionByProduct, setBaseConsumptionByProduct] = useState<Record<string, number>>({});
   const [wellbeingContributionByProduct, setWellbeingContributionByProduct] = useState<
     Record<string, number>
@@ -2623,6 +2626,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     setIsConsumptionLoading(true);
     setConsumptionError('');
     setConsumption(new Map());
+    setCommerceBasketCosts(null);
     setBaseConsumptionByProduct({});
     setWellbeingContributionByProduct({});
     setWellbeingContributionDetailsByProduct({});
@@ -2634,11 +2638,13 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
           string,
           Omit<ResidenceProductWellbeingContribution, 'totalContribution'>
         >;
+        commerceBasketCosts: Record<BasketType, number> | null;
       }>(
         `/api/residential-buildings/${buildingId}/consumption`,
       );
       if (consumptionRequestRef.current === requestId) {
         setConsumption(new Map(result.products.map((item) => [item.productId, item])));
+        setCommerceBasketCosts(result.commerceBasketCosts);
         setWellbeingContributionByProduct(result.wellbeingContributionByProduct);
         setWellbeingContributionDetailsByProduct(result.wellbeingContributionDetailsByProduct);
       }
@@ -2664,6 +2670,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     setIsConsumptionLoading(true);
     setConsumptionError('');
     setConsumption(new Map());
+    setCommerceBasketCosts(null);
     setBaseConsumptionByProduct({});
     setWellbeingContributionByProduct({});
     setWellbeingContributionDetailsByProduct({});
@@ -4777,6 +4784,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
         {isConsumptionOpen && (
           <ConsumptionPanel
             consumption={consumption}
+            commerceBasketCosts={commerceBasketCosts}
             baseConsumptionByProduct={baseConsumptionByProduct}
             wellbeingContributionByProduct={wellbeingContributionByProduct}
             wellbeingContributionDetailsByProduct={wellbeingContributionDetailsByProduct}

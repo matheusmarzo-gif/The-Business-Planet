@@ -221,6 +221,8 @@ import {
 import {
   calculateShopCompetition,
   calculateShopCompetitionRows,
+  getBasketBreakdown,
+  getBasketCost,
   getDistanceBetweenBuildings,
   getCityProductKey,
   getCityProductAveragePrices,
@@ -232,6 +234,7 @@ import {
   planShopSalesDetailed,
   simulateShopSales,
   type CityProductSale,
+  type BasketType,
   type CompetitionResidence,
   type CompetitionShop,
   type SalesResidence,
@@ -17276,8 +17279,11 @@ async function start() {
         [request.params.id],
       )
       .then(async ({ rows }) => {
-        const { rows: buildingRows } = await pool.query<{ wellbeing_breakdown: unknown }>(
-          'SELECT wellbeing_breakdown FROM all_buildings WHERE id = $1',
+        const { rows: buildingRows } = await pool.query<{
+          city_id: string | null;
+          wellbeing_breakdown: unknown;
+        }>(
+          'SELECT city_id, wellbeing_breakdown FROM all_buildings WHERE id = $1',
           [request.params.id],
         );
         const rawWellbeingBreakdown = buildingRows[0]?.wellbeing_breakdown;
@@ -17286,6 +17292,73 @@ async function start() {
           : parseResidenceWellbeingBreakdown(rawWellbeingBreakdown);
         if (rawWellbeingBreakdown != null && !wellbeingBreakdown) {
           throw new Error(`A composição de bem-estar da residência ${request.params.id} é inválida.`);
+        }
+        let commerceBasketCosts: Record<BasketType, number> | null = null;
+        const cityId = buildingRows[0]?.city_id;
+        if (cityId) {
+          const [{ rows: shopRows }, { rows: saleRows }] = await Promise.all([
+            pool.query<{ building_type: string; price: number }>(
+              `SELECT building_type, price
+               FROM all_buildings
+               WHERE city_id = $1
+                 AND status = 'completed'
+                 AND building_type = ANY($2::text[])`,
+              [cityId, SHOP_TYPES],
+            ),
+            pool.query<{
+              building_type: string;
+              units_sold: number;
+              sale_price: number;
+            }>(
+              `WITH today AS (
+                 SELECT (world_time AT TIME ZONE 'UTC')::date AS day
+                 FROM world_state
+                 WHERE id = 1
+               )
+               SELECT shop.building_type, history.units_sold, history.sale_price
+               FROM commerce_history history
+               JOIN all_buildings shop ON shop.id = history.building_id
+               WHERE shop.city_id = $1
+                 AND history.day >= (SELECT day FROM today) - $2::integer
+                 AND history.day < (SELECT day FROM today)
+                 AND shop.status = 'completed'
+                 AND shop.building_type = ANY($3::text[])`,
+              [cityId, GAME_RULES.consumption.averagePriceWindowDays, SHOP_TYPES],
+            ),
+          ]);
+          const shops = shopRows.flatMap((shop) => {
+            const productId = getResidenceDefinition(shop.building_type)?.stockProductId;
+            return productId ? [{ cityId, productId, price: shop.price }] : [];
+          });
+          const history: CityProductSale[] = saleRows.flatMap((sale) => {
+            const productId = getResidenceDefinition(sale.building_type)?.stockProductId;
+            return productId
+              ? [{
+                  cityId,
+                  productId,
+                  unitsSold: sale.units_sold,
+                  price: sale.sale_price,
+                }]
+              : [];
+          });
+          const averagePrices = getCityProductAveragePrices(shops, history);
+          const basketBreakdown = getBasketBreakdown(
+            cityId,
+            demandBasicByProduct,
+            averagePrices,
+            shops,
+            history,
+          );
+          commerceBasketCosts = {
+            basic: getBasketCost(basketBreakdown, 'basic'),
+            intermediate: getBasketCost(basketBreakdown, 'intermediate'),
+            advanced: getBasketCost(basketBreakdown, 'advanced'),
+            goods: getBasketCost(basketBreakdown, 'goods'),
+            noble: getBasketCost(basketBreakdown, 'noble'),
+            goodsIntermediate: getBasketCost(basketBreakdown, 'goodsIntermediate'),
+            goodsAdvanced: getBasketCost(basketBreakdown, 'goodsAdvanced'),
+            goodsNoble: getBasketCost(basketBreakdown, 'goodsNoble'),
+          };
         }
         const consumptionByProduct = new Map(rows.map((row) => [row.product_id, row]));
         const wellbeingContributions = calculateResidenceProductWellbeingContributions(
@@ -17318,6 +17391,7 @@ async function start() {
           wellbeingContributionByProduct,
           wellbeingContributionDetailsByProduct,
           wellbeingBreakdown,
+          commerceBasketCosts,
           products: rows.map((row) => ({
             productId: row.product_id,
             lastDayPerPerson: row.last_consumers > 0

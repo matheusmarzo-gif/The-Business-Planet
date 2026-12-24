@@ -318,6 +318,7 @@ interface GameMapProps {
   ownedRoadPositions: RoadPosition[];
   zoneOverlay: CityZoneType | 'all' | null;
   zoneEditorCityId: string | null;
+  selectedZoneId: string | null;
   zoneViewCityId: string | null;
   zoneDrawingType: CityZoneType | null;
   residentialBuildings: WorldBuilding[];
@@ -331,6 +332,7 @@ interface GameMapProps {
   onInvalidRoadPlacement: (reason: RoadPlacementError) => void;
   onRoadDemolish: (roads: RoadTile[]) => void;
   onCityDemolish: (city: CityAssembly) => void;
+  onCityZoneSelect: (zoneId: string) => void;
   onCityZoneDraw: (bounds: CityZoneBounds) => void;
   onResidencePlace: (type: ResidenceType, position: RoadPosition) => void;
   onResidenceDemolish: (building: WorldBuilding) => void;
@@ -359,6 +361,7 @@ export function GameMap({
   ownedRoadPositions,
   zoneOverlay,
   zoneEditorCityId,
+  selectedZoneId,
   zoneViewCityId,
   zoneDrawingType,
   residentialBuildings,
@@ -372,6 +375,7 @@ export function GameMap({
   onInvalidRoadPlacement,
   onRoadDemolish,
   onCityDemolish,
+  onCityZoneSelect,
   onCityZoneDraw,
   onResidencePlace,
   onResidenceDemolish,
@@ -568,24 +572,35 @@ export function GameMap({
 
     if (zoneOverlay) {
       const zoneGraphics = new PIXI.Graphics();
+      const selectedZoneGraphics = new PIXI.Graphics();
       const onlyCityId = zoneEditorCityId ?? zoneViewCityId;
       for (const city of cities) {
         if (onlyCityId && city.id !== onlyCityId) continue;
         for (const zone of city.zones) {
           if (zoneOverlay !== 'all' && zone.type !== zoneOverlay) continue;
           const color = zone.type === 'urban' ? URBAN_ZONE_COLOR : 0xffd447;
-          zoneGraphics.lineStyle(0.12, color, zone.type === 'urban' ? 1 : 0.9);
-          zoneGraphics.beginFill(color, zone.type === 'urban' ? 0.32 : 0.2);
-          zoneGraphics.drawRect(
+          const isSelected = zone.id === selectedZoneId;
+          const graphics = isSelected ? selectedZoneGraphics : zoneGraphics;
+          graphics.lineStyle(
+            isSelected ? 0.34 : 0.12,
+            isSelected ? 0xffffff : color,
+            1,
+          );
+          graphics.beginFill(
+            color,
+            isSelected ? 0.38 : zone.type === 'urban' ? 0.32 : 0.2,
+          );
+          graphics.drawRect(
             zone.minX,
             zone.minY,
             zone.maxX - zone.minX + 1,
             zone.maxY - zone.minY + 1,
           );
-          zoneGraphics.endFill();
+          graphics.endFill();
         }
       }
       layer.addChild(zoneGraphics);
+      layer.addChild(selectedZoneGraphics);
     }
 
     if (influenceBuilding) {
@@ -616,6 +631,7 @@ export function GameMap({
     getViewport,
     influenceBuilding,
     zoneEditorCityId,
+    selectedZoneId,
     zoneOverlay,
     zoneViewCityId,
   ]);
@@ -1464,6 +1480,21 @@ export function GameMap({
           if (reason) onInvalidCityPlacement(reason);
           else onCityPlace(center);
         } else {
+          if (zoneEditorCityId) {
+            const city = cities.find((candidate) => candidate.id === zoneEditorCityId);
+            for (const zone of [...(city?.zones ?? [])].reverse()) {
+              if (
+                tile.x >= zone.minX &&
+                tile.x <= zone.maxX &&
+                tile.y >= zone.minY &&
+                tile.y <= zone.maxY
+              ) {
+                onCityZoneSelect(zone.id);
+                dragRef.current = null;
+                return;
+              }
+            }
+          }
           const residence = demolitionMode &&
             (demolitionSelection === null || demolitionSelection !== 'road')
             ? residentialBuildings.find((building) => {

@@ -4,9 +4,11 @@ import type { CityAssembly, CityZoneType } from '../types/city';
 interface CityZoneEditorProps {
   city: CityAssembly;
   drawingType: CityZoneType | null;
+  selectedZoneId: string | null;
   isSaving: boolean;
   error: string;
   onDraw: (type: CityZoneType | null) => void;
+  onSelect: (zoneId: string) => void;
   onDelete: (zoneId: string) => void;
   onClose: () => void;
 }
@@ -19,9 +21,11 @@ const zoneLabels: Record<CityZoneType, string> = {
 export default function CityZoneEditor({
   city,
   drawingType,
+  selectedZoneId,
   isSaving,
   error,
   onDraw,
+  onSelect,
   onDelete,
   onClose,
 }: CityZoneEditorProps) {
@@ -62,9 +66,21 @@ export default function CityZoneEditor({
                 <span>Nenhuma região definida</span>
               ) : (
                 zones.map((zone) => (
-                  <div className="city-zone-row" key={zone.id}>
-                    <span>X {zone.minX}–{zone.maxX} · Y {zone.minY}–{zone.maxY}</span>
+                  <div
+                    className={`city-zone-row${selectedZoneId === zone.id ? ' selected' : ''}`}
+                    key={zone.id}
+                  >
                     <button
+                      className="city-zone-select"
+                      type="button"
+                      aria-pressed={selectedZoneId === zone.id}
+                      disabled={isSaving}
+                      onClick={() => onSelect(zone.id)}
+                    >
+                      X {zone.minX}–{zone.maxX} · Y {zone.minY}–{zone.maxY}
+                    </button>
+                    <button
+                      className="city-zone-delete-button"
                       type="button"
                       aria-label={`Remover ${zoneLabels[type].toLowerCase()}`}
                       disabled={isSaving}

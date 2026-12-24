@@ -778,6 +778,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   const [zoneEditorCityId, setZoneEditorCityId] = useState<string | null>(null);
   const [zoneViewCityId, setZoneViewCityId] = useState<string | null>(null);
   const [zoneDrawingType, setZoneDrawingType] = useState<CityZoneType | null>(null);
+  const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
   const [zoneEditorError, setZoneEditorError] = useState('');
   const [isSavingZones, setIsSavingZones] = useState(false);
   const [isPlacingCity, setIsPlacingCity] = useState(false);
@@ -4082,6 +4083,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     zones: (CityZoneBounds & { type: CityZoneType })[],
   ) => {
     setIsSavingZones(true);
+    setSelectedZoneId(null);
     setZoneDrawingType(null);
     setZoneEditorError('');
     try {
@@ -4140,6 +4142,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     if (!selectedCity || (!canUseMasterTools && activeMunicipalityId !== selectedCity.id)) return;
     setZoneEditorCityId(selectedCity.id);
     setZoneDrawingType(null);
+    setSelectedZoneId(null);
     setZoneEditorError('');
     setIsCityModalOpen(false);
     setActiveCategory(null);
@@ -4170,6 +4173,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   const closeCityZoneEditor = () => {
     setZoneEditorCityId(null);
     setZoneDrawingType(null);
+    setSelectedZoneId(null);
     setZoneEditorError('');
   };
 
@@ -4527,7 +4531,9 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
           ownedRoadPositions={ownedRoadPositions}
           zoneOverlay={zoneOverlay}
           zoneViewCityId={zoneViewCityId}
-          influenceBuilding={showInfluence ? selectedResidence : null}          zoneEditorCityId={zoneEditorCityId}
+          selectedZoneId={zoneEditorCityId ? selectedZoneId : null}
+          influenceBuilding={showInfluence ? selectedResidence : null}
+          zoneEditorCityId={zoneEditorCityId}
           zoneDrawingType={isSavingZones ? null : zoneDrawingType}
           residentialBuildings={visibleResidentialBuildings}
           residencePlacementType={residencePlacementType}
@@ -4545,6 +4551,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
           onInvalidRoadPlacement={handleInvalidRoadPlacement}
           onRoadDemolish={(roadsToDemolish) => void demolishRoads(roadsToDemolish)}
           onCityDemolish={(city) => void demolishCity(city)}
+          onCityZoneSelect={setSelectedZoneId}
           onCityZoneDraw={handleCityZoneDraw}
           onResidencePlace={(type, position) => void handleResidencePlace(type, position)}
           onResidenceDemolish={(building) => void demolishResidence(building)}
@@ -4961,9 +4968,11 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
           <CityZoneEditor
             city={cityZoneEditorCity}
             drawingType={zoneDrawingType}
+            selectedZoneId={selectedZoneId}
             isSaving={isSavingZones}
             error={zoneEditorError}
             onDraw={setZoneDrawingType}
+            onSelect={setSelectedZoneId}
             onDelete={handleCityZoneDelete}
             onClose={closeCityZoneEditor}
           />

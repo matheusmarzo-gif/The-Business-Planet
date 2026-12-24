@@ -557,7 +557,7 @@ button { color: inherit; }
 .city-zone-editor-heading>div { display: grid; gap: 4px; }
 .city-zone-editor-heading span { color: #b29a66; font-size: 8px; font-weight: 700; letter-spacing: .12em; }
 .city-zone-editor-heading strong { font: 600 15px 'Manrope', sans-serif; }
-.city-zone-editor-heading button, .city-zone-row button { display: grid; place-items: center; border: 1px solid rgba(219,201,158,.18); border-radius: 6px; color: #c9c1ad; background: transparent; cursor: pointer; }
+.city-zone-editor-heading button, .city-zone-row .city-zone-delete-button { display: grid; place-items: center; border: 1px solid rgba(219,201,158,.18); border-radius: 6px; color: #c9c1ad; background: transparent; cursor: pointer; }
 .city-zone-editor-heading button { width: 28px; height: 28px; flex: 0 0 28px; }
 .city-zone-editor>p { margin: 10px 0; color: #aaa997; font-size: 10px; line-height: 1.5; }
 .city-zone-editor .city-zone-editor-error { color: #f0b3aa; }
@@ -572,8 +572,11 @@ button { color: inherit; }
 .city-zone-group>strong { color: #ded8c4; font-size: 10px; }
 .city-zone-group>span { color: #969787; font-size: 10px; }
 .city-zone-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; padding: 3px 4px 3px 8px; border-radius: 5px; background: rgba(255,255,255,.045); }
-.city-zone-row span { color: #b9b7a8; font-size: 9px; }
-.city-zone-row button { width: 23px; height: 23px; flex: 0 0 23px; }
+.city-zone-row.selected { outline: 1px solid rgba(255,240,168,.95); background: rgba(255,240,168,.16); box-shadow: 0 0 12px rgba(255,240,168,.2); }
+.city-zone-row .city-zone-select { flex: 1; min-width: 0; padding: 4px 0; border: 0; color: #b9b7a8; background: transparent; text-align: left; font-size: 9px; cursor: pointer; }
+.city-zone-row.selected .city-zone-select { color: #fff4c4; font-weight: 700; }
+.city-zone-row .city-zone-select:focus-visible { outline: 2px solid #fff0a8; outline-offset: 2px; }
+.city-zone-row .city-zone-delete-button { width: 23px; height: 23px; flex: 0 0 23px; }
 .city-zone-saving { display: block; margin-top: 10px; color: #c6b27d; font-size: 10px; }
 .zone-category-hint { margin: 0 0 10px; color: #9cb4c8; font-size: 10px; line-height: 1.5; }
 .zone-category-hint.rural { color: #ffd447; }

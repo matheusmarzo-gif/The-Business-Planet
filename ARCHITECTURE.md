@@ -689,7 +689,9 @@ das cidades legíveis em tamanho fixo na tela.
 - Áreas urbanas são mostradas em azul e rurais em amarelo durante a edição ou
   ao selecionar uma categoria correspondente. Artesanais, Comerciais e
   Residências mapeiam à área urbana; Fazendas, Recursos e Indústrias mapeiam à
-  rural. Ao selecionar uma Escola, o mapa destaca a zona urbana; ao iniciar a
+  rural. No editor municipal, selecionar um retângulo na lista ou clicar nele
+  no mapa sincroniza a seleção; a região ativa recebe contorno e realce visuais.
+  Ao selecionar uma Escola, o mapa destaca a zona urbana; ao iniciar a
   construção de estradas, destaca ambas as zonas em todas as cidades.
   Cada tile do footprint deve estar coberto por pelo menos uma região do tipo
   exigido; a união de várias regiões do mesmo tipo pode cobrir a construção

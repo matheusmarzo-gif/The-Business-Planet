@@ -563,7 +563,9 @@ Na janela da Assembleia, a conta Master ou o prefeito em exercício pode abrir
 região precisa ficar dentro dos 303 × 303 tiles municipais. Regiões do mesmo
 tipo podem se sobrepor entre si, mas uma área urbana e uma rural não podem
 compartilhar tiles. Regiões urbanas aparecem em azul e rurais em amarelo durante
-a edição. Ao selecionar uma categoria, jogadores veem a região relevante; ao
+a edição. Clique em uma área existente no mapa para selecioná-la e destacá-la
+também na lista do zoneamento; a seleção na lista destaca a área correspondente
+no mapa. Ao selecionar uma categoria, jogadores veem a região relevante; ao
 escolher uma construção, o mapa destaca a zona exigida pelo tipo selecionado:
 azul para zona urbana e amarelo para zona rural. Em geral:
 Construções Artesanais, Comerciais e Residências usam áreas urbanas; Fazendas,

@@ -666,6 +666,7 @@ export interface ResidentialBuilding {
   workPointsDone: number;
   price: number;
   dynamicPriceEnabled?: boolean;
+  dynamicAvailabilityEnabled?: boolean;
   stock: number;
   stockLevels: StockLevels;
   warehouseIds: string[];

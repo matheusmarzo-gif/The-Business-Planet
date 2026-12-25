@@ -1088,6 +1088,13 @@ O processamento é registrado por dia do jogo para evitar repetição e pode ser
 recuperado no próximo tick se o relógio avançar além das 23:30. O tooltip mostra
 a previsão calculada com os dados atuais; ela pode mudar até o horário do
 recálculo. É necessário haver um custo estimado para ativar a opção.
+Ao lado, **Maximizar disponibilidade** escolhe o preço que minimiza a soma
+`Σ (benefício associado da residência − 1)²`, avaliando cada residência
+concluída no raio da loja uma vez. A opção também amostra 80%, 100% e 120% do
+preço atual, interpola um polinômio de segundo grau e aplica o menor ponto
+estimado às 23:30, sem precisar de custo estimado do produto. As duas opções
+são mutuamente exclusivas; ativar uma desativa a outra. Seu tooltip mostra a
+previsão do próximo preço.
 
 O botão **Simular venda**, abaixo do preço, consulta o estado atual no servidor:
 considera residências concluídas empregadas a até 60 tiles da loja e, para cada

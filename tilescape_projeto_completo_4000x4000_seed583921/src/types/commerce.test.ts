@@ -5,10 +5,12 @@ import {
   applySameOwnerPurchaseBenefit,
   calculateShopCompetition,
   calculateShopCompetitionRows,
+  getAvailabilityOptimizedShopPrice,
   getCityProductKey,
   getDynamicShopPrice,
   getInitialShopPrice,
   getPurchaseBenefitCalculation,
+  estimateShopAvailabilityPrice,
   estimateShopDynamicPrice,
   planShopSalesDetailed,
 } from './commerce.js';
@@ -42,6 +44,42 @@ test('maximizes the quadratic profit estimate inside the sampled price interval'
 
 test('keeps the current price when all sampled potential sales are zero', () => {
   const price = getDynamicShopPrice(25, 5, () => 0);
+
+  assert.equal(price, 25);
+});
+
+test('minimizes the quadratic availability variance estimate inside the sampled interval', () => {
+  const price = getAvailabilityOptimizedShopPrice(15, (candidate) => (candidate - 13) ** 2);
+
+  assert.equal(price, 13);
+});
+
+test('keeps the current price for a flat availability estimate and rejects invalid variances', () => {
+  assert.equal(getAvailabilityOptimizedShopPrice(15, () => 4), 15);
+  assert.throws(
+    () => getAvailabilityOptimizedShopPrice(15, () => -1),
+    /variância de disponibilidade.*inválida/i,
+  );
+});
+
+test('keeps the current price when availability has no residences to evaluate', () => {
+  const price = estimateShopAvailabilityPrice(
+    'shop',
+    [{
+      id: 'shop',
+      cityId: 'city',
+      productId: 'rice',
+      type: 'shop_rice',
+      x: 0,
+      y: 0,
+      price: 25,
+      stock: 10,
+      capacity: 10,
+    }],
+    [],
+    new Map([['rice', 1]]),
+    new Map(),
+  );
 
   assert.equal(price, 25);
 });

@@ -185,11 +185,16 @@ export interface ShopCompetitionSummary {
   productId: string;
   shops: ShopCompetitionRow[];
   dynamicPricePreview?: DynamicPricePreview;
+  availabilityPricePreview?: AvailabilityPricePreview;
 }
 
 export type DynamicPricePreview =
   | { nextPrice: number; reason: null }
   | { nextPrice: null; reason: 'unit_cost_unavailable' };
+
+export interface AvailabilityPricePreview {
+  nextPrice: number;
+}
 
 export function getDynamicShopPrice(
   currentPrice: number,
@@ -254,6 +259,74 @@ export function getDynamicShopPrice(
     if (
       candidate.profit > currentBest.profit ||
       (candidate.profit === currentBest.profit &&
+        Math.abs(candidate.price - currentPrice) < Math.abs(currentBest.price - currentPrice))
+    ) {
+      return candidate;
+    }
+    return currentBest;
+  });
+  return Math.min(
+    MAX_SHOP_PRICE,
+    Math.max(MIN_SHOP_PRICE, roundCurrency(Math.min(maximumPrice, Math.max(minimumPrice, best.price)))),
+  );
+}
+
+export function getAvailabilityOptimizedShopPrice(
+  currentPrice: number,
+  varianceAroundCenterAtPrice: (price: number) => number,
+): number {
+  if (
+    !isCurrencyAmount(currentPrice) ||
+    currentPrice < MIN_SHOP_PRICE ||
+    currentPrice > MAX_SHOP_PRICE
+  ) {
+    throw new RangeError('O preço atual para maximizar a disponibilidade é inválido.');
+  }
+
+  const minimumPrice = Math.max(MIN_SHOP_PRICE, currentPrice * 0.8);
+  const maximumPrice = Math.min(MAX_SHOP_PRICE, currentPrice * 1.2);
+  let samplePrices = [
+    Math.max(minimumPrice, currentPrice * 0.8),
+    Math.min(maximumPrice, Math.max(minimumPrice, currentPrice)),
+    Math.min(maximumPrice, currentPrice * 1.2),
+  ];
+  if (new Set(samplePrices).size < 3) {
+    samplePrices = [
+      minimumPrice,
+      minimumPrice + (maximumPrice - minimumPrice) / 2,
+      maximumPrice,
+    ];
+  }
+
+  const points = samplePrices.map((price) => {
+    const variance = varianceAroundCenterAtPrice(price);
+    if (!Number.isFinite(variance) || variance < 0) {
+      throw new RangeError('A variância de disponibilidade para a loja é inválida.');
+    }
+    return { price, variance };
+  });
+
+  const [first, middle, last] = points;
+  const firstSlope = (middle.variance - first.variance) / (middle.price - first.price);
+  const secondSlope = (last.variance - middle.variance) / (last.price - middle.price);
+  const quadratic = (secondSlope - firstSlope) / (last.price - first.price);
+  const linear = firstSlope - quadratic * (first.price + middle.price);
+  const candidates = [...points];
+  if (quadratic > 0) {
+    const vertex = -linear / (2 * quadratic);
+    if (Number.isFinite(vertex) && vertex >= minimumPrice && vertex <= maximumPrice) {
+      candidates.push({
+        price: vertex,
+        variance: quadratic * vertex ** 2 + linear * vertex +
+          (first.variance - quadratic * first.price ** 2 - linear * first.price),
+      });
+    }
+  }
+
+  const best = candidates.reduce((currentBest, candidate) => {
+    if (
+      candidate.variance < currentBest.variance ||
+      (candidate.variance === currentBest.variance &&
         Math.abs(candidate.price - currentPrice) < Math.abs(currentBest.price - currentPrice))
     ) {
       return candidate;
@@ -1828,6 +1901,41 @@ export function estimateShopDynamicPrice(
       throw new Error(`Não foi possível estimar a demanda potencial da loja ${targetShopId}.`);
     }
     return Math.min(summary.offer, summary.potentialDemand);
+  });
+}
+
+export function estimateShopAvailabilityPrice(
+  targetShopId: string,
+  shops: readonly SalesShop[],
+  residences: readonly CompetitionResidence[],
+  demandByProduct: ReadonlyMap<string, number>,
+  averagePrices: ReadonlyMap<string, number>,
+  history: readonly CityProductSale[] = [],
+): number {
+  const targetShop = shops.find((shop) => shop.id === targetShopId);
+  if (!targetShop) {
+    throw new Error(`A loja ${targetShopId} não está disponível para maximizar a disponibilidade.`);
+  }
+
+  return getAvailabilityOptimizedShopPrice(targetShop.price, (price) => {
+    const scenarioShops = shops.map((shop) =>
+      shop.id === targetShopId ? { ...shop, price } : shop,
+    );
+    const metrics = calculateShopCompetitionMetrics(
+      new Set([targetShopId]),
+      scenarioShops,
+      residences,
+      demandByProduct,
+      averagePrices,
+      history,
+      scenarioShops,
+      true,
+    );
+    const summary = metrics.get(targetShopId);
+    if (!summary) {
+      throw new Error(`Não foi possível estimar a variância para a loja ${targetShopId}.`);
+    }
+    return summary.associatedBenefitVarianceAroundCenter;
   });
 }
 

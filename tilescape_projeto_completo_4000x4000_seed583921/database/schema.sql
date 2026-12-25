@@ -424,6 +424,21 @@ ALTER TABLE all_buildings
 ALTER TABLE all_buildings
   ADD COLUMN IF NOT EXISTS dynamic_price_enabled BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE all_buildings
+  ADD COLUMN IF NOT EXISTS dynamic_availability_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'all_buildings'::regclass
+      AND conname = 'all_buildings_pricing_modes_exclusive'
+  ) THEN
+    ALTER TABLE all_buildings
+      ADD CONSTRAINT all_buildings_pricing_modes_exclusive
+      CHECK (NOT (dynamic_price_enabled AND dynamic_availability_enabled));
+  END IF;
+END;
+$$;
+ALTER TABLE all_buildings
   ADD COLUMN IF NOT EXISTS school_class_size SMALLINT NOT NULL DEFAULT 40
     CHECK (school_class_size BETWEEN 1 AND 80),
   ADD COLUMN IF NOT EXISTS school_min_student_qa DOUBLE PRECISION NOT NULL DEFAULT 0

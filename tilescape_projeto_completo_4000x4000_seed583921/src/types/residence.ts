@@ -8,7 +8,7 @@ import { ASSEMBLY_SIZE, isFootprintInCityZone, MUNICIPAL_AREA_RADIUS } from './c
 import type { RoadTile } from './road.js';
 import { isCurrencyAmount, roundCurrency } from './currency.js';
 import { BUILDING_CONFIGS, GAME_RULES } from '../generated/gameConfig.js';
-import type { StockLevels } from './stockCapacity.js';
+import { getStockCapacity, type StockLevels } from './stockCapacity.js';
 
 export const MIN_WORKER_TECHNIQUE = 10;
 export const MAX_WORKER_TECHNIQUE = 90;
@@ -789,6 +789,28 @@ export function supportsProductionHistory(type: string): boolean {
         definition.selectableOutputProducts ||
         (definition.production && definition.stockProductId)),
   );
+}
+
+export function hasProductiveBuildingMapAlert(
+  building: Pick<
+    ResidentialBuilding,
+    'type' | 'status' | 'efficiencyPenalty' | 'stock' | 'stockLevels' | 'selectedOutputProductId'
+  >,
+): boolean {
+  if (building.status !== 'completed' || !supportsProductionHistory(building.type)) {
+    return false;
+  }
+  if (building.efficiencyPenalty > 70) return true;
+
+  const definition = getResidenceDefinition(building.type);
+  if (!definition) return false;
+  const stockCapacity = getStockCapacity(
+    definition,
+    'stock',
+    building.stockLevels,
+    building.selectedOutputProductId,
+  );
+  return stockCapacity > 0 && building.stock >= stockCapacity;
 }
 
 export function isStorageBuilding(type: string): boolean {

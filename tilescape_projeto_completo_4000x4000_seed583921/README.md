@@ -384,7 +384,12 @@ etiqueta. No início de cada ano, o servidor verifica por cidade se cada
 construção ainda está ligada por uma estrada válida à Assembleia; sem conexão,
 ela é desativada e a etiqueta mostra **Sem estrada**. Construções sem insumos
 locais para um lote de produção e lojas sem
-estoque mostram **ALERTA** quando têm mão de obra. Nos demais casos, a
+estoque mostram **ALERTA** quando têm mão de obra. Construções produtivas
+(fazendas, recursos, construções artesanais, indústrias e residências rurais
+produtivas) também mostram **ALERTA** quando a penalidade por falta de ferramentas
+passa de 70% ou quando o estoque de seu produto de saída atinge a capacidade
+configurada. Construções desativadas mostram **Desativada**; se houver outro
+status relevante, as etiquetas são exibidas juntas. Nos demais casos, a
 etiqueta mostra o nome do jogador somente para ele; a partir do zoom 3 (de 6),
 uma segunda etiqueta abaixo informa o tipo da construção. A velocidade exibida
 no relógio do jogo acompanha a configuração atual do servidor. Na aba

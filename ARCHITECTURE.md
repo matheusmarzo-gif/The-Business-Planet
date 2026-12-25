@@ -2082,9 +2082,15 @@ Sem trabalhadores, a etiqueta informa **Sem mão de obra!**. Lojas sem funcioná
 mostram a mesma etiqueta e formatação. Construções produtivas sem estoque local
 suficiente para os insumos obrigatórios de um lote e lojas sem produtos em
 estoque mostram **ALERTA**; nas lojas, essa etiqueta é usada quando há mão de
-obra. Nos demais casos, a etiqueta mostra o nome do jogador. A partir do zoom 3
-(de 6), uma segunda etiqueta abaixo identifica o tipo de construção. O servidor
-envia a cada socket apenas um
+obra. Construções produtivas (fazendas, recursos, construções artesanais,
+indústrias e residências rurais produtivas) também mostram **ALERTA** quando
+a penalidade por falta de ferramentas passa de 70% ou o estoque do produto de
+saída atinge sua capacidade, calculada para o produto selecionado e o nível
+atual do estoque. Construções inativas exibem **Desativada**; quando coexistem
+com falta de estrada ou alerta, as etiquetas são empilhadas para preservar
+todas as condições. Nos demais casos, a etiqueta mostra o nome do jogador. A
+partir do zoom 3 (de 6), uma segunda etiqueta abaixo identifica o tipo de
+construção. O servidor envia a cada socket apenas um
 booleano de propriedade para controlar as etiquetas; o ID interno do
 proprietário é removido antes da transmissão ao navegador. **Visualizar** no
 painel contábil centraliza a câmera e seleciona a construção pelo ID recebido.

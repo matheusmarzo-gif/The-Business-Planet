@@ -33,6 +33,7 @@ import {
   WORKER_SEARCH_RADIUS,
   getRequiredConstructionWorkPoints,
   getProductionRuleForBuilding,
+  hasProductiveBuildingMapAlert,
   isResidentialBuildingSummary,
 } from '../types/residence';
 import { hasInsufficientProductionInputs } from '../types/fishing';
@@ -257,16 +258,28 @@ function createStatusLabel(
 }
 
 function createBuildingStatusLabel(
-  statusLabel: StatusLabel,
+  statusLabels: readonly StatusLabel[],
   buildingType: string,
   x: number,
   y: number,
 ): PIXI.Container {
   const [typeBackground, typeLabel] = createBuildingTypeLabel(buildingType);
+  const container = createStatusLabelStack(statusLabels, x, y);
+  container.addChild(typeBackground, typeLabel);
+  return container;
+}
 
+function createStatusLabelStack(
+  statusLabels: readonly StatusLabel[],
+  x: number,
+  y: number,
+): PIXI.Container {
   const container = new PIXI.Container();
   container.position.set(x, y);
-  container.addChild(statusLabel.container, typeBackground, typeLabel);
+  statusLabels.forEach((statusLabel, index) => {
+    statusLabel.container.position.set(0, -index * 30);
+    container.addChild(statusLabel.container);
+  });
   return container;
 }
 
@@ -857,9 +870,11 @@ export function GameMap({
       const labelY = camera.y + (building.y - 0.35) * tilePixels;
       const isSummary = isResidentialBuildingSummary(building);
       const isConstruction = building.status === 'under_construction';
+      const isDisabled = !isSummary && building.active === false;
       const hasNoRoad = !isSummary && building.roadConnected === false;
       const hasNoShopEmployees = !isSummary &&
         !isConstruction &&
+        !isDisabled &&
         definition.kind === 'shop' &&
         building.employed === 0;
       const productionRule = !isSummary && !isConstruction
@@ -882,14 +897,32 @@ export function GameMap({
               freeSpace: productionRule.batchSize ?? 1,
             }));
 
-      if (isConstruction || hasNoRoad || hasNoShopEmployees || hasNoInputsOrStock) {
-        const statusStyle = isConstruction || hasNoRoad || hasNoShopEmployees
-          ? { background: 0x4ade80, border: 0xfacc15, text: 0x111111 }
-          : { background: 0xffd83d, border: 0xc084fc, text: 0xc11f32 };
-        let initialText = 'ALERTA';
+      const hasAlert = hasNoInputsOrStock ||
+        (!isSummary && hasProductiveBuildingMapAlert(building));
+      if (isConstruction || isDisabled || hasNoRoad || hasNoShopEmployees || hasAlert) {
+        const regularStatusStyle = {
+          background: 0x4ade80,
+          border: 0xfacc15,
+          text: 0x111111,
+        };
+        const alertStyle = {
+          background: 0xffd83d,
+          border: 0xc084fc,
+          text: 0xc11f32,
+        };
+        const disabledStyle = {
+          background: 0x475569,
+          border: 0x94a3b8,
+          text: 0xffffff,
+        };
+        let initialText: string;
+        let statusStyle = regularStatusStyle;
         let withClock = false;
         if (hasNoRoad) {
           initialText = 'Sem estrada';
+        } else if (isDisabled) {
+          initialText = 'Desativada';
+          statusStyle = disabledStyle;
         } else if (isConstruction || hasNoShopEmployees) {
           initialText = hasNoShopEmployees ? 'Sem mão de obra!' : 'Calculando...';
           if (!isSummary) {
@@ -906,8 +939,20 @@ export function GameMap({
               initialText = 'Sincronizando relógio...';
             }
           }
+        } else {
+          initialText = 'ALERTA';
+          statusStyle = alertStyle;
         }
-        const statusLabel = createStatusLabel(initialText, statusStyle, withClock);
+        const statusLabels = [
+          createStatusLabel(initialText, statusStyle, withClock),
+        ];
+        if (hasAlert && initialText !== 'ALERTA') {
+          statusLabels.push(createStatusLabel('ALERTA', alertStyle, false));
+        }
+        if (isDisabled && initialText !== 'Desativada') {
+          statusLabels.push(createStatusLabel('Desativada', disabledStyle, false));
+        }
+        const statusLabel = statusLabels[0];
         if (isConstruction && !isSummary && withClock) {
           const workers = getWorkPointWorkerCount(
             building.status,
@@ -947,11 +992,10 @@ export function GameMap({
         }
         if (camera.zoom >= BUILDING_TYPE_LABEL_MIN_ZOOM) {
           labelsLayer.addChild(
-            createBuildingStatusLabel(statusLabel, definition.name, labelX, labelY),
+            createBuildingStatusLabel(statusLabels, definition.name, labelX, labelY),
           );
         } else {
-          statusLabel.container.position.set(labelX, labelY);
-          labelsLayer.addChild(statusLabel.container);
+          labelsLayer.addChild(createStatusLabelStack(statusLabels, labelX, labelY));
         }
         continue;
       }

@@ -1071,6 +1071,18 @@ tipo, usa-se a média desse tipo na cidade, considerando todos os jogadores.
 Somente quando não houver nenhum comércio similar concluído na cidade o preço
 inicial será C$ 10. O dono pode alterar esse preço depois no painel.
 
+Lojas concluídas também permitem ativar **Preço dinâmico** abaixo do campo de
+preço. Na virada do dia, o servidor estima o volume potencial `Vp` para três
+preços — 80%, 100% e 120% do preço atual — usando a mesma demanda potencial
+mostrada em **Ver concorrência** e `Vp = min(oferta, demanda potencial)`.
+Para cada amostra, calcula `Lp = Vp × (Pv − Pc)`, em que `Pc` é o custo
+unitário estimado do produto em **Contábil → Produto**. Um polinômio de segundo
+grau interpolado nesses pontos é maximizado dentro do intervalo amostrado; o
+resultado é arredondado para centavos e passa a valer para as vendas do novo
+dia. O tooltip da opção mostra a previsão calculada com os dados atuais; ela
+pode mudar até a virada do dia. É necessário haver um custo estimado para ativar
+a opção.
+
 O botão **Simular venda**, abaixo do preço, consulta o estado atual no servidor:
 considera residências concluídas empregadas a até 60 tiles da loja e, para cada
 residência, comércios do mesmo tipo a até 60 tiles dela. Usa preços médios

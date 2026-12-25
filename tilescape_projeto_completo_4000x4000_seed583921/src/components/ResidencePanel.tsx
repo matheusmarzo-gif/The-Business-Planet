@@ -62,7 +62,7 @@ import {
   type StockCapacityKey,
   type StockCapacityUpgradeQuote,
 } from '../types/stockCapacity';
-import type { ShopSalesSimulation } from '../types/commerce';
+import type { DynamicPricePreview, ShopSalesSimulation } from '../types/commerce';
 import type { ResidenceResidentDetails } from '../types/resident-qualification';
 import { openExtraordinaryResidentWindow } from '../utils/extraordinaryResidentWindow';
 
@@ -88,6 +88,8 @@ interface ResidencePanelProps {
   residenceBenefit: ResidenceBenefitCalculation | null;
   onSimulateRent: (rent: number) => Promise<ResidenceBenefitCalculation>;
   onSavePrice: (price: number) => void;
+  onSaveDynamicPrice: (enabled: boolean) => void;
+  onLoadDynamicPricePreview: (buildingId: string) => Promise<DynamicPricePreview>;
   onSaveSchoolSettings: (settings: {
     classSize: number;
     minimumStudentQualification: number;
@@ -335,6 +337,8 @@ export default function ResidencePanel({
   residenceBenefit,
   onSimulateRent,
   onSavePrice,
+  onSaveDynamicPrice,
+  onLoadDynamicPricePreview,
   onSaveSchoolSettings,
   onLoadSchoolSummary,
   onLoadSchoolClasses,
@@ -408,6 +412,12 @@ export default function ResidencePanel({
     String(building.minimumWorkerTechnique),
   );
   const [price, setPrice] = useState(String(building.price));
+  const [dynamicPricePreview, setDynamicPricePreview] = useState<DynamicPricePreview | null>(null);
+  const [dynamicPricePreviewError, setDynamicPricePreviewError] = useState('');
+  const [isLoadingDynamicPricePreview, setIsLoadingDynamicPricePreview] = useState(false);
+  const [isDynamicPriceTooltipOpen, setIsDynamicPriceTooltipOpen] = useState(false);
+  const dynamicPricePreviewRequestId = useRef(0);
+  const dynamicPricePreviewLoadingRef = useRef(false);
   const [schoolClassSize, setSchoolClassSize] = useState(String(building.schoolClassSize ?? 40));
   const [schoolMinimumStudentQualification, setSchoolMinimumStudentQualification] = useState(
     String(building.schoolMinimumStudentQualification ?? 0),
@@ -461,6 +471,40 @@ export default function ResidencePanel({
   useEffect(() => {
     setPrice(String(building.price));
   }, [building.id, building.price]);
+  useEffect(() => {
+    dynamicPricePreviewRequestId.current += 1;
+    dynamicPricePreviewLoadingRef.current = false;
+    setDynamicPricePreview(null);
+    setDynamicPricePreviewError('');
+    setIsLoadingDynamicPricePreview(false);
+    setIsDynamicPriceTooltipOpen(false);
+  }, [building.id]);
+  const refreshDynamicPricePreview = async () => {
+    if (dynamicPricePreviewLoadingRef.current) return;
+    const requestId = ++dynamicPricePreviewRequestId.current;
+    dynamicPricePreviewLoadingRef.current = true;
+    setDynamicPricePreviewError('');
+    setIsLoadingDynamicPricePreview(true);
+    try {
+      const preview = await onLoadDynamicPricePreview(building.id);
+      if (requestId === dynamicPricePreviewRequestId.current) {
+        setDynamicPricePreview(preview);
+      }
+    } catch (error) {
+      if (requestId === dynamicPricePreviewRequestId.current) {
+        setDynamicPricePreviewError(
+          error instanceof Error
+            ? error.message
+            : 'Não foi possível calcular o próximo preço.',
+        );
+      }
+    } finally {
+      if (requestId === dynamicPricePreviewRequestId.current) {
+        dynamicPricePreviewLoadingRef.current = false;
+        setIsLoadingDynamicPricePreview(false);
+      }
+    }
+  };
   useEffect(() => {
     setSchoolClassSize(String(building.schoolClassSize ?? 40));
     setSchoolMinimumStudentQualification(String(building.schoolMinimumStudentQualification ?? 0));
@@ -1719,6 +1763,45 @@ export default function ResidencePanel({
               onChange={(event) => setPrice(event.target.value)}
             />
           </label>
+          {isOwner && building.status === 'completed' && (
+            <div
+              className="dynamic-pricing-setting"
+              onMouseEnter={() => {
+                setIsDynamicPriceTooltipOpen(true);
+                void refreshDynamicPricePreview();
+              }}
+              onMouseLeave={() => setIsDynamicPriceTooltipOpen(false)}
+              onFocus={() => {
+                setIsDynamicPriceTooltipOpen(true);
+                void refreshDynamicPricePreview();
+              }}
+              onBlur={() => setIsDynamicPriceTooltipOpen(false)}
+            >
+              <label className="dynamic-pricing-option">
+                <input
+                  type="checkbox"
+                  checked={building.dynamicPriceEnabled ?? false}
+                  disabled={isSaving}
+                  onChange={(event) => onSaveDynamicPrice(event.target.checked)}
+                />
+                <span>Preço dinâmico</span>
+              </label>
+              {isDynamicPriceTooltipOpen && (
+                <span className="dynamic-price-tooltip" role="tooltip" aria-live="polite">
+                  {isLoadingDynamicPricePreview
+                    ? 'Calculando o próximo preço…'
+                    : dynamicPricePreviewError
+                      ? dynamicPricePreviewError
+                      : dynamicPricePreview?.nextPrice !== null &&
+                          dynamicPricePreview?.nextPrice !== undefined
+                        ? `Próximo preço estimado: ${formatMoney(dynamicPricePreview.nextPrice)}. Será recalculado na virada do dia com os dados atuais.`
+                        : dynamicPricePreview?.reason === 'unit_cost_unavailable'
+                          ? 'Sem custo estimado em Contábil → Produto; o preço dinâmico não pode ser calculado.'
+                          : 'Passe o mouse para calcular o próximo preço.'}
+                </span>
+              )}
+            </div>
+          )}
           {isOwner && (
             <>
               <button

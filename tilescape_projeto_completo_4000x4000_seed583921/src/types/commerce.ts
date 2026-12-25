@@ -182,6 +182,86 @@ export interface ShopCompetitionRow {
 export interface ShopCompetitionSummary {
   productId: string;
   shops: ShopCompetitionRow[];
+  dynamicPricePreview?: DynamicPricePreview;
+}
+
+export type DynamicPricePreview =
+  | { nextPrice: number; reason: null }
+  | { nextPrice: null; reason: 'unit_cost_unavailable' };
+
+export function getDynamicShopPrice(
+  currentPrice: number,
+  unitCost: number,
+  potentialSalesAtPrice: (price: number) => number,
+): number {
+  if (
+    !isCurrencyAmount(currentPrice) ||
+    currentPrice < MIN_SHOP_PRICE ||
+    currentPrice > MAX_SHOP_PRICE ||
+    !Number.isFinite(unitCost) ||
+    unitCost < 0
+  ) {
+    throw new RangeError('O preço atual ou o custo estimado para a precificação dinâmica é inválido.');
+  }
+
+  const minimumPrice = Math.max(MIN_SHOP_PRICE, currentPrice * 0.8);
+  const maximumPrice = Math.min(MAX_SHOP_PRICE, currentPrice * 1.2);
+  let samplePrices = [
+    Math.max(minimumPrice, currentPrice * 0.8),
+    Math.min(maximumPrice, Math.max(minimumPrice, currentPrice)),
+    Math.min(maximumPrice, currentPrice * 1.2),
+  ];
+  if (new Set(samplePrices).size < 3) {
+    samplePrices = [
+      minimumPrice,
+      minimumPrice + (maximumPrice - minimumPrice) / 2,
+      maximumPrice,
+    ];
+  }
+
+  const points = samplePrices.map((price) => {
+    const potentialSales = potentialSalesAtPrice(price);
+    if (!Number.isFinite(potentialSales) || potentialSales < 0) {
+      throw new RangeError('A demanda potencial para a precificação dinâmica é inválida.');
+    }
+    const profit = potentialSales * (price - unitCost);
+    if (!Number.isFinite(profit)) {
+      throw new RangeError('O lucro potencial para a precificação dinâmica é inválido.');
+    }
+    return { price, profit };
+  });
+
+  const [first, middle, last] = points;
+  const firstSlope = (middle.profit - first.profit) / (middle.price - first.price);
+  const secondSlope = (last.profit - middle.profit) / (last.price - middle.price);
+  const quadratic = (secondSlope - firstSlope) / (last.price - first.price);
+  const linear = firstSlope - quadratic * (first.price + middle.price);
+  const candidates = [...points];
+  if (quadratic < 0) {
+    const vertex = -linear / (2 * quadratic);
+    if (Number.isFinite(vertex) && vertex >= minimumPrice && vertex <= maximumPrice) {
+      candidates.push({
+        price: vertex,
+        profit: quadratic * vertex ** 2 + linear * vertex +
+          (first.profit - quadratic * first.price ** 2 - linear * first.price),
+      });
+    }
+  }
+
+  const best = candidates.reduce((currentBest, candidate) => {
+    if (
+      candidate.profit > currentBest.profit ||
+      (candidate.profit === currentBest.profit &&
+        Math.abs(candidate.price - currentPrice) < Math.abs(currentBest.price - currentPrice))
+    ) {
+      return candidate;
+    }
+    return currentBest;
+  });
+  return Math.min(
+    MAX_SHOP_PRICE,
+    Math.max(MIN_SHOP_PRICE, roundCurrency(Math.min(maximumPrice, Math.max(minimumPrice, best.price)))),
+  );
 }
 
 export interface StorePurchase {
@@ -1467,15 +1547,19 @@ export function calculateShopCompetition(
   };
 }
 
-export function calculateShopCompetitionRows(
+function calculateShopCompetitionMetrics(
   targetShopIds: ReadonlySet<string>,
-  shops: readonly CompetitionShop[],
+  shops: readonly SalesShop[],
   residences: readonly CompetitionResidence[],
   demandByProduct: ReadonlyMap<string, number>,
   averagePrices: ReadonlyMap<string, number>,
   history: readonly CityProductSale[] = [],
   basketShops: readonly Pick<SalesShop, 'cityId' | 'productId' | 'price'>[] = shops,
-): Map<string, ShopCompetitionRow> {
+): Map<string, {
+  offer: number;
+  averageAssociatedBenefit: number;
+  potentialDemand: number;
+}> {
   const targetShops = shops.filter((shop) => targetShopIds.has(shop.id));
   if (targetShops.length !== targetShopIds.size) {
     throw new Error('Uma ou mais lojas-alvo não estão disponíveis para concorrência.');
@@ -1495,7 +1579,7 @@ export function calculateShopCompetitionRows(
 
   const cellKey = (cityId: string, productId: string, x: number, y: number) =>
     `${cityId}\u0000${productId}\u0000${x}\u0000${y}`;
-  const shopsByCell = new Map<string, CompetitionShop[]>();
+  const shopsByCell = new Map<string, SalesShop[]>();
   for (const shop of shops) {
     if (!targetProductsByCity.get(shop.cityId)?.has(shop.productId)) continue;
     const definition = getResidenceDefinition(shop.type);
@@ -1547,7 +1631,7 @@ export function calculateShopCompetitionRows(
         throw new Error(`A demanda básica não está configurada para ${productId}.`);
       }
       const candidates: {
-        shop: CompetitionShop;
+        shop: SalesShop;
         available: number;
         calculation: PurchaseBenefitCalculation;
       }[] = [];
@@ -1637,13 +1721,6 @@ export function calculateShopCompetitionRows(
       return [
         shop.id,
         {
-          id: shop.id,
-          type: shop.type,
-          buildingNumber: shop.buildingNumber,
-          ownerName: shop.ownerName,
-          price: shop.price,
-          stockAvailable: shop.stock,
-          capacityAvailable: shop.capacity,
           offer: Math.min(shop.stock, shop.capacity),
           averageAssociatedBenefit:
             summary.employed > 0 ? summary.weightedBenefit / summary.employed : 0,
@@ -1652,6 +1729,81 @@ export function calculateShopCompetitionRows(
       ];
     }),
   );
+}
+
+export function calculateShopCompetitionRows(
+  targetShopIds: ReadonlySet<string>,
+  shops: readonly CompetitionShop[],
+  residences: readonly CompetitionResidence[],
+  demandByProduct: ReadonlyMap<string, number>,
+  averagePrices: ReadonlyMap<string, number>,
+  history: readonly CityProductSale[] = [],
+  basketShops: readonly Pick<SalesShop, 'cityId' | 'productId' | 'price'>[] = shops,
+): Map<string, ShopCompetitionRow> {
+  const metrics = calculateShopCompetitionMetrics(
+    targetShopIds,
+    shops,
+    residences,
+    demandByProduct,
+    averagePrices,
+    history,
+    basketShops,
+  );
+  const targetShops = shops.filter((shop) => targetShopIds.has(shop.id));
+  return new Map(
+    targetShops.map((shop) => {
+      const summary = metrics.get(shop.id);
+      if (!summary) throw new Error(`A loja ${shop.id} não tem agregação de concorrência.`);
+      return [
+        shop.id,
+        {
+          id: shop.id,
+          type: shop.type,
+          buildingNumber: shop.buildingNumber,
+          ownerName: shop.ownerName,
+          price: shop.price,
+          stockAvailable: shop.stock,
+          capacityAvailable: shop.capacity,
+          ...summary,
+        },
+      ];
+    }),
+  );
+}
+
+export function estimateShopDynamicPrice(
+  targetShopId: string,
+  unitCost: number,
+  shops: readonly SalesShop[],
+  residences: readonly CompetitionResidence[],
+  demandByProduct: ReadonlyMap<string, number>,
+  averagePrices: ReadonlyMap<string, number>,
+  history: readonly CityProductSale[] = [],
+): number {
+  const targetShop = shops.find((shop) => shop.id === targetShopId);
+  if (!targetShop) {
+    throw new Error(`A loja ${targetShopId} não está disponível para precificação dinâmica.`);
+  }
+
+  return getDynamicShopPrice(targetShop.price, unitCost, (price) => {
+    const scenarioShops = shops.map((shop) =>
+      shop.id === targetShopId ? { ...shop, price } : shop,
+    );
+    const metrics = calculateShopCompetitionMetrics(
+      new Set([targetShopId]),
+      scenarioShops,
+      residences,
+      demandByProduct,
+      averagePrices,
+      history,
+      scenarioShops,
+    );
+    const summary = metrics.get(targetShopId);
+    if (!summary) {
+      throw new Error(`Não foi possível estimar a demanda potencial da loja ${targetShopId}.`);
+    }
+    return Math.min(summary.offer, summary.potentialDemand);
+  });
 }
 
 /**

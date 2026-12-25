@@ -221,6 +221,7 @@ import {
 import {
   calculateShopCompetition,
   calculateShopCompetitionRows,
+  estimateShopDynamicPrice,
   getBasketBreakdown,
   getBasketCost,
   getDistanceBetweenBuildings,
@@ -233,10 +234,11 @@ import {
   parsePrice,
   planShopSalesDetailed,
   simulateShopSales,
-  type CityProductSale,
-  type BasketType,
   type CompetitionResidence,
   type CompetitionShop,
+  type DynamicPricePreview,
+  type CityProductSale,
+  type BasketType,
   type SalesResidence,
   type SalesShop,
   type ShopSalesSimulation,
@@ -1065,6 +1067,7 @@ type ResidentialBuildingRow = {
   minimum_worker_technique: number;
   work_points_done: number;
   price: number;
+  dynamic_price_enabled: boolean;
   school_class_size: number;
   school_min_student_qa: number;
   school_min_teacher_qa: number;
@@ -1173,6 +1176,7 @@ const ALL_BUILDING_COLUMNS = `id, building_type, building_number, tile_x, tile_y
   fixed_desired_workers, desired_workers_by_work_points, desired_work_points_per_day,
   max_work_points_enabled, max_work_points_target,
   work_points_done, price, school_class_size, school_min_student_qa, school_min_teacher_qa,
+  dynamic_price_enabled,
   school_cycle_active, galpao_collect_active,
   stock, stock_levels, tool_stock, wood_stock, iron_stock, charcoal_stock, sugarcane_stock, selected_input_product_id,
   selected_stock_product_id, residence_production_daily_income,
@@ -1336,6 +1340,7 @@ function mapResidentialBuilding(
     maxWorkPointsTarget: row.max_work_points_target,
     workPointsDone: row.work_points_done,
     price: row.price,
+    dynamicPriceEnabled: row.dynamic_price_enabled,
     schoolClassSize: row.school_class_size,
     schoolMinimumStudentQualification: row.school_min_student_qa,
     schoolMinimumTeacherQualification: row.school_min_teacher_qa,
@@ -8027,6 +8032,7 @@ async function runDailyEmployment(): Promise<boolean> {
         tile_x: number;
         tile_y: number;
         price: number;
+        dynamic_price_enabled: boolean;
         stock: number;
         occupants: number;
         wellbeing: number;
@@ -8039,7 +8045,7 @@ async function runDailyEmployment(): Promise<boolean> {
         school_cycle_active: boolean;
       }>(
         `SELECT id, created_by, city_id, desired_workers, wage, status, active, building_type, building_number, work_hours_per_day, work_points_done,
-                tile_x, tile_y, price, stock, occupants, wellbeing, rent,
+                tile_x, tile_y, price, dynamic_price_enabled, stock, occupants, wellbeing, rent,
                 residence_production_daily_income, selected_stock_product_id,
                 school_class_size, school_min_student_qa, school_min_teacher_qa,
                 school_cycle_active
@@ -8736,6 +8742,94 @@ async function runDailyEmployment(): Promise<boolean> {
           averageIncome: consumptionIncomeByResidenceId.get(row.id) ?? 0,
           wellbeing: row.wellbeing,
         }));
+      const dynamicShopWorkplaceById = new Map(
+        shopWorkplaces
+          .filter((row) => row.dynamic_price_enabled)
+          .map((row) => [row.id, row]),
+      );
+      if (dynamicShopWorkplaceById.size > 0) {
+        const dynamicShopProductById = new Map(
+          [...dynamicShopWorkplaceById.values()].map((row) => {
+            const productId = getResidenceDefinition(row.building_type)?.stockProductId;
+            if (!productId) {
+              throw new Error(`A loja ${row.id} não tem produto para precificação dinâmica.`);
+            }
+            return [row.id, productId];
+          }),
+        );
+        const { rows: unitCostRows } = await client.query<{
+          user_id: string;
+          product_id: string;
+          unit_cost: number;
+        }>(
+          `SELECT user_id, product_id, unit_cost::float8 AS unit_cost
+           FROM player_product_costs
+           WHERE user_id = ANY($1::text[]) AND product_id = ANY($2::text[])`,
+          [
+            [...new Set([...dynamicShopWorkplaceById.values()].map((row) => row.created_by))],
+            [...new Set(dynamicShopProductById.values())],
+          ],
+        );
+        const unitCostByOwnerProduct = new Map(
+          unitCostRows.map((row) => [`${row.user_id}\u0000${row.product_id}`, row.unit_cost]),
+        );
+        const competitionResidences: CompetitionResidence[] = homes.map((home) => ({
+          id: home.id,
+          ownerId: home.ownerId,
+          cityId: home.cityId,
+          type: home.type,
+          x: home.x,
+          y: home.y,
+          consumers: home.consumers,
+          averageIncome: home.averageIncome,
+        }));
+        const dynamicPriceUpdates: { id: string; price: number }[] = [];
+        for (const shop of shops) {
+          const workplace = dynamicShopWorkplaceById.get(shop.id);
+          if (!workplace) continue;
+          const productId = dynamicShopProductById.get(shop.id);
+          if (!productId) throw new Error(`O produto da loja ${shop.id} não está disponível.`);
+          const unitCost = unitCostByOwnerProduct.get(
+            `${workplace.created_by}\u0000${productId}`,
+          );
+          if (unitCost === undefined) {
+            console.warn(
+              `O preço dinâmico da loja ${shop.id} não foi atualizado: custo estimado indisponível.`,
+            );
+            continue;
+          }
+          const nextPrice = estimateShopDynamicPrice(
+            shop.id,
+            unitCost,
+            shops,
+            competitionResidences,
+            demandBasicByProduct,
+            averagePrices,
+            monthlySales,
+          );
+          if (nextPrice !== shop.price) dynamicPriceUpdates.push({ id: shop.id, price: nextPrice });
+        }
+        if (dynamicPriceUpdates.length > 0) {
+          await client.query(
+            `UPDATE all_buildings AS building
+             SET price = updates.price
+             FROM UNNEST($1::uuid[], $2::numeric[]) AS updates(id, price)
+             WHERE building.id = updates.id`,
+            [
+              dynamicPriceUpdates.map((update) => update.id),
+              dynamicPriceUpdates.map((update) => update.price),
+            ],
+          );
+          const updatedPriceById = new Map(
+            dynamicPriceUpdates.map((update) => [update.id, update.price]),
+          );
+          for (const shop of shops) {
+            const nextPrice = updatedPriceById.get(shop.id);
+            if (nextPrice !== undefined) shop.price = nextPrice;
+          }
+          changed = true;
+        }
+      }
       const populationByResidence = new Map(
         workplaces.map((building) => [building.id, building.occupants]),
       );
@@ -18027,6 +18121,39 @@ async function start() {
             : [];
         });
         const averagePrices = getCityProductAveragePrices(shops, monthlySales);
+        const targetShop = shops.find((shop) => shop.id === anchor.id);
+        if (!targetShop) {
+          throw new Error(`Não foi possível carregar a loja ${anchor.id} para calcular a concorrência.`);
+        }
+        let dynamicPricePreview: DynamicPricePreview | undefined;
+        if (request.query.dynamicPricePreview === '1') {
+          if (authenticatedUserIds.get(request) !== targetShop.ownerId) {
+            await client.query('ROLLBACK');
+            response.status(403).json({ error: 'shop_not_owned' });
+            return;
+          }
+          const { rows: costRows } = await client.query<{ unit_cost: number }>(
+            `SELECT unit_cost::float8 AS unit_cost
+             FROM player_product_costs
+             WHERE user_id = $1 AND product_id = $2`,
+            [targetShop.ownerId, targetShop.productId],
+          );
+          const unitCost = costRows[0]?.unit_cost;
+          dynamicPricePreview = unitCost === undefined
+            ? { nextPrice: null, reason: 'unit_cost_unavailable' }
+            : {
+                nextPrice: estimateShopDynamicPrice(
+                  targetShop.id,
+                  unitCost,
+                  shops,
+                  residences,
+                  demandBasicByProduct,
+                  averagePrices,
+                  monthlySales,
+                ),
+                reason: null,
+              };
+        }
         const summary = calculateShopCompetition(
           anchor.id,
           shops,
@@ -18036,7 +18163,11 @@ async function start() {
           monthlySales,
         );
         await client.query('COMMIT');
-        response.json(summary);
+        response.json(
+          dynamicPricePreview
+            ? { ...summary, dynamicPricePreview }
+            : summary,
+        );
       } catch (error) {
         await client.query('ROLLBACK');
         throw error;
@@ -20260,8 +20391,20 @@ async function start() {
   });
   app.patch('/api/residential-buildings/:id/price', requireAuth, (request, response) => {
     const userId = authenticatedUserIds.get(request);
-    const price = parsePrice(request.body);
-    if (!residenceIdPattern.test(request.params.id) || price === null) {
+    const requestBody: unknown = request.body;
+    const body = typeof requestBody === 'object' && requestBody !== null && !Array.isArray(requestBody)
+      ? requestBody as Record<string, unknown>
+      : null;
+    const hasPrice = body !== null && 'price' in body;
+    const hasDynamicPriceEnabled = body !== null && 'dynamicPriceEnabled' in body;
+    const price = hasPrice ? parsePrice({ price: body.price }) : null;
+    const dynamicPriceEnabled = hasDynamicPriceEnabled ? body.dynamicPriceEnabled : undefined;
+    if (
+      !residenceIdPattern.test(request.params.id) ||
+      (!hasPrice && !hasDynamicPriceEnabled) ||
+      (hasPrice && price === null) ||
+      (hasDynamicPriceEnabled && typeof dynamicPriceEnabled !== 'boolean')
+    ) {
       response.status(400).json({ error: 'invalid_price' });
       return;
     }
@@ -20296,10 +20439,44 @@ async function start() {
           response.status(400).json({ error: 'invalid_price' });
           return;
         }
+        if (
+          hasDynamicPriceEnabled &&
+          !SHOP_TYPES.some((type) => type === building.building_type)
+        ) {
+          await client.query('ROLLBACK');
+          response.status(400).json({ error: 'invalid_dynamic_price_setting' });
+          return;
+        }
+        if (dynamicPriceEnabled === true) {
+          const productId = getResidenceDefinition(building.building_type)?.stockProductId;
+          if (!productId) {
+            await client.query('ROLLBACK');
+            response.status(400).json({ error: 'invalid_dynamic_price_setting' });
+            return;
+          }
+          const { rows: costRows } = await client.query(
+            `SELECT 1
+             FROM player_product_costs
+             WHERE user_id = $1 AND product_id = $2`,
+            [userId, productId],
+          );
+          if (costRows.length === 0) {
+            await client.query('ROLLBACK');
+            response.status(409).json({ error: 'dynamic_price_unit_cost_unavailable' });
+            return;
+          }
+        }
         const { rows: updatedRows } = await client.query<ResidentialBuildingRow>(
-          `UPDATE all_buildings SET price = $2 WHERE id = $1
+          `UPDATE all_buildings
+           SET price = COALESCE($2::numeric, price),
+               dynamic_price_enabled = COALESCE($3::boolean, dynamic_price_enabled)
+           WHERE id = $1
            RETURNING ${ALL_BUILDING_COLUMNS}`,
-          [request.params.id, price],
+          [
+            request.params.id,
+            price,
+            hasDynamicPriceEnabled ? dynamicPriceEnabled : null,
+          ],
         );
         await client.query('COMMIT');
         response.json(mapResidentialBuilding(updatedRows[0]));

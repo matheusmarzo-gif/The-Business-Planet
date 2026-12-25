@@ -6,8 +6,10 @@ import {
   calculateShopCompetition,
   calculateShopCompetitionRows,
   getCityProductKey,
+  getDynamicShopPrice,
   getInitialShopPrice,
   getPurchaseBenefitCalculation,
+  estimateShopDynamicPrice,
   planShopSalesDetailed,
 } from './commerce.js';
 import {
@@ -30,6 +32,41 @@ test('uses the city average when the nearby average is invalid', () => {
 
 test('uses the default when no completed similar shop exists', () => {
   assert.equal(getInitialShopPrice(null, null), DEFAULT_SHOP_PRICE);
+});
+
+test('maximizes the quadratic profit estimate inside the sampled price interval', () => {
+  const price = getDynamicShopPrice(15, 5, (candidate) => 50 - 2 * candidate);
+
+  assert.equal(price, 15);
+});
+
+test('keeps the current price when all sampled potential sales are zero', () => {
+  const price = getDynamicShopPrice(25, 5, () => 0);
+
+  assert.equal(price, 25);
+});
+
+test('keeps the current price when competition has no consumers', () => {
+  const price = estimateShopDynamicPrice(
+    'shop',
+    5,
+    [{
+      id: 'shop',
+      cityId: 'city',
+      productId: 'rice',
+      type: 'shop_rice',
+      x: 0,
+      y: 0,
+      price: 25,
+      stock: 10,
+      capacity: 10,
+    }],
+    [],
+    new Map([['rice', 1]]),
+    new Map(),
+  );
+
+  assert.equal(price, 25);
 });
 
 test('applies a ten percent associated-benefit bonus for the same owner', () => {

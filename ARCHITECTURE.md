@@ -1236,7 +1236,17 @@ mapeamento e verificar todas as curvas.
   `PATCH /api/residential-buildings/:id/price`) e estoque abastecido pelo
   armazém ligado do mesmo dono. No job das 00:00, lojas de produtos por unidade
   têm capacidade definida pelo `salesWorkPointsPerUnit` do tipo de construção
-  (WP = empregados × `getDailyWorkPoints`).
+  (WP = empregados × `getDailyWorkPoints`). Quando `dynamic_price_enabled` está
+  ativo, antes das vendas o servidor calcula `Vp = min(oferta, demanda potencial)`
+  para preços em 80%, 100% e 120% do preço atual, usando a mesma agregação de
+  concorrência. Com `Pc` igual ao custo unitário estimado atual do produto em
+  `player_product_costs`, calcula `Lp = Vp × (Pv − Pc)`, interpola um polinômio
+  de segundo grau e escolhe seu máximo no intervalo amostrado. A faixa respeita
+  os limites legais do preço; o resultado é arredondado a centavos e aplicado
+  antes de `planShopSalesDetailed`. A opção só pode ser ativada pelo dono se
+  existir custo estimado. O tooltip consulta
+  `GET /api/residential-buildings/:id/competition?dynamicPricePreview=1`,
+  restrito ao dono, usando a mesma lógica com os dados correntes.
   `config/demanda_basica.txt` define as necessidades diárias por trabalhador
   empregado: na
   cesta básica, arroz, trigo, cevada, milho, batata, peixe e carne vermelha
@@ -1727,7 +1737,7 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `POST /api/residential-buildings/:id/warehouse/suppliers` | Dono do armazém | Executa compras imediatas do armazém especificado pelo mesmo planejador das rodadas automáticas. |
 | `GET /api/residential-buildings/:id/production-history` | Autenticado | Retorna `{ days: [{ day, workPoints, produced, transported, efficiency }] }` dos últimos 30 dias (tabela `production_history`, gravada às 00:00 pelas etapas de produção, fazendas e transporte; `transported` conta só envios ao armazém). |
 | `GET /api/residential-buildings/:id/commerce-history` | Dono do comércio | Retorna os últimos 30 dias de dados financeiros, unidades perdidas por validade e diagnósticos diários persistidos em `commerce_history`; o cliente usa cache local somente como fallback para dias anteriores à migração. |
-| `GET /api/residential-buildings/:id/competition` | Autenticado | Para uma loja concluída, retorna lojas concluídas da mesma cidade que vendem o mesmo produto e estão a até 60 tiles, incluindo o nome do proprietário consultado em `neon_auth."user"` ou, para contas municipais, como `Prefeitura de <cidade>`, sem expor IDs. Oferta é o mínimo entre estoque e capacidade diária derivada de trabalhadores/Work Points; benefício médio é ponderado pelos empregados das residências. A demanda potencial distribui consumidores empregados entre lojas elegíveis pelo benefício associado × oferta efetiva, então aplica benefício associado × demanda base diária, preservando frações e sem limitar o resultado pela oferta da loja. O cálculo usa a fórmula compartilhada das compras e preços médios atuais/históricos da cidade. |
+| `GET /api/residential-buildings/:id/competition` | Autenticado | Para uma loja concluída, retorna lojas concluídas da mesma cidade que vendem o mesmo produto e estão a até 60 tiles, incluindo o nome do proprietário consultado em `neon_auth."user"` ou, para contas municipais, como `Prefeitura de <cidade>`, sem expor IDs. Oferta é o mínimo entre estoque e capacidade diária derivada de trabalhadores/Work Points; benefício médio é ponderado pelos empregados das residências. A demanda potencial distribui consumidores empregados entre lojas elegíveis pelo benefício associado × oferta efetiva, então aplica benefício associado × demanda base diária, preservando frações e sem limitar o resultado pela oferta da loja. O cálculo usa a fórmula compartilhada das compras e preços médios atuais/históricos da cidade. Com `?dynamicPricePreview=1`, somente o dono recebe a cotação do próximo preço dinâmico, baseada no custo estimado do produto. |
 | `GET /api/master/online-players` | Master | Lista `{ players: [{ id, name, email, connections }] }` a partir da presença no Redis (`userId|uuid`) e de `neon_auth."user"`. |
 | `POST /api/master/time-scale` | Master | `{ timeScale }` validado por `isValidTimeScale` (`src/types/worldClock.ts`: 15, 30, 60, 240); avança o relógio com a velocidade antiga, grava `world_state.time_scale` e republica o snapshot. |
 | `POST /api/master/grant-money` | Master | `{ amount }` (C$ 0,01 a C$ 1.000.000.000, com até duas casas decimais, `parseMasterGrant`) creditado na carteira do próprio Master; retorna `{ balance }`. |
@@ -1749,7 +1759,7 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `PATCH /api/residential-buildings/:id/work-settings` | Criador; obras e construções não residenciais concluídas | Valida o número fixo de funcionários (0–100 em obras ou 0–máximo após concluídas) ou a meta de Work Points/dia, salário fixo ou C$ por ponto de técnica, jornada (4–14 h) e técnica mínima (10–90); estima a equipe com técnica média atual ou técnica municipal na ausência de empregados e reduz empregados excedentes. Ao salvar uma obra, também tenta a contratação imediata dentro da cota diária persistida. Pode ativar a meta automática máxima para produções artesanais/industriais e armazéns/silos; o servidor atualiza a meta na alocação diária a partir dos insumos ou da demanda de transporte do dia anterior. Para escolas, força jornada de 8 horas e modo de equipe/salário fixos; durante um ciclo ativo, rejeita alteração do número desejado de professores, mas permite ajustar o salário ofertado. |
 | `PATCH /api/residential-buildings/:id/school-settings` | Dono da escola | Salva tamanho de turma e QA mínima de alunos/professores; bloqueia mudanças no tamanho enquanto o ciclo estiver ativo, mas permite ajustar a QA mínima dos alunos. |
 | `PATCH /api/residential-buildings/:id/school-cycle` | Dono da escola concluída | Inicia ou interrompe o ciclo. Interromper desativa-o e apaga coortes/progresso em andamento e alocações de QA das turmas. |
-| `PATCH /api/residential-buildings/:id/price` | Dono de loja ou escola | Atualiza preço de venda ou custo da diária escolar, inclusive durante um ciclo ativo. |
+| `PATCH /api/residential-buildings/:id/price` | Dono de loja ou escola | Atualiza preço de venda ou custo da diária escolar. Para lojas, também aceita `{ dynamicPriceEnabled }`; habilitar exige um custo estimado do produto em `player_product_costs`, e o preço dinâmico é aplicado pelo processamento diário antes das vendas. |
 | `POST /api/residential-buildings/:id/simulate-hiring` | Dono da construção | Calcula uma prévia de contratação com funcionários fixos ou meta diária de Work Points e salário fixo ou por técnica, usando os dados da cidade no servidor sem expor ao navegador informações privadas de outras construções; para escolas, aplica o QA mínimo configurado e separa candidatos agregados dos extraordinários como na alocação diária. |
 | `PATCH /api/residential-buildings/:id/rent` | Criador | Valida e grava o aluguel por pessoa (mínimo C$ 0,01 e até duas casas decimais) conforme a população atual: menos de 1.000 habitantes, até C$ 20; de 1.000 a 2.000, até C$ 40; de 2.001 a 6.000, até C$ 80; acima de 6.000, sem teto populacional, mantendo o teto geral de C$ 100.000. |
 | `GET /api/world` | Autenticado | Retorna relógio, dimensões/semente e jogadores online. |
@@ -1839,7 +1849,9 @@ de sucesso.
 - `all_buildings` guarda tipo, footprint, cidade, status, autoria, estado de
   atividade e resultado da checagem anual (`road_connected`), além de
   horários de início/conclusão, `wage`, `work_hours_per_day`, `desired_workers`,
-  `rent` e `occupants`, o bem-estar e seu detalhamento JSONB (incluídos com
+  `rent`, `occupants`, `price` e `dynamic_price_enabled` (padrão `false`,
+  migrado com `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`), o bem-estar e seu
+  detalhamento JSONB (incluídos com
   `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` em bancos existentes), o estado do
   ciclo agrícola e as preferências de automação das
   fazendas (`farm_auto_planting_enabled`, meses e trabalhadores por fase) (colunas

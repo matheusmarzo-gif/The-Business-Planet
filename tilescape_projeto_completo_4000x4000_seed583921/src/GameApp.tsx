@@ -550,6 +550,10 @@ async function cityRequest<T>(
           error = 'Você só pode ligar a armazéns que construiu.';
         } else if (body.error === 'invalid_price') {
           error = 'O preço deve ser de C$ 0,01 a C$ 100.000, com até 2 casas decimais.';
+        } else if (body.error === 'dynamic_price_unit_cost_unavailable') {
+          error = 'Para ativar o preço dinâmico, é necessário ter um custo estimado para o produto em Contábil → Produto.';
+        } else if (body.error === 'invalid_dynamic_price_setting') {
+          error = 'A precificação dinâmica só está disponível para lojas.';
         } else if (body.error === 'invalid_sale_simulation_settings') {
           error = 'Informe um preço, salário e carga horária válidos para simular as vendas.';
         } else if (body.error === 'shop_not_owned') {
@@ -2772,6 +2776,16 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     setIsCompetitionLoading(false);
   };
 
+  const loadDynamicPricePreview = async (buildingId: string) => {
+    const result = await cityRequest<ShopCompetitionSummary>(
+      `/api/residential-buildings/${buildingId}/competition?dynamicPricePreview=1`,
+    );
+    if (!result.dynamicPricePreview) {
+      throw new Error('Não foi possível calcular o próximo preço dinâmico.');
+    }
+    return result.dynamicPricePreview;
+  };
+
   const viewCompetitionBuilding = (buildingId: string) => {
     const building = visibleResidentialBuildings.find((item) => item.id === buildingId);
     if (!building) {
@@ -3392,6 +3406,35 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     } catch (error) {
       setWorkSettingsError(
         error instanceof Error ? error.message : 'Não foi possível salvar o preço.',
+      );
+    } finally {
+      setIsSavingWorkSettings(false);
+    }
+  };
+  const saveDynamicPrice = async (buildingId: string, enabled: boolean) => {
+    setIsSavingWorkSettings(true);
+    setWorkSettingsError('');
+    try {
+      const building = await cityRequest<ResidentialBuilding>(
+        `/api/residential-buildings/${buildingId}/price`,
+        { method: 'PATCH', body: JSON.stringify({ dynamicPriceEnabled: enabled }) },
+      );
+      setResidentialBuildings((current) =>
+        current.map((item) =>
+          item.id === building.id
+            ? {
+                ...building,
+                ownerName: building.ownerName ?? item.ownerName,
+                isOwnedByCurrentUser: item.isOwnedByCurrentUser,
+              }
+            : item,
+        ),
+      );
+    } catch (error) {
+      setWorkSettingsError(
+        error instanceof Error
+          ? error.message
+          : 'Não foi possível salvar a precificação dinâmica.',
       );
     } finally {
       setIsSavingWorkSettings(false);
@@ -4633,6 +4676,10 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
               )
             }
             onSavePrice={(price) => void savePrice(selectedResidence.id, price)}
+            onSaveDynamicPrice={(enabled) =>
+              void saveDynamicPrice(selectedResidence.id, enabled)
+            }
+            onLoadDynamicPricePreview={loadDynamicPricePreview}
             onSaveSchoolSettings={(settings) =>
               void saveSchoolSettings(selectedResidence.id, settings)
             }

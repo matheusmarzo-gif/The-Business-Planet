@@ -363,6 +363,8 @@ ALTER TABLE world_state
 ALTER TABLE world_state
   ADD COLUMN IF NOT EXISTS last_payroll_day DATE;
 ALTER TABLE world_state
+  ADD COLUMN IF NOT EXISTS last_dynamic_pricing_day DATE;
+ALTER TABLE world_state
   ADD COLUMN IF NOT EXISTS last_construction_work_period TIMESTAMPTZ;
 ALTER TABLE world_state
   ADD COLUMN IF NOT EXISTS last_warehouse_trade_slot TEXT;

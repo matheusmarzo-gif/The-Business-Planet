@@ -1241,10 +1241,13 @@ mapeamento e verificar todas as curvas.
   para preços em 80%, 100% e 120% do preço atual, usando a mesma agregação de
   concorrência. Com `Pc` igual ao custo unitário estimado atual do produto em
   `player_product_costs`, calcula `Lp = Vp × (Pv − Pc)`, interpola um polinômio
-  de segundo grau e escolhe seu máximo no intervalo amostrado. A faixa respeita
-  os limites legais do preço; o resultado é arredondado a centavos e aplicado
-  antes de `planShopSalesDetailed`. A opção só pode ser ativada pelo dono se
-  existir custo estimado. O tooltip consulta
+  de segundo grau e escolhe seu máximo no intervalo amostrado. Às 23:30 do
+  horário simulado, o servidor recalcula os preços e os aplica antes das vendas
+  das 00:00; `world_state.last_dynamic_pricing_day` e o lock global garantem
+  execução idempotente por dia e recuperação se o relógio avançar além do
+  horário agendado. A faixa respeita os limites legais do preço; o resultado é
+  arredondado a centavos. A opção só pode ser ativada pelo dono se existir custo
+  estimado. O tooltip consulta
   `GET /api/residential-buildings/:id/competition?dynamicPricePreview=1`,
   restrito ao dono, usando a mesma lógica com os dados correntes.
   `config/demanda_basica.txt` define as necessidades diárias por trabalhador
@@ -1759,7 +1762,7 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `PATCH /api/residential-buildings/:id/work-settings` | Criador; obras e construções não residenciais concluídas | Valida o número fixo de funcionários (0–100 em obras ou 0–máximo após concluídas) ou a meta de Work Points/dia, salário fixo ou C$ por ponto de técnica, jornada (4–14 h) e técnica mínima (10–90); estima a equipe com técnica média atual ou técnica municipal na ausência de empregados e reduz empregados excedentes. Ao salvar uma obra, também tenta a contratação imediata dentro da cota diária persistida. Pode ativar a meta automática máxima para produções artesanais/industriais e armazéns/silos; o servidor atualiza a meta na alocação diária a partir dos insumos ou da demanda de transporte do dia anterior. Para escolas, força jornada de 8 horas e modo de equipe/salário fixos; durante um ciclo ativo, rejeita alteração do número desejado de professores, mas permite ajustar o salário ofertado. |
 | `PATCH /api/residential-buildings/:id/school-settings` | Dono da escola | Salva tamanho de turma e QA mínima de alunos/professores; bloqueia mudanças no tamanho enquanto o ciclo estiver ativo, mas permite ajustar a QA mínima dos alunos. |
 | `PATCH /api/residential-buildings/:id/school-cycle` | Dono da escola concluída | Inicia ou interrompe o ciclo. Interromper desativa-o e apaga coortes/progresso em andamento e alocações de QA das turmas. |
-| `PATCH /api/residential-buildings/:id/price` | Dono de loja ou escola | Atualiza preço de venda ou custo da diária escolar. Para lojas, também aceita `{ dynamicPriceEnabled }`; habilitar exige um custo estimado do produto em `player_product_costs`, e o preço dinâmico é aplicado pelo processamento diário antes das vendas. |
+| `PATCH /api/residential-buildings/:id/price` | Dono de loja ou escola | Atualiza preço de venda ou custo da diária escolar. Para lojas, também aceita `{ dynamicPriceEnabled }`; habilitar exige um custo estimado do produto em `player_product_costs`, e o preço dinâmico é recalculado às 23:30 do horário simulado para as vendas das 00:00. |
 | `POST /api/residential-buildings/:id/simulate-hiring` | Dono da construção | Calcula uma prévia de contratação com funcionários fixos ou meta diária de Work Points e salário fixo ou por técnica, usando os dados da cidade no servidor sem expor ao navegador informações privadas de outras construções; para escolas, aplica o QA mínimo configurado e separa candidatos agregados dos extraordinários como na alocação diária. |
 | `PATCH /api/residential-buildings/:id/rent` | Criador | Valida e grava o aluguel por pessoa (mínimo C$ 0,01 e até duas casas decimais) conforme a população atual: menos de 1.000 habitantes, até C$ 20; de 1.000 a 2.000, até C$ 40; de 2.001 a 6.000, até C$ 80; acima de 6.000, sem teto populacional, mantendo o teto geral de C$ 100.000. |
 | `GET /api/world` | Autenticado | Retorna relógio, dimensões/semente e jogadores online. |
@@ -1776,7 +1779,9 @@ de sucesso.
 
 `server/index.ts` carrega `database/schema.sql` ao iniciar:
 
-- `world_state` guarda o relógio persistente do mundo. Ao iniciar o servidor,
+- `world_state` guarda o relógio persistente do mundo, os marcadores de
+  processamento diário (incluindo `last_dynamic_pricing_day`) e o período de
+  construção mais recente. Ao iniciar o servidor,
   `last_real_at` é redefinido para a hora atual sem alterar `world_time`; assim,
   o relógio fica pausado durante a indisponibilidade e volta a avançar somente
   depois que o servidor retorna. `last_road_connectivity_year` torna idempotente

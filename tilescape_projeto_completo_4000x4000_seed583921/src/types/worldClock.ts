@@ -15,6 +15,12 @@ export function isPastDailyWorldRefreshTime(hour: number, minute: number): boole
     hour * 60 + minute >= 30;
 }
 
+export function isPastDynamicPricingTime(hour: number, minute: number): boolean {
+  return Number.isInteger(hour) && Number.isInteger(minute) &&
+    hour >= 0 && hour < 24 && minute >= 0 && minute < 60 &&
+    hour * 60 + minute >= 23 * 60 + 30;
+}
+
 export function parseMasterGrant(value: unknown): number | null {
   return isCurrencyAmount(value) && value >= 0.01 && value <= MAX_MASTER_GRANT
     ? roundCurrency(value)

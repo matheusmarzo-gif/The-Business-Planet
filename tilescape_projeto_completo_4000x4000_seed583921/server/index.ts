@@ -147,6 +147,7 @@ import {
 import { rankPlayers } from '../src/types/leaderboard.js';
 import {
   isPastDailyWorldRefreshTime,
+  isPastDynamicPricingTime,
   isValidTimeScale,
   parseMasterGrant,
 } from '../src/types/worldClock.js';
@@ -8742,94 +8743,6 @@ async function runDailyEmployment(): Promise<boolean> {
           averageIncome: consumptionIncomeByResidenceId.get(row.id) ?? 0,
           wellbeing: row.wellbeing,
         }));
-      const dynamicShopWorkplaceById = new Map(
-        shopWorkplaces
-          .filter((row) => row.dynamic_price_enabled)
-          .map((row) => [row.id, row]),
-      );
-      if (dynamicShopWorkplaceById.size > 0) {
-        const dynamicShopProductById = new Map(
-          [...dynamicShopWorkplaceById.values()].map((row) => {
-            const productId = getResidenceDefinition(row.building_type)?.stockProductId;
-            if (!productId) {
-              throw new Error(`A loja ${row.id} não tem produto para precificação dinâmica.`);
-            }
-            return [row.id, productId];
-          }),
-        );
-        const { rows: unitCostRows } = await client.query<{
-          user_id: string;
-          product_id: string;
-          unit_cost: number;
-        }>(
-          `SELECT user_id, product_id, unit_cost::float8 AS unit_cost
-           FROM player_product_costs
-           WHERE user_id = ANY($1::text[]) AND product_id = ANY($2::text[])`,
-          [
-            [...new Set([...dynamicShopWorkplaceById.values()].map((row) => row.created_by))],
-            [...new Set(dynamicShopProductById.values())],
-          ],
-        );
-        const unitCostByOwnerProduct = new Map(
-          unitCostRows.map((row) => [`${row.user_id}\u0000${row.product_id}`, row.unit_cost]),
-        );
-        const competitionResidences: CompetitionResidence[] = homes.map((home) => ({
-          id: home.id,
-          ownerId: home.ownerId,
-          cityId: home.cityId,
-          type: home.type,
-          x: home.x,
-          y: home.y,
-          consumers: home.consumers,
-          averageIncome: home.averageIncome,
-        }));
-        const dynamicPriceUpdates: { id: string; price: number }[] = [];
-        for (const shop of shops) {
-          const workplace = dynamicShopWorkplaceById.get(shop.id);
-          if (!workplace) continue;
-          const productId = dynamicShopProductById.get(shop.id);
-          if (!productId) throw new Error(`O produto da loja ${shop.id} não está disponível.`);
-          const unitCost = unitCostByOwnerProduct.get(
-            `${workplace.created_by}\u0000${productId}`,
-          );
-          if (unitCost === undefined) {
-            console.warn(
-              `O preço dinâmico da loja ${shop.id} não foi atualizado: custo estimado indisponível.`,
-            );
-            continue;
-          }
-          const nextPrice = estimateShopDynamicPrice(
-            shop.id,
-            unitCost,
-            shops,
-            competitionResidences,
-            demandBasicByProduct,
-            averagePrices,
-            monthlySales,
-          );
-          if (nextPrice !== shop.price) dynamicPriceUpdates.push({ id: shop.id, price: nextPrice });
-        }
-        if (dynamicPriceUpdates.length > 0) {
-          await client.query(
-            `UPDATE all_buildings AS building
-             SET price = updates.price
-             FROM UNNEST($1::uuid[], $2::numeric[]) AS updates(id, price)
-             WHERE building.id = updates.id`,
-            [
-              dynamicPriceUpdates.map((update) => update.id),
-              dynamicPriceUpdates.map((update) => update.price),
-            ],
-          );
-          const updatedPriceById = new Map(
-            dynamicPriceUpdates.map((update) => [update.id, update.price]),
-          );
-          for (const shop of shops) {
-            const nextPrice = updatedPriceById.get(shop.id);
-            if (nextPrice !== undefined) shop.price = nextPrice;
-          }
-          changed = true;
-        }
-      }
       const populationByResidence = new Map(
         workplaces.map((building) => [building.id, building.occupants]),
       );
@@ -11475,6 +11388,8 @@ async function runDailyEmployment(): Promise<boolean> {
 
 let annualTaxProcessedYear: number | null = null;
 let annualTaxRetryAfter = 0;
+let dynamicPricingRetryAfter = 0;
+let dynamicPricingProcessedDay: string | null = null;
 let residentQualificationProcessedYear: number | null = null;
 let residentQualificationRetryAfter = 0;
 let roadConnectivityProcessedYear: number | null = null;
@@ -11673,10 +11588,310 @@ async function checkRoadConnectivityThroughYear(currentYear: number): Promise<bo
   }
 }
 
+async function runDynamicShopPricing(): Promise<boolean> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const lockStartedAt = performance.now();
+    await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
+    const lockWaitMs = performance.now() - lockStartedAt;
+    const { rows: stateRows } = await client.query<{
+      day: string;
+      hour: number;
+      minute: number;
+      last_dynamic_pricing_day: string | null;
+    }>(
+      `SELECT to_char(world_time AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
+              EXTRACT(HOUR FROM world_time AT TIME ZONE 'UTC')::int AS hour,
+              EXTRACT(MINUTE FROM world_time AT TIME ZONE 'UTC')::int AS minute,
+              to_char(last_dynamic_pricing_day, 'YYYY-MM-DD') AS last_dynamic_pricing_day
+       FROM world_state WHERE id = 1 FOR UPDATE`,
+    );
+    const state = stateRows[0];
+    if (!state) throw new Error('O relógio global não está inicializado.');
+    if (
+      !isPastDynamicPricingTime(state.hour, state.minute) ||
+      (state.last_dynamic_pricing_day !== null &&
+        state.last_dynamic_pricing_day >= state.day)
+    ) {
+      await client.query('COMMIT');
+      return false;
+    }
+
+    const counts = emptyPerformanceCounts();
+    const changed = await measurePerformanceStage(
+      'preço dinâmico',
+      '23:30',
+      state.day,
+      randomUUID(),
+      counts,
+      async () => {
+        type DynamicShop = {
+          id: string;
+          city_id: string;
+          created_by: string;
+          building_type: ResidenceType;
+        };
+        const { rows: dynamicShops } = await client.query<DynamicShop>(
+          `SELECT id, city_id, created_by, building_type
+           FROM all_buildings
+           WHERE active = TRUE
+             AND status = 'completed'
+             AND dynamic_price_enabled = TRUE`,
+        );
+        counts.shops = dynamicShops.length;
+        const dynamicShopById = new Map(dynamicShops.map((shop) => [shop.id, shop]));
+        const productByShopId = new Map(
+          dynamicShops.map((shop) => {
+            const productId = getResidenceDefinition(shop.building_type)?.stockProductId;
+            if (!productId) {
+              throw new Error(`A loja ${shop.id} não tem produto para precificação dinâmica.`);
+            }
+            return [shop.id, productId];
+          }),
+        );
+        let updates: { id: string; price: number }[] = [];
+        if (dynamicShops.length > 0) {
+          const { rows: unitCostRows } = await client.query<{
+            user_id: string;
+            product_id: string;
+            unit_cost: number;
+          }>(
+            `SELECT user_id, product_id, unit_cost::float8 AS unit_cost
+             FROM player_product_costs
+             WHERE user_id = ANY($1::text[]) AND product_id = ANY($2::text[])`,
+            [
+              [...new Set(dynamicShops.map((shop) => shop.created_by))],
+              [...new Set(productByShopId.values())],
+            ],
+          );
+          const unitCostByOwnerProduct = new Map(
+            unitCostRows.map((row) => [`${row.user_id}\u0000${row.product_id}`, row.unit_cost]),
+          );
+          const dynamicShopIdsByCity = new Map<string, Set<string>>();
+          for (const shop of dynamicShops) {
+            const cityShopIds = dynamicShopIdsByCity.get(shop.city_id) ?? new Set<string>();
+            cityShopIds.add(shop.id);
+            dynamicShopIdsByCity.set(shop.city_id, cityShopIds);
+          }
+
+          for (const [cityId, targetShopIds] of dynamicShopIdsByCity) {
+            const { rows: buildingRows } = await client.query<{
+              id: string;
+              created_by: string;
+              city_id: string;
+              building_type: ResidenceType;
+              tile_x: number;
+              tile_y: number;
+              status: ResidentialBuilding['status'];
+              price: number;
+              stock: number;
+              wage: number;
+              work_hours_per_day: number;
+              occupants: number;
+              wellbeing: number;
+            }>(
+              `SELECT id, created_by, city_id, building_type, tile_x, tile_y,
+                      status, price::float8 AS price, stock, wage::float8 AS wage,
+                      work_hours_per_day, occupants, wellbeing::float8 AS wellbeing
+               FROM all_buildings
+               WHERE city_id = $1 AND active = TRUE`,
+              [cityId],
+            );
+            const { rows: assignments } = await client.query<{
+              workplace_id: string;
+              residence_id: string | null;
+              temporary_city_id: string | null;
+              count: number;
+              residence_wellbeing: number | null;
+              temporary_worker_technique: number | null;
+            }>(
+              `SELECT assignments.workplace_id, assignments.residence_id,
+                      assignments.temporary_city_id, assignments.count,
+                      residence.wellbeing::float8 AS residence_wellbeing,
+                      assignments.temporary_worker_technique::float8
+                        AS temporary_worker_technique
+               FROM job_assignments assignments
+               JOIN all_buildings workplace ON workplace.id = assignments.workplace_id
+               LEFT JOIN all_buildings residence ON residence.id = assignments.residence_id
+               WHERE workplace.city_id = $1
+                 AND (residence.city_id = $1 OR assignments.temporary_city_id = $1)`,
+              [cityId],
+            );
+            const completedResidences = buildingRows.filter(
+              (building) =>
+                building.status === 'completed' &&
+                getResidenceDefinition(building.building_type)?.kind === 'residence',
+            );
+            const incomeByResidence = getAverageIncomes(
+              completedResidences.map((residence) => ({ id: residence.id })),
+              new Map(buildingRows.map((building) => [building.id, building.wage])),
+              assignments.flatMap((assignment) =>
+                assignment.residence_id === null
+                  ? []
+                  : [{
+                      workplaceId: assignment.workplace_id,
+                      residenceId: assignment.residence_id,
+                      count: assignment.count,
+                    }],
+              ),
+            );
+            const averageTechniques = mapAverageWorkerTechniques(assignments);
+            const workersByWorkplace = new Map<string, number>();
+            const consumersByResidence = new Map<string, number>();
+            for (const assignment of assignments) {
+              workersByWorkplace.set(
+                assignment.workplace_id,
+                (workersByWorkplace.get(assignment.workplace_id) ?? 0) + assignment.count,
+              );
+              if (assignment.residence_id === null) continue;
+              consumersByResidence.set(
+                assignment.residence_id,
+                (consumersByResidence.get(assignment.residence_id) ?? 0) + assignment.count,
+              );
+            }
+            const shopRows = buildingRows.filter(
+              (building) =>
+                building.status === 'completed' &&
+                getResidenceDefinition(building.building_type)?.kind === 'shop',
+            );
+            const shops: SalesShop[] = shopRows.flatMap((building) => {
+              const definition = getResidenceDefinition(building.building_type);
+              if (!definition?.stockProductId) return [];
+              const workers = workersByWorkplace.get(building.id) ?? 0;
+              return [{
+                id: building.id,
+                ownerId: building.created_by,
+                cityId: building.city_id,
+                productId: definition.stockProductId,
+                type: building.building_type,
+                x: building.tile_x,
+                y: building.tile_y,
+                price: building.price,
+                stock: building.stock,
+                capacity: getShopSalesCapacity(
+                  building.building_type,
+                  workers * getDailyWorkPoints(
+                    building.work_hours_per_day,
+                    RESIDENCE_STATS.health,
+                    averageTechniques.get(building.id) ?? 10,
+                  ),
+                  workers,
+                ),
+              }];
+            });
+            const residences: CompetitionResidence[] = completedResidences.map((building) => ({
+              id: building.id,
+              ownerId: building.created_by,
+              cityId: building.city_id,
+              type: building.building_type,
+              x: building.tile_x,
+              y: building.tile_y,
+              consumers: consumersByResidence.get(building.id) ?? 0,
+              averageIncome: incomeByResidence.get(building.id) ?? 0,
+            }));
+            const shopTypes = [...new Set(shopRows.map((shop) => shop.building_type))];
+            const { rows: monthlySalesRows } = shopTypes.length > 0
+              ? await client.query<{
+                  building_type: ResidenceType;
+                  units_sold: number;
+                  sale_price: number;
+                }>(
+                  `SELECT shop.building_type, history.units_sold,
+                          history.sale_price::float8 AS sale_price
+                   FROM commerce_history history
+                   JOIN all_buildings shop ON shop.id = history.building_id
+                   WHERE shop.city_id = $1
+                     AND history.day >= ($2::date + 1 - $4::integer)
+                     AND history.day < ($2::date + 1)
+                     AND shop.status = 'completed'
+                     AND shop.building_type = ANY($3::text[])`,
+                  [
+                    cityId,
+                    state.day,
+                    shopTypes,
+                    GAME_RULES.consumption.averagePriceWindowDays,
+                  ],
+                )
+              : { rows: [] };
+            const monthlySales: CityProductSale[] = monthlySalesRows.flatMap((sale) => {
+              const productId = getResidenceDefinition(sale.building_type)?.stockProductId;
+              return productId
+                ? [{
+                    cityId,
+                    productId,
+                    unitsSold: sale.units_sold,
+                    price: sale.sale_price,
+                  }]
+                : [];
+            });
+            const averagePrices = getCityProductAveragePrices(shops, monthlySales);
+            const shopsById = new Map(shops.map((shop) => [shop.id, shop]));
+            for (const shopId of targetShopIds) {
+              const targetShop = shopsById.get(shopId);
+              const source = dynamicShopById.get(shopId);
+              if (!targetShop || !source) continue;
+              const productId = productByShopId.get(shopId);
+              if (!productId) {
+                throw new Error(`O produto da loja ${shopId} não está disponível.`);
+              }
+              const unitCost = unitCostByOwnerProduct.get(
+                `${source.created_by}\u0000${productId}`,
+              );
+              if (unitCost === undefined) {
+                console.warn(
+                  `O preço dinâmico da loja ${shopId} não foi atualizado: custo estimado indisponível.`,
+                );
+                continue;
+              }
+              const nextPrice = estimateShopDynamicPrice(
+                shopId,
+                unitCost,
+                shops,
+                residences,
+                demandBasicByProduct,
+                averagePrices,
+                monthlySales,
+              );
+              if (nextPrice !== targetShop.price) updates.push({ id: shopId, price: nextPrice });
+            }
+          }
+        }
+
+        if (updates.length > 0) {
+          await client.query(
+            `UPDATE all_buildings AS building
+             SET price = updates.price
+             FROM UNNEST($1::uuid[], $2::numeric[]) AS updates(id, price)
+             WHERE building.id = updates.id`,
+            [updates.map((update) => update.id), updates.map((update) => update.price)],
+          );
+        }
+        await client.query(
+          'UPDATE world_state SET last_dynamic_pricing_day = $1::date WHERE id = 1',
+          [state.day],
+        );
+        return updates.length > 0;
+      },
+      lockWaitMs,
+    );
+    await client.query('COMMIT');
+    return changed;
+  } catch (error) {
+    await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+      console.error('Não foi possível reverter a precificação dinâmica:', rollbackError);
+    });
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 async function advanceClock() {
   const { rows: clockRows } = await pool.query<{
     day: string;
     hour: number;
+    minute: number;
     world_time: Date;
     last_construction_work_period: Date | null;
   }>(
@@ -11688,6 +11903,7 @@ async function advanceClock() {
      WHERE id = 1
      RETURNING to_char(world_time AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
                EXTRACT(HOUR FROM world_time AT TIME ZONE 'UTC')::int AS hour,
+               EXTRACT(MINUTE FROM world_time AT TIME ZONE 'UTC')::int AS minute,
                world_time, last_construction_work_period`,
   );
   const clock = clockRows[0];
@@ -11751,6 +11967,21 @@ async function advanceClock() {
       console.error(`Não foi possível aplicar os impostos anuais de ${currentYear}:`, error);
     }
   }
+  let dynamicPricingChanged = false;
+  if (
+    isPastDynamicPricingTime(clock.hour, clock.minute) &&
+    dynamicPricingProcessedDay !== clock.day &&
+    Date.now() >= dynamicPricingRetryAfter
+  ) {
+    try {
+      dynamicPricingChanged = await runDynamicShopPricing();
+      dynamicPricingProcessedDay = clock.day;
+      dynamicPricingRetryAfter = 0;
+    } catch (error) {
+      dynamicPricingRetryAfter = Date.now() + 60_000;
+      console.error('Não foi possível atualizar os preços dinâmicos às 23:30:', error);
+    }
+  }
   const employmentChanged = await runDailyEmployment();
   const latestConstructionPeriod = Math.floor(
     clock.world_time.getTime() / (CONSTRUCTION_WORK_PERIOD_HOURS * 60 * 60 * 1000),
@@ -11764,6 +11995,7 @@ async function advanceClock() {
   const residenceRelocationChanged = await runMonthlyResidenceRelocation();
   if (
     immigrationChanged ||
+    dynamicPricingChanged ||
     employmentChanged ||
     constructionPeriodChanged ||
     residenceRelocationChanged ||
@@ -13083,6 +13315,7 @@ async function resetWorldState(): Promise<number> {
            last_immigration_day = NULL,
            last_job_allocation_day = NULL,
            last_payroll_day = NULL,
+           last_dynamic_pricing_day = NULL,
            last_annual_tax_year = 1100,
            last_resident_qualification_year = 1100,
            last_warehouse_trade_slot = NULL,
@@ -13099,6 +13332,8 @@ async function resetWorldState(): Promise<number> {
     await client.query('COMMIT');
     annualTaxProcessedYear = 1100;
     annualTaxRetryAfter = 0;
+    dynamicPricingProcessedDay = null;
+    dynamicPricingRetryAfter = 0;
     residentQualificationProcessedYear = 1100;
     residentQualificationRetryAfter = 0;
     mayoralElectionProcessedYear = 1100;
@@ -18139,20 +18374,56 @@ async function start() {
             [targetShop.ownerId, targetShop.productId],
           );
           const unitCost = costRows[0]?.unit_cost;
-          dynamicPricePreview = unitCost === undefined
-            ? { nextPrice: null, reason: 'unit_cost_unavailable' }
-            : {
-                nextPrice: estimateShopDynamicPrice(
-                  targetShop.id,
-                  unitCost,
-                  shops,
-                  residences,
-                  demandBasicByProduct,
-                  averagePrices,
-                  monthlySales,
-                ),
-                reason: null,
-              };
+          if (unitCost === undefined) {
+            dynamicPricePreview = { nextPrice: null, reason: 'unit_cost_unavailable' };
+          } else {
+            const { rows: nextDaySalesRows } = shopTypes.length > 0
+              ? await client.query<{
+                  building_type: ResidenceType;
+                  units_sold: number;
+                  sale_price: number;
+                }>(
+                  `SELECT shop.building_type, history.units_sold,
+                          history.sale_price::float8 AS sale_price
+                   FROM commerce_history history
+                   JOIN all_buildings shop ON shop.id = history.building_id
+                   WHERE shop.city_id = $1
+                     AND history.day >= ($2::date + 1 - $4::integer)
+                     AND history.day < ($2::date + 1)
+                     AND shop.status = 'completed'
+                     AND shop.building_type = ANY($3::text[])`,
+                  [
+                    anchor.city_id,
+                    world.day,
+                    shopTypes,
+                    GAME_RULES.consumption.averagePriceWindowDays,
+                  ],
+                )
+              : { rows: [] };
+            const nextDaySales: CityProductSale[] = nextDaySalesRows.flatMap((sale) => {
+              const productId = getResidenceDefinition(sale.building_type)?.stockProductId;
+              return productId
+                ? [{
+                    cityId: anchor.city_id,
+                    productId,
+                    unitsSold: sale.units_sold,
+                    price: sale.sale_price,
+                  }]
+                : [];
+            });
+            dynamicPricePreview = {
+              nextPrice: estimateShopDynamicPrice(
+                targetShop.id,
+                unitCost,
+                shops,
+                residences,
+                demandBasicByProduct,
+                getCityProductAveragePrices(shops, nextDaySales),
+                nextDaySales,
+              ),
+              reason: null,
+            };
+          }
         }
         const summary = calculateShopCompetition(
           anchor.id,

@@ -1794,7 +1794,7 @@ export default function ResidencePanel({
                       ? dynamicPricePreviewError
                       : dynamicPricePreview?.nextPrice !== null &&
                           dynamicPricePreview?.nextPrice !== undefined
-                        ? `Próximo preço estimado: ${formatMoney(dynamicPricePreview.nextPrice)}. Será recalculado na virada do dia com os dados atuais.`
+                        ? `Próximo preço estimado: ${formatMoney(dynamicPricePreview.nextPrice)}. Será recalculado às 23:30 do horário do jogo com os dados disponíveis nesse momento.`
                         : dynamicPricePreview?.reason === 'unit_cost_unavailable'
                           ? 'Sem custo estimado em Contábil → Produto; o preço dinâmico não pode ser calculado.'
                           : 'Passe o mouse para calcular o próximo preço.'}

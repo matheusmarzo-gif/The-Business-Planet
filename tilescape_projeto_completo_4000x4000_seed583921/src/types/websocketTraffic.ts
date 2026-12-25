@@ -12,7 +12,6 @@ export interface WebSocketTrafficHour {
   snapshots: WebSocketMessageTraffic;
   worldUpdates: WebSocketMessageTraffic;
   cityRoadUpdates: WebSocketMessageTraffic;
-  commerceDiagnostics: WebSocketMessageTraffic;
 }
 
 export interface WebSocketTrafficSnapshot {

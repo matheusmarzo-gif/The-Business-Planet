@@ -361,7 +361,8 @@ concluídas a até 60 tiles da loja selecionada; para cada residência, consider
 concorrentes do mesmo tipo de construção a até 60 tiles dela, usando estoques,
 preços e empregos atuais, além dos parâmetros editados no painel. A rota valida
 a propriedade da loja e lê um snapshot consistente sem persistir alterações; a
-simulação não depende do cache local de diagnósticos.
+simulação calcula os resultados no servidor sem depender do histórico de
+diagnósticos.
 O botão **Demanda Local** aparece nas construções concluídas das categorias
 artesanais, comerciais, recursos, indústrias e fazendas, além de Chácara, Casa
 Rural, Carvoaria Rural e Ferramentaria Rural, próprias ou de outros jogadores.
@@ -1375,17 +1376,10 @@ mapeamento e verificar todas as curvas.
   receita líquida em **Contábil → Lojas** usa o custo estimado atual do produto
   em `player_product_costs`, multiplicado pelas unidades vendidas e perdidas no
   período selecionado, e subtrai os salários; se houver movimentação sem custo
-  estimado, o resultado fica indisponível. Os detalhes do diagnóstico (renda,
-  moradores, produto, `RR`, `Pf`, `w`, `q`, benefícios de erro/ideal/associado,
-  participação e moradores alocados, quantidade, estoque/capacidade, resultado
-  e decomposição de `RR`, `RR2`, `RR3`, `RR4` e `RB1`–`RB4` por produto (cesta, necessidade diária, preço
-  médio, origem do preço, vendas/receita do período e contribuição) são
-  persistidos em `commerce_history.diagnostics` junto com o resumo financeiro.
-  A rota autenticada `GET /api/residential-buildings/:id/commerce-history`
-  verifica a propriedade da loja e devolve esses dados quando o dono abre o
-  histórico. Diagnósticos anteriores à migração podem ser recuperados do cache
-  local legado, mas não podem ser reconstruídos se não estiverem no banco ou no
-  navegador.
+  estimado, o resultado fica indisponível. O histórico do comércio contém
+  somente os dados financeiros e as unidades
+  perdidas por validade. Não grava os detalhes do cálculo da demanda; a API
+  autenticada de histórico retorna apenas esses dados financeiros.
 
   ## Configuração editável das regras
 
@@ -1420,23 +1414,22 @@ mapeamento e verificar todas as curvas.
   anteriores à migração não podem ser reconstruídos. A receita líquida estimada
   em **Contábil → Lojas** usa o custo atual do produto em `player_product_costs`
   para valorar as unidades vendidas e perdidas do período e subtrai os salários.
-  Os detalhes do cálculo da demanda (renda, moradores,
-  média efetiva da área, demanda esperada e arredondada; preço, distância,
-  benefício, posição no ranking, estoque/capacidade disponíveis, demanda
-  antes/depois, quantidade comprada e resultado da tentativa por loja candidata)
-  ficam em `commerce_history.diagnostics` e são consultados sob demanda pela API
-  autenticada ao abrir o histórico da loja. O cache local, atualizado após essa
-  consulta, permanece como fallback para dias anteriores à migração e alimenta
-  a simulação de venda no navegador.
+  O histórico do comércio armazena apenas os dados financeiros diários; os
+  diagnósticos detalhados da demanda não são persistidos nem mantidos em cache
+  no navegador. A inicialização remove `commerce_history.diagnostics` de bancos
+  existentes sem usá-lo para preencher registros antigos de
+  `residence_consumption.desired_quantity`. O cálculo e a gravação dos valores
+  diários novos de consumo desejado continuam no processamento normal das vendas.
   Receita e lucro/prejuízo são calculados dos dados financeiros.
   Como o abastecimento pelo armazém do mesmo dono é uma transferência interna
   sem cobrança, esse movimento registra C$ 0 de gasto com produto. O histórico
   financeiro conserva até 365 dias para os rankings anuais, quando disponível,
   além dos cinco períodos semanais; só o dono consulta pela rota de histórico do
-  comércio. O cache local legado de diagnósticos conserva até 30 dias e alimenta
-  a simulação de venda no navegador; a simulação de contratação consulta o
-  servidor autenticado, que restringe a leitura ao dono e calcula com dados
-  completos da cidade sem enviá-los ao navegador. A coluna
+  comércio. O cache local legado de diagnósticos é removido ao iniciar o
+  aplicativo; a
+  simulação de contratação consulta o servidor autenticado, que restringe a
+  leitura ao dono e calcula com dados completos da cidade sem enviá-los ao
+  navegador. A coluna
   `transaction_details` de instalações anteriores não é mais lida ou atualizada;
   os registros existentes expiram junto com o histórico financeiro.
 - Produção das fazendas agrícolas (`src/types/farming.ts`): `POST
@@ -1743,7 +1736,7 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `PATCH /api/residential-buildings/:id/stock-upgrades` | Dono da construção concluída | Recebe `{ stockKey, direction: "upgrade" \| "downgrade" }`; valida os limites e a propriedade no servidor, cobra o upgrade atomicamente ou impede downgrade que descarte estoque, e publica a capacidade atualizada. |
 | `POST /api/residential-buildings/:id/warehouse/suppliers` | Dono do armazém | Executa compras imediatas do armazém especificado pelo mesmo planejador das rodadas automáticas. |
 | `GET /api/residential-buildings/:id/production-history` | Autenticado | Retorna `{ days: [{ day, workPoints, produced, transported, efficiency }] }` dos últimos 30 dias (tabela `production_history`, gravada às 00:00 pelas etapas de produção, fazendas e transporte; `transported` conta só envios ao armazém). |
-| `GET /api/residential-buildings/:id/commerce-history` | Dono do comércio | Retorna os últimos 30 dias de dados financeiros, unidades perdidas por validade e diagnósticos diários persistidos em `commerce_history`; o cliente usa cache local somente como fallback para dias anteriores à migração. |
+| `GET /api/residential-buildings/:id/commerce-history` | Dono do comércio | Retorna os últimos 30 dias de dados financeiros e unidades perdidas por validade; não inclui diagnósticos detalhados da demanda. |
 | `GET /api/residential-buildings/:id/competition` | Autenticado | Para uma loja concluída, retorna lojas concluídas da mesma cidade que vendem o mesmo produto e estão a até 60 tiles, incluindo o nome do proprietário consultado em `neon_auth."user"` ou, para contas municipais, como `Prefeitura de <cidade>`, sem expor IDs. Oferta é o mínimo entre estoque e capacidade diária derivada de trabalhadores/Work Points; benefício médio é ponderado pelos empregados das residências. Também retorna a soma de `(benefício da residência - benefício médio)²` e a soma de `(benefício da residência - 1)²` sobre cada residência concluída no raio, uma vez cada. A demanda potencial distribui consumidores empregados entre lojas elegíveis pelo benefício associado × oferta efetiva, então aplica benefício associado × demanda base diária, preservando frações e sem limitar o resultado pela oferta da loja. O cálculo usa a fórmula compartilhada das compras e preços médios atuais/históricos da cidade. Com `?dynamicPricePreview=1`, somente o dono recebe a cotação do próximo preço dinâmico, baseada no custo estimado do produto; com `?availabilityPricePreview=1`, recebe a cotação por variância em torno de 1, sem exigir custo estimado. |
 | `GET /api/master/online-players` | Master | Lista `{ players: [{ id, name, email, connections }] }` a partir da presença no Redis (`userId|uuid`) e de `neon_auth."user"`. |
 | `POST /api/master/time-scale` | Master | `{ timeScale }` validado por `isValidTimeScale` (`src/types/worldClock.ts`: 15, 30, 60, 240); avança o relógio com a velocidade antiga, grava `world_state.time_scale` e republica o snapshot. |

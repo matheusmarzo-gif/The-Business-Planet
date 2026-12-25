@@ -273,17 +273,7 @@ button { color: inherit; }
 .ranking-entry.current-player { border-color: rgba(207,178,116,.55); background: rgba(193,162,100,.1); }
 .ranking-empty { margin: 10px 0; color: #a6a897; font-size: 11px; text-align: center; }
 .performance-log-counts { margin-top: 6px; color: #8f9687; }
-.commerce-history-row { display: grid; grid-template-columns: repeat(8, minmax(82px, 1fr)) minmax(150px, 1.5fr); gap: 8px; align-items: center; min-width: 950px; font-size: 11px; }
-.commerce-transaction-details { white-space: normal; }
-.commerce-transaction-details summary { color: #d7bd80; cursor: pointer; }
-.commerce-transaction-details section { margin-top: 8px; padding: 8px; border: 1px solid rgba(219,201,158,.16); border-radius: 6px; }
-.commerce-transaction-details strong { display: block; color: #eee7d6; font-size: 10px; font-weight: 500; line-height: 1.5; }
-.commerce-basket-breakdown { margin-top: 8px; color: #a6a897; font-size: 10px; line-height: 1.5; }
-.commerce-basket-breakdown summary { color: #d7bd80; cursor: pointer; }
-.commerce-basket-breakdown p { margin: 4px 0; }
-.commerce-basket-breakdown strong { margin-top: 4px; }
-.commerce-candidate-list { display: grid; gap: 4px; margin-top: 5px; }
-.commerce-candidate-list p { margin: 0; color: #a6a897; font-size: 10px; line-height: 1.5; }
+.commerce-history-row { display: grid; grid-template-columns: repeat(8, minmax(82px, 1fr)); gap: 8px; align-items: center; min-width: 950px; font-size: 11px; }
 .commerce-profit { color: #9fd3a0; }
 .commerce-loss { color: #e58b7d; }
 .warehouse-row { display: grid; grid-template-columns: minmax(130px, 1.6fr) 62px 82px minmax(105px, 1fr) minmax(100px, 1fr) minmax(100px, 1fr) 74px 68px 130px; min-width: 910px; gap: 7px; align-items: center; font-size: 11px; }

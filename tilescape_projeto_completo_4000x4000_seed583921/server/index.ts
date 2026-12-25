@@ -245,7 +245,6 @@ import {
   type SalesResidence,
   type SalesShop,
   type ShopSalesSimulation,
-  type ShopResidenceTransaction,
 } from '../src/types/commerce.js';
 import {
   isSchoolType,
@@ -643,9 +642,7 @@ type WebSocketTrafficCounter =
   | 'worldUpdateMessages'
   | 'worldUpdatePayloadBytes'
   | 'cityRoadUpdateMessages'
-  | 'cityRoadUpdatePayloadBytes'
-  | 'commerceDiagnosticsMessages'
-  | 'commerceDiagnosticsPayloadBytes';
+  | 'cityRoadUpdatePayloadBytes';
 interface PendingWebSocketTraffic {
   counters: Partial<Record<WebSocketTrafficCounter, number>>;
   peakConcurrentConnections: number;
@@ -679,7 +676,7 @@ function recordWebSocketTrafficCounter(
 }
 
 function recordWebSocketMessage(
-  messageType: 'snapshot' | 'worldUpdate' | 'cityRoadUpdate' | 'commerceDiagnostics',
+  messageType: 'snapshot' | 'worldUpdate' | 'cityRoadUpdate',
   payload: string,
 ): void {
   const bytes = Buffer.byteLength(payload, 'utf8');
@@ -687,7 +684,6 @@ function recordWebSocketMessage(
     snapshot: ['snapshotMessages', 'snapshotPayloadBytes'],
     worldUpdate: ['worldUpdateMessages', 'worldUpdatePayloadBytes'],
     cityRoadUpdate: ['cityRoadUpdateMessages', 'cityRoadUpdatePayloadBytes'],
-    commerceDiagnostics: ['commerceDiagnosticsMessages', 'commerceDiagnosticsPayloadBytes'],
   } as const;
   const [messageCounter, byteCounter] = fields[messageType];
   const timestamp = Date.now();
@@ -818,10 +814,6 @@ async function getWebSocketTrafficSnapshot(): Promise<WebSocketTrafficSnapshot> 
         cityRoadUpdates: {
           messages: Number(metrics.cityRoadUpdateMessages ?? 0),
           payloadBytes: Number(metrics.cityRoadUpdatePayloadBytes ?? 0),
-        },
-        commerceDiagnostics: {
-          messages: Number(metrics.commerceDiagnosticsMessages ?? 0),
-          payloadBytes: Number(metrics.commerceDiagnosticsPayloadBytes ?? 0),
         },
       };
     }),
@@ -9004,7 +8996,6 @@ async function runDailyEmployment(): Promise<boolean> {
         return {
           id: shop.id,
           averageUnitCost: warehouseAveragePrices.get(`${shop.cityId}\u0000${productId}`) ?? null,
-          diagnostics: salesPlan.transactionsByShop.get(shop.id) ?? [],
           ...getShopDailyFinancials(shop.wage, shop.workers, quantity, shop.price),
         };
       });
@@ -9013,16 +9004,16 @@ async function runDailyEmployment(): Promise<boolean> {
         await client.query(
           `INSERT INTO commerce_history
              (building_id, day, employee_expense, product_expense, units_sold,
-              average_unit_cost, sale_price, diagnostics)
+              average_unit_cost, sale_price)
            SELECT batch.building_id, $1::date, batch.employee_expense,
                   batch.product_expense, batch.units_sold,
-                  batch.average_unit_cost, batch.sale_price, batch.diagnostics
+                  batch.average_unit_cost, batch.sale_price
            FROM UNNEST(
              $2::uuid[], $3::numeric[], $4::numeric[],
-             $5::integer[], $6::numeric[], $7::numeric[], $8::jsonb[]
+             $5::integer[], $6::numeric[], $7::numeric[]
            ) AS batch(
              building_id, employee_expense, product_expense, units_sold,
-             average_unit_cost, sale_price, diagnostics
+             average_unit_cost, sale_price
            )
            WHERE TRUE
            ON CONFLICT (building_id, day) DO UPDATE
@@ -9030,8 +9021,7 @@ async function runDailyEmployment(): Promise<boolean> {
                product_expense = EXCLUDED.product_expense,
                units_sold = EXCLUDED.units_sold,
                average_unit_cost = EXCLUDED.average_unit_cost,
-               sale_price = EXCLUDED.sale_price,
-               diagnostics = EXCLUDED.diagnostics`,
+               sale_price = EXCLUDED.sale_price`,
           [
             state.day,
             commerceHistoryEntries.map((entry) => entry.id),
@@ -9040,7 +9030,6 @@ async function runDailyEmployment(): Promise<boolean> {
             commerceHistoryEntries.map((entry) => entry.unitsSold),
             commerceHistoryEntries.map((entry) => entry.averageUnitCost),
             commerceHistoryEntries.map((entry) => entry.salePrice),
-            commerceHistoryEntries.map((entry) => JSON.stringify(entry.diagnostics)),
           ],
         );
       }
@@ -17276,11 +17265,9 @@ async function start() {
         units_sold: number;
         units_lost: number;
         sale_price: number;
-        diagnostics: ShopResidenceTransaction[] | null;
       }>(
         `SELECT to_char(day, 'YYYY-MM-DD') AS day,
-                employee_expense, product_expense, units_sold, units_lost, sale_price,
-                diagnostics
+                employee_expense, product_expense, units_sold, units_lost, sale_price
          FROM commerce_history
          WHERE building_id = $1
          ORDER BY day DESC
@@ -17304,7 +17291,6 @@ async function start() {
             salePrice: row.sale_price,
             revenue,
             profitLoss,
-            transactions: row.diagnostics,
           };
         }),
       });

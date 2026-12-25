@@ -128,7 +128,7 @@ import type {
   SchoolEnrollmentSimulationSettings,
   SchoolSummary,
 } from './types/schools';
-import { loadCommerceDiagnostics, saveCommerceDiagnostics } from './utils/commerceDiagnosticsStorage';
+import { clearLegacyCommerceDiagnostics } from './utils/commerceDiagnosticsStorage';
 import { applyEntityDelta, applyWorldBuildingDelta } from './types/worldSync';
 import { createMapGenerator } from './utils/mapGenerator';
 import type {
@@ -713,6 +713,13 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     useState<TutorialProgressRecord | null>(() =>
       readTutorialProgress(tutorialProgressKey),
     );
+  useEffect(() => {
+    try {
+      clearLegacyCommerceDiagnostics(window.localStorage);
+    } catch (error) {
+      console.error('Não foi possível limpar o cache antigo do histórico comercial:', error);
+    }
+  }, []);
   const [isTutorialOpen, setIsTutorialOpen] = useState(false);
   const [tutorialStepIndex, setTutorialStepIndex] = useState(0);
   const [hasLoadedCityBuildings, setHasLoadedCityBuildings] = useState(false);
@@ -928,7 +935,6 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
   const [isCommerceHistoryOpen, setIsCommerceHistoryOpen] = useState(false);
   const [isCommerceHistoryLoading, setIsCommerceHistoryLoading] = useState(false);
   const [commerceHistoryError, setCommerceHistoryError] = useState('');
-  const [commerceDiagnosticsStorageError, setCommerceDiagnosticsStorageError] = useState('');
   const [commerceHistoryDays, setCommerceHistoryDays] = useState<CommerceDay[]>([]);
   const [isWarehouseLogOpen, setIsWarehouseLogOpen] = useState(false);
   const [isWarehouseLogLoading, setIsWarehouseLogLoading] = useState(false);
@@ -2381,45 +2387,11 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     setIsCommerceHistoryOpen(true);
     setIsCommerceHistoryLoading(true);
     setCommerceHistoryError('');
-    setCommerceDiagnosticsStorageError('');
     try {
       const result = await cityRequest<{ days: CommerceDay[] }>(
         `/api/residential-buildings/${buildingId}/commerce-history`,
       );
-      let localDiagnostics: ReturnType<typeof loadCommerceDiagnostics>;
-      try {
-        localDiagnostics = loadCommerceDiagnostics(window.localStorage, user.email, buildingId);
-      } catch (error) {
-        localDiagnostics = new Map();
-        setCommerceDiagnosticsStorageError(
-          error instanceof Error
-            ? error.message
-            : 'Não foi possível carregar os diagnósticos antigos deste navegador.',
-        );
-      }
-      setCommerceHistoryDays(result.days.map((item) => ({
-        ...item,
-        transactions: item.transactions ?? localDiagnostics.get(item.day) ?? null,
-      })));
-      try {
-        for (const item of result.days) {
-          if (item.transactions !== null) {
-            saveCommerceDiagnostics(window.localStorage, user.email, {
-              type: 'commerce_diagnostics',
-              buildingId,
-              day: item.day,
-              transactions: item.transactions,
-            });
-          }
-        }
-      } catch (error) {
-        console.error('Não foi possível atualizar o cache local do histórico comercial:', error);
-        setCommerceDiagnosticsStorageError(
-          error instanceof Error
-            ? error.message
-            : 'Não foi possível atualizar o cache local do histórico comercial.',
-        );
-      }
+      setCommerceHistoryDays(result.days);
     } catch (error) {
       setCommerceHistoryError(error instanceof Error ? error.message : 'Não foi possível carregar o histórico.');
     } finally {
@@ -4866,7 +4838,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
             title={`Histórico: ${RESIDENCES[selectedResidence.type].name}`}
             days={commerceHistoryDays}
             isLoading={isCommerceHistoryLoading}
-            error={commerceHistoryError || commerceDiagnosticsStorageError}
+            error={commerceHistoryError}
             onClose={() => setIsCommerceHistoryOpen(false)}
           />
         )}

@@ -1507,20 +1507,9 @@ bem-estar e a técnica média dos trabalhadores: 10 × (1 + Bn/100) até Bn 100;
 (8 + (Bn−197)/3) até 200. A técnica máxima é 90.
 
 A loja vende somente o estoque que tiver (começa em 0; pode ser abastecida por
-um armazém ligado). No histórico do comércio, **Ver cálculo** mostra `RR` e
-`RR2` e a composição por produto de cada cesta: necessidade diária por morador,
-preço médio usado, subtotal, origem do preço (vendas ponderadas ou média dos
-anúncios), unidades vendidas e receita no período. Para cada cesta, produtos sem
-oferta recebem uma contribuição estimada pela média das contribuições dos itens
-com oferta naquela mesma cesta; sem ofertas, a cesta não recebe estimativa. Essa
-estimativa aparece identificada no detalhamento. Também mostra preço médio
-do produto, `Pf`, `w`, `q`, benefícios de
-erro/ideal/associado, participação e número de moradores alocados, demanda,
-estoque/capacidade e resultado. Os subtotais da cesta são exibidos com maior
-precisão, sem arredondamento intermediário. Os cálculos são persistidos no
-servidor e carregados ao abrir o histórico; dias anteriores à implantação podem
-estar disponíveis somente no cache local de navegadores que estavam conectados
-quando as vendas foram processadas.
+um armazém ligado). O histórico do comércio mostra os valores financeiros
+diários e as unidades perdidas por validade; ele não exibe nem armazena mais o
+detalhamento dos cálculos da demanda.
 O painel também mostra funcionários atuais,
 desejados e vagas; nas residências, as pessoas empregadas. Nos painéis de
 construções produtivas, uma descrição antes

@@ -433,13 +433,6 @@ export interface BasketProductBreakdown {
   basketType?: BasketType;
 }
 
-export interface CommerceDiagnosticsUpdate {
-  type: 'commerce_diagnostics';
-  buildingId: string;
-  day: string;
-  transactions: ShopResidenceTransaction[];
-}
-
 export interface ShopSalesSimulation {
   unitsSold: number;
   revenue: number;
@@ -661,18 +654,6 @@ function isBasketProductBreakdown(value: unknown): value is BasketProductBreakdo
     (item.basketContribution === null || isNonNegativeNumber(item.basketContribution)) &&
     (item.basketType === undefined ||
       BASKET_TYPES.some((basketType) => basketType === item.basketType))
-  );
-}
-
-export function isCommerceDiagnosticsUpdate(value: unknown): value is CommerceDiagnosticsUpdate {
-  if (typeof value !== 'object' || value === null) return false;
-  const update = value as Record<string, unknown>;
-  return (
-    update.type === 'commerce_diagnostics' &&
-    typeof update.buildingId === 'string' &&
-    /^\d{4}-\d{2}-\d{2}$/.test(String(update.day)) &&
-    Array.isArray(update.transactions) &&
-    update.transactions.every(isShopResidenceTransaction)
   );
 }
 

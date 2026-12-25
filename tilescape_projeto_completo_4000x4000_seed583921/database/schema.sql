@@ -992,7 +992,6 @@ CREATE TABLE IF NOT EXISTS commerce_history (
   units_lost INTEGER NOT NULL DEFAULT 0 CHECK (units_lost >= 0),
   average_unit_cost NUMERIC(14, 6) CHECK (average_unit_cost >= 0),
   sale_price NUMERIC(12, 2) NOT NULL CHECK (sale_price >= 0.01),
-  diagnostics JSONB,
   PRIMARY KEY (building_id, day)
 );
 
@@ -1014,7 +1013,6 @@ ALTER TABLE commerce_history
   DROP CONSTRAINT IF EXISTS commerce_history_sale_price_check,
   ADD COLUMN IF NOT EXISTS units_lost INTEGER NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS average_unit_cost NUMERIC(14, 6),
-  ADD COLUMN IF NOT EXISTS diagnostics JSONB,
   ALTER COLUMN employee_expense TYPE NUMERIC(14, 2) USING employee_expense::numeric(14, 2),
   ALTER COLUMN product_expense TYPE NUMERIC(14, 2) USING product_expense::numeric(14, 2),
   ALTER COLUMN sale_price TYPE NUMERIC(12, 2) USING sale_price::numeric(12, 2),
@@ -1023,6 +1021,8 @@ ALTER TABLE commerce_history
   ADD CONSTRAINT commerce_history_units_lost_check CHECK (units_lost >= 0),
   DROP CONSTRAINT IF EXISTS commerce_history_average_unit_cost_check,
   ADD CONSTRAINT commerce_history_average_unit_cost_check CHECK (average_unit_cost >= 0);
+
+ALTER TABLE commerce_history DROP COLUMN IF EXISTS diagnostics;
 
 CREATE TABLE IF NOT EXISTS warehouse_payroll_history (
   building_id UUID NOT NULL REFERENCES all_buildings (id) ON DELETE CASCADE,
@@ -1168,51 +1168,6 @@ BEGIN
       CHECK (desired_quantity >= 0);
   END IF;
 END $$;
-WITH expanded_diagnostics AS (
-  SELECT
-    CASE
-      WHEN transaction_data.value ->> 'residenceId'
-        ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
-      THEN (transaction_data.value ->> 'residenceId')::uuid
-    END AS building_id,
-    transaction_data.value ->> 'productId' AS product_id,
-    shop_history.day,
-    (transaction_data.value ->> 'expectedDemand')::double precision AS expected_demand,
-    (transaction_data.value -> 'candidate' ->> 'resultShare')::double precision AS result_share,
-    (transaction_data.value -> 'candidate' ->> 'associatedBenefit')::double precision
-      AS associated_benefit
-  FROM commerce_history shop_history
-  CROSS JOIN LATERAL jsonb_array_elements(
-    CASE
-      WHEN jsonb_typeof(shop_history.diagnostics) = 'array'
-        THEN shop_history.diagnostics
-      ELSE '[]'::jsonb
-    END
-  ) AS transaction_data(value)
-  WHERE shop_history.day > (
-    SELECT (world_time AT TIME ZONE 'UTC')::date - 30
-    FROM world_state WHERE id = 1
-  )
-    AND jsonb_typeof(transaction_data.value -> 'expectedDemand') = 'number'
-    AND jsonb_typeof(transaction_data.value -> 'candidate' -> 'resultShare') = 'number'
-    AND jsonb_typeof(transaction_data.value -> 'candidate' -> 'associatedBenefit') = 'number'
-    AND transaction_data.value ->> 'residenceId'
-      ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
-    AND transaction_data.value ->> 'productId' IS NOT NULL
-), historical_desired_consumption AS (
-  SELECT building_id, product_id, day,
-         SUM(expected_demand * result_share * associated_benefit) AS desired_quantity
-  FROM expanded_diagnostics
-  GROUP BY building_id, product_id, day
-)
-UPDATE residence_consumption consumption
-SET desired_quantity = historical.desired_quantity
-FROM historical_desired_consumption historical
-WHERE consumption.building_id = historical.building_id
-  AND consumption.product_id = historical.product_id
-  AND consumption.day = historical.day
-  AND consumption.desired_quantity IS NULL;
-
 ALTER TABLE residence_consumption
   ALTER COLUMN spent TYPE NUMERIC(14, 2) USING spent::numeric(14, 2);
 

@@ -70,7 +70,14 @@ export default function ShopCompetitionPanel({
                   >
                     {quantity.format(shop.offer)}
                   </td>
-                  <td>{quantity.format(shop.averageAssociatedBenefit)}</td>
+                  <td
+                    title={[
+                      `Variância: ${quantity.format(shop.associatedBenefitVariance)} = Σ (benefício da residência − benefício médio)²`,
+                      `Variância em torno do centro (1): ${quantity.format(shop.associatedBenefitVarianceAroundCenter)} = Σ (benefício da residência − 1)²`,
+                    ].join('\n')}
+                  >
+                    {quantity.format(shop.averageAssociatedBenefit)}
+                  </td>
                   <td>{quantity.format(shop.potentialDemand)}</td>
                   <td>{formatMoney(shop.price)}</td>
                   <td>

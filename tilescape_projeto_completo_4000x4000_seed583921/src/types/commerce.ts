@@ -176,6 +176,8 @@ export interface ShopCompetitionRow {
   capacityAvailable: number;
   offer: number;
   averageAssociatedBenefit: number;
+  associatedBenefitVariance: number;
+  associatedBenefitVarianceAroundCenter: number;
   potentialDemand: number;
 }
 
@@ -1555,9 +1557,12 @@ function calculateShopCompetitionMetrics(
   averagePrices: ReadonlyMap<string, number>,
   history: readonly CityProductSale[] = [],
   basketShops: readonly Pick<SalesShop, 'cityId' | 'productId' | 'price'>[] = shops,
+  includeBenefitVariances = false,
 ): Map<string, {
   offer: number;
   averageAssociatedBenefit: number;
+  associatedBenefitVariance: number;
+  associatedBenefitVarianceAroundCenter: number;
   potentialDemand: number;
 }> {
   const targetShops = shops.filter((shop) => targetShopIds.has(shop.id));
@@ -1597,7 +1602,7 @@ function calculateShopCompetitionMetrics(
   const summaries = new Map(
     targetShops.map((shop) => [
       shop.id,
-      { weightedBenefit: 0, employed: 0, potentialDemand: 0 },
+      { weightedBenefit: 0, employed: 0, residenceBenefits: [] as number[], potentialDemand: 0 },
     ]),
   );
   const costsByCity = new Map<
@@ -1615,7 +1620,7 @@ function calculateShopCompetitionMetrics(
   >();
 
   for (const residence of residences) {
-    if (residence.consumers <= 0) continue;
+    if (residence.consumers <= 0 && !includeBenefitVariances) continue;
     const products = targetProductsByCity.get(residence.cityId);
     if (!products) continue;
     const residenceDefinition = getResidenceDefinition(residence.type);
@@ -1693,6 +1698,18 @@ function calculateShopCompetitionMetrics(
       }
 
       if (candidates.length === 0) continue;
+      for (const candidate of candidates) {
+        const summary = summaries.get(candidate.shop.id);
+        if (!summary) continue;
+        if (includeBenefitVariances) {
+          summary.residenceBenefits.push(candidate.calculation.associatedBenefit);
+        }
+        summary.weightedBenefit +=
+          candidate.calculation.associatedBenefit * residence.consumers;
+        summary.employed += residence.consumers;
+      }
+      if (residence.consumers <= 0) continue;
+
       const shares = getBenefitOfferShares(
         candidates.map(({ available, calculation }) => ({
           available,
@@ -1703,8 +1720,6 @@ function calculateShopCompetitionMetrics(
         const summary = summaries.get(candidate.shop.id);
         if (!summary) return;
         const benefit = candidate.calculation.associatedBenefit;
-        summary.weightedBenefit += benefit * residence.consumers;
-        summary.employed += residence.consumers;
         summary.potentialDemand +=
           residence.consumers *
           (shares[index] ?? 0) *
@@ -1718,12 +1733,21 @@ function calculateShopCompetitionMetrics(
     targetShops.map((shop) => {
       const summary = summaries.get(shop.id);
       if (!summary) throw new Error(`A loja ${shop.id} não tem agregação de concorrência.`);
+      const averageAssociatedBenefit =
+        summary.employed > 0 ? summary.weightedBenefit / summary.employed : 0;
       return [
         shop.id,
         {
           offer: Math.min(shop.stock, shop.capacity),
-          averageAssociatedBenefit:
-            summary.employed > 0 ? summary.weightedBenefit / summary.employed : 0,
+          averageAssociatedBenefit,
+          associatedBenefitVariance: summary.residenceBenefits.reduce(
+            (total, benefit) => total + (benefit - averageAssociatedBenefit) ** 2,
+            0,
+          ),
+          associatedBenefitVarianceAroundCenter: summary.residenceBenefits.reduce(
+            (total, benefit) => total + (benefit - 1) ** 2,
+            0,
+          ),
           potentialDemand: summary.potentialDemand,
         },
       ];
@@ -1748,6 +1772,7 @@ export function calculateShopCompetitionRows(
     averagePrices,
     history,
     basketShops,
+    true,
   );
   const targetShops = shops.filter((shop) => targetShopIds.has(shop.id));
   return new Map(

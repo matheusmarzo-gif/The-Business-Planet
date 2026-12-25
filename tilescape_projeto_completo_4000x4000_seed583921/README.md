@@ -328,7 +328,11 @@ pertence à conta municipal, **Prefeitura de [nome da cidade]**.
 As lojas aparecem por distância crescente da loja selecionada, que fica sempre
 em primeiro lugar.
 **Benefício médio** é a média ponderada pelo número de empregados de cada
-residência no raio de cada loja. **Demanda potencial** usa os consumidores
+residência no raio de cada loja. Passe o cursor sobre o benefício médio para
+ver a variância `Σ (benefício da residência − benefício médio)²` e a variância
+em torno do centro `1`, `Σ (benefício da residência − 1)²`. As duas somas
+consideram cada residência concluída no raio uma vez, inclusive as que não têm
+empregados. **Demanda potencial** usa os consumidores
 empregados e a demanda base diária por pessoa. Em cada residência, a
 participação é distribuída entre lojas acessíveis do mesmo produto, ponderada
 pelo benefício associado e pela oferta efetiva de cada loja; a quantidade

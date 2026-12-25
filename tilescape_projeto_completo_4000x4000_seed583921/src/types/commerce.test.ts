@@ -324,6 +324,14 @@ test('calculates weighted benefits and uncapped potential demand from fractional
     y: 12,
     consumers: 9_000,
     averageIncome: 100,
+  }, {
+    id: 'home-c',
+    cityId: 'city-a',
+    type: 'house_poor1' as const,
+    x: 12,
+    y: 12,
+    consumers: 0,
+    averageIncome: 150,
   }];
   const demand = new Map(CONSUMPTION_PRODUCT_IDS.map((productId) => [productId, 0.03]));
   const prices = new Map(
@@ -358,6 +366,13 @@ test('calculates weighted benefits and uncapped potential demand from fractional
     demand,
     prices,
   ).shops[0]!;
+  const residenceC = calculateShopCompetition(
+    'shop-a',
+    [shops[0]!],
+    [{ ...residences[2]!, consumers: 1 }],
+    demand,
+    prices,
+  ).shops[0]!;
 
   assert.equal(competition.shops.length, 2);
   assert.equal(competition.shops[0]?.ownerName, 'Jogador Um');
@@ -371,6 +386,26 @@ test('calculates weighted benefits and uncapped potential demand from fractional
     Math.abs(
       (competition.shops[0]?.averageAssociatedBenefit ?? 0) -
         (residenceA.averageAssociatedBenefit + residenceB.averageAssociatedBenefit * 9) / 10,
+    ) < 1e-12,
+  );
+  const averageBenefit = competition.shops[0]?.averageAssociatedBenefit ?? 0;
+  assert.ok(
+    Math.abs(
+      (competition.shops[0]?.associatedBenefitVariance ?? 0) -
+        [residenceA, residenceB, residenceC].reduce(
+          (total, residence) =>
+            total + (residence.averageAssociatedBenefit - averageBenefit) ** 2,
+          0,
+        ),
+    ) < 1e-12,
+  );
+  assert.ok(
+    Math.abs(
+      (competition.shops[0]?.associatedBenefitVarianceAroundCenter ?? 0) -
+        [residenceA, residenceB, residenceC].reduce(
+          (total, residence) => total + (residence.averageAssociatedBenefit - 1) ** 2,
+          0,
+        ),
     ) < 1e-12,
   );
   assert.ok(

@@ -173,6 +173,24 @@ export default function WarehousePanel({
             </span>
           </label>
         )}
+        <label className="warehouse-automation-option">
+          <input
+            type="checkbox"
+            checked={automation.equalizationActive}
+            disabled={!isOwner || isSaving || !automationLoaded}
+            onChange={(event) =>
+              onSaveAutomation({ ...automation, equalizationActive: event.target.checked })
+            }
+          />
+          <span>
+            <strong>Equalização dos armazéns/silo</strong>
+            <small>
+              Este depósito equaliza os produtos com seus armazéns e silos compatíveis a até 60 tiles;
+              os vizinhos não precisam ativar a opção. Quem envia paga o transporte em Work Points,
+              respeitando os estoques mínimo e máximo desejáveis.
+            </small>
+          </span>
+        </label>
       </fieldset>
       <p className="warehouse-summary">
         Demanda de Work Points no dia mais recente registrado{demand?.lastDay ? ` (${demand.lastDay})` : ''}: {wp(demand?.last ?? 0)}

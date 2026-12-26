@@ -51,6 +51,7 @@ const PHASES: Record<string, string> = {
   warehouse_to_galpao: 'Reposição do Galpão',
   galpao_to_production: 'Abastecimento pelo Galpão',
   galpao_collection: 'Coleta ativa do Galpão',
+  warehouse_equalization: 'Equalização entre armazéns/silos',
   manual_transfer: 'Transferência manual',
   internal_error: 'Falha interna',
 };

@@ -15,8 +15,10 @@ import {
   planTransfersDetailed,
   planWarehouseExtensionCollection,
   planWarehouseExtensionSupply,
+  planWarehouseEqualization,
   planWarehouseTrades,
   type TradeWarehouse,
+  type WarehouseEqualizationState,
   type WarehouseLogistics,
 } from './logistics.js';
 import { canStoreProduct, RESIDENCES } from './residence.js';
@@ -108,6 +110,26 @@ function createWarehouse(
   };
 }
 
+function createEqualizationWarehouse(
+  id: string,
+  overrides: Partial<WarehouseEqualizationState> = {},
+): WarehouseEqualizationState {
+  return {
+    id,
+    ownerId: 'player',
+    type: 'warehouse',
+    x: 100,
+    y: 100,
+    enabled: false,
+    capacityM3: 1000,
+    workPoints: 100000,
+    stock: new Map(),
+    minimumStock: new Map(),
+    maximumStock: new Map(),
+    ...overrides,
+  };
+}
+
 test('manual warehouse supplier search plans trades only for the requested buyer', () => {
   const seller = createWarehouse('seller', 'player-a', 'sell', 5, 10);
   const requestedBuyer = createWarehouse('requested-buyer', 'player-b', 'buy', 20, 0);
@@ -118,6 +140,154 @@ test('manual warehouse supplier search plans trades only for the requested buyer
   assert.equal(trades.length, 1);
   assert.equal(trades[0].buyerId, requestedBuyer.id);
   assert.equal(trades[0].sellerId, seller.id);
+});
+
+test('warehouse equalization redistributes the same-owner nearby stocks evenly', () => {
+  const source = createEqualizationWarehouse('source', {
+    enabled: true,
+    stock: new Map([['rice', 100]]),
+  });
+  const destination = createEqualizationWarehouse('destination', {
+    x: 105,
+  });
+  const transfers = planWarehouseEqualization([source, destination]);
+
+  assert.deepEqual(
+    transfers.map(({ sourceId, destinationId, productId, quantity }) => ({
+      sourceId,
+      destinationId,
+      productId,
+      quantity,
+    })),
+    [{
+      sourceId: 'source',
+      destinationId: 'destination',
+      productId: 'rice',
+      quantity: 50,
+    }],
+  );
+  const finalStocks = new Map([
+    ['source', 100],
+    ['destination', 0],
+  ]);
+  for (const transfer of transfers) {
+    finalStocks.set(
+      transfer.sourceId,
+      (finalStocks.get(transfer.sourceId) ?? 0) - transfer.quantity,
+    );
+    finalStocks.set(
+      transfer.destinationId,
+      (finalStocks.get(transfer.destinationId) ?? 0) + transfer.quantity,
+    );
+  }
+  assert.equal(finalStocks.get('source'), 50);
+  assert.equal(finalStocks.get('destination'), 50);
+  assert.equal(source.stock.get('rice'), 100);
+  assert.equal(destination.stock.get('rice'), undefined);
+});
+
+test('warehouse equalization honors source minimum, destination maximum, and source transport budget', () => {
+  const source = createEqualizationWarehouse('source', {
+    enabled: true,
+    stock: new Map([['rice', 100]]),
+    minimumStock: new Map([['rice', 90]]),
+    workPoints: 100000,
+  });
+  const destination = createEqualizationWarehouse('destination', {
+    x: 105,
+    maximumStock: new Map([['rice', 25]]),
+  });
+
+  const minimumLimited = planWarehouseEqualization([source, destination]);
+  assert.equal(minimumLimited[0]?.quantity, 10);
+  assert.equal(minimumLimited[0]?.reason, 'insufficient_stock');
+
+  const workLimited = planWarehouseEqualization([
+    createEqualizationWarehouse('source', {
+      enabled: true,
+      stock: new Map([['rice', 100]]),
+      workPoints: 10,
+    }),
+    createEqualizationWarehouse('destination', { x: 105 }),
+  ]);
+  assert.equal(workLimited[0]?.quantity, 5);
+  assert.equal(workLimited[0]?.workPoints, 10);
+  assert.equal(workLimited[0]?.reason, 'no_work_points');
+
+  const maxLimited = planWarehouseEqualization([
+    createEqualizationWarehouse('source', {
+      enabled: true,
+      stock: new Map([['rice', 100]]),
+    }),
+    createEqualizationWarehouse('destination', {
+      x: 105,
+      maximumStock: new Map([['rice', 25]]),
+    }),
+  ]);
+  assert.equal(maxLimited[0]?.quantity, 25);
+  assert.equal(maxLimited[0]?.reason, 'desired_reached');
+
+  const physicalLimit = planWarehouseEqualization([
+    createEqualizationWarehouse('source', {
+      enabled: true,
+      stock: new Map([['rice', 100]]),
+    }),
+    createEqualizationWarehouse('destination', {
+      x: 105,
+      capacityM3: 0,
+    }),
+  ]);
+  assert.deepEqual(physicalLimit, []);
+});
+
+test('warehouse equalization uses only enabled centers, same-owner reachable compatible storage', () => {
+  const source = createEqualizationWarehouse('source', {
+    enabled: true,
+    stock: new Map([['rice', 100]]),
+  });
+  const nearby = createEqualizationWarehouse('nearby', { x: 105 });
+  const otherOwner = createEqualizationWarehouse('other-owner', {
+    ownerId: 'another-player',
+    x: 105,
+  });
+  const tooFar = createEqualizationWarehouse('too-far', { x: 200 });
+  const silo = createEqualizationWarehouse('silo', {
+    type: 'silo',
+    x: 105,
+  });
+  const transfers = planWarehouseEqualization([
+    source,
+    nearby,
+    otherOwner,
+    tooFar,
+    silo,
+  ]);
+
+  assert.ok(transfers.some(({ destinationId }) => destinationId === 'nearby'));
+  assert.ok(transfers.some(({ destinationId }) => destinationId === 'silo'));
+  assert.ok(transfers.every(({ destinationId }) =>
+    destinationId !== 'other-owner' && destinationId !== 'too-far',
+  ));
+
+  const disabledCenters = planWarehouseEqualization([
+    createEqualizationWarehouse('disabled-source', {
+      stock: new Map([['rice', 100]]),
+    }),
+    createEqualizationWarehouse('disabled-destination', { x: 105 }),
+  ]);
+  assert.deepEqual(disabledCenters, []);
+
+  const unsupportedSiloProduct = planWarehouseEqualization([
+    createEqualizationWarehouse('warehouse-source', {
+      enabled: true,
+      stock: new Map([['milk', 10]]),
+    }),
+    createEqualizationWarehouse('silo-destination', {
+      type: 'silo',
+      x: 105,
+    }),
+  ]);
+  assert.deepEqual(unsupportedSiloProduct, []);
 });
 
 test('municipal warehouses do not trade with the current mayor in either direction', () => {

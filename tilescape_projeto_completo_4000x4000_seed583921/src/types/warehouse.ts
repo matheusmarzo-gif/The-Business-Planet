@@ -6,6 +6,7 @@ export type WarehouseTradeMode = 'sell' | 'buy';
 export interface WarehouseAutomationSettings {
   collectorActive: boolean;
   supplierActive: boolean;
+  equalizationActive: boolean;
 }
 
 export interface WarehouseProductSetting {
@@ -40,6 +41,7 @@ export const DEFAULT_WAREHOUSE_SETTING = {
 export const DEFAULT_WAREHOUSE_AUTOMATION_SETTINGS: WarehouseAutomationSettings = {
   collectorActive: false,
   supplierActive: false,
+  equalizationActive: false,
 };
 
 export function getFirstWarehouseStartingStock(isFirstWarehouse: boolean) {
@@ -56,9 +58,13 @@ export function parseWarehouseAutomationSettings(
   value: unknown,
 ): WarehouseAutomationSettings | null {
   if (typeof value !== 'object' || value === null) return null;
-  const { collectorActive, supplierActive } = value as Record<string, unknown>;
-  if (typeof collectorActive !== 'boolean' || typeof supplierActive !== 'boolean') return null;
-  return { collectorActive, supplierActive };
+  const { collectorActive, supplierActive, equalizationActive } = value as Record<string, unknown>;
+  if (
+    typeof collectorActive !== 'boolean' ||
+    typeof supplierActive !== 'boolean' ||
+    typeof equalizationActive !== 'boolean'
+  ) return null;
+  return { collectorActive, supplierActive, equalizationActive };
 }
 
 export function parseWarehouseSetting(value: unknown): WarehouseProductSetting | null {

@@ -294,6 +294,7 @@ import {
   planWarehouseExtensionCollection,
   planWarehouseExtensionSupply,
   planConstructionMaterialRefunds,
+  planWarehouseEqualization,
   planWarehouseStockWithdrawal,
   planWarehouseStockWrites,
   planWarehouseTrades,
@@ -302,6 +303,7 @@ import {
   type TradeWarehouse,
   type WarehouseTrade,
   type WarehouseExtensionStock,
+  type WarehouseEqualizationState,
   type ConstructionMaterialRefundStorage,
 } from '../src/types/logistics.js';
 import {
@@ -9537,11 +9539,13 @@ async function runDailyEmployment(): Promise<boolean> {
         created_by: string;
         collector_active: boolean;
         supplier_active: boolean;
+        equalization_active: boolean;
       }>(
         `SELECT building.id, building.tile_x, building.tile_y, building.building_type,
                 building.created_by,
                 COALESCE(automation.collector_active, FALSE) AS collector_active,
-                COALESCE(automation.supplier_active, FALSE) AS supplier_active
+                COALESCE(automation.supplier_active, FALSE) AS supplier_active,
+                COALESCE(automation.equalization_active, FALSE) AS equalization_active
          FROM all_buildings building
          LEFT JOIN warehouse_automation_settings automation ON automation.building_id = building.id
          WHERE building.building_type IN ('warehouse', 'silo') AND building.status = 'completed'
@@ -10548,6 +10552,112 @@ async function runDailyEmployment(): Promise<boolean> {
           recordTransportPlan(warehouse.id, { transfers, attempts }, workingStock);
         } catch (transportError) {
           recordTransportFailure(warehouse.id, transportError);
+        }
+      }
+
+      for (const center of warehouseRows) {
+        if (!center.equalization_active) continue;
+        try {
+          const participants: WarehouseEqualizationState[] = warehouseRows
+            .filter(
+              (warehouse) =>
+                warehouse.created_by === center.created_by &&
+                isWithinLinkRadius(
+                  {
+                    type: warehouse.building_type,
+                    x: warehouse.tile_x,
+                    y: warehouse.tile_y,
+                  },
+                  {
+                    type: center.building_type,
+                    x: center.tile_x,
+                    y: center.tile_y,
+                  },
+                ),
+            )
+            .map((warehouse) => {
+              const inventory = inventoryByWarehouse.get(warehouse.id);
+              const workingStock = workingStockByWarehouse.get(warehouse.id);
+              if (!inventory || !workingStock) {
+                throw new Error(`Não foi possível carregar o estoque do armazém ${warehouse.id}.`);
+              }
+              return {
+                id: warehouse.id,
+                ownerId: warehouse.created_by,
+                type: warehouse.building_type,
+                x: warehouse.tile_x,
+                y: warehouse.tile_y,
+                enabled: warehouse.id === center.id,
+                capacityM3: RESIDENCES[warehouse.building_type].storageCapacityM3 ?? 0,
+                workPoints: Math.max(
+                  0,
+                  (workPointsByWarehouse.get(warehouse.id) ?? 0) -
+                    (transportDemandByWarehouse.get(warehouse.id) ?? 0),
+                ),
+                stock: workingStock,
+                minimumStock: inventory.minimumStock,
+                maximumStock: inventory.maximumStock,
+              };
+            });
+          const transfers = planWarehouseEqualization(participants);
+          for (const transfer of transfers) {
+            const source = warehouseById.get(transfer.sourceId);
+            const destination = warehouseById.get(transfer.destinationId);
+            const sourceStock = workingStockByWarehouse.get(transfer.sourceId);
+            const destinationStock = workingStockByWarehouse.get(transfer.destinationId);
+            if (!source || !destination || !sourceStock || !destinationStock) {
+              throw new Error('A origem ou o destino da equalização não está disponível.');
+            }
+            const sourceStockBefore = sourceStock.get(transfer.productId) ?? 0;
+            const destinationStockBefore = destinationStock.get(transfer.productId) ?? 0;
+            const sourceDeltas =
+              warehouseStockDeltas.get(source.id) ?? new Map<string, number>();
+            const destinationDeltas =
+              warehouseStockDeltas.get(destination.id) ?? new Map<string, number>();
+            applyWarehouseStockDelta(
+              source.id,
+              transfer.productId,
+              -transfer.quantity,
+              sourceStock,
+              sourceDeltas,
+            );
+            applyWarehouseStockDelta(
+              destination.id,
+              transfer.productId,
+              transfer.quantity,
+              destinationStock,
+              destinationDeltas,
+            );
+            warehouseStockDeltas.set(source.id, sourceDeltas);
+            warehouseStockDeltas.set(destination.id, destinationDeltas);
+            transportDemandByWarehouse.set(
+              source.id,
+              (transportDemandByWarehouse.get(source.id) ?? 0) + transfer.workPoints,
+            );
+            transportLogRows.push({
+              warehouseId: source.id,
+              buildingId: destination.id,
+              buildingType: destination.building_type,
+              productId: transfer.productId,
+              direction: 'out',
+              wanted: transfer.wanted,
+              moved: transfer.quantity,
+              workPoints: transfer.workPoints,
+              phase: 'warehouse_equalization',
+              sourceId: source.id,
+              sourceType: source.building_type,
+              destinationId: destination.id,
+              destinationType: destination.building_type,
+              sourceStockBefore,
+              sourceStockAfter: sourceStockBefore - transfer.quantity,
+              destinationStockBefore,
+              destinationStockAfter: destinationStockBefore + transfer.quantity,
+              reason: transfer.reason,
+              errorDetail: null,
+            });
+          }
+        } catch (transportError) {
+          recordTransportFailure(center.id, transportError);
         }
       }
 
@@ -18798,8 +18908,9 @@ async function start() {
         const automation = await pool.query<{
           collector_active: boolean;
           supplier_active: boolean;
+          equalization_active: boolean;
         }>(
-          `SELECT collector_active, supplier_active
+          `SELECT collector_active, supplier_active, equalization_active
            FROM warehouse_automation_settings WHERE building_id = $1`,
           [request.params.id],
         );
@@ -18936,6 +19047,7 @@ async function start() {
             supplierActive:
               supportsWarehouseSupplier(rows[0].building_type) &&
               (automation.rows[0]?.supplier_active ?? false),
+            equalizationActive: automation.rows[0]?.equalization_active ?? false,
           },
           stock: [...combinedStock].map(([productId, quantity]) => ({ productId, quantity })),
           galpaoStock: [...galpaoStock].map(([productId, quantity]) => ({ productId, quantity })),
@@ -19167,12 +19279,18 @@ async function start() {
         }
         await pool.query(
           `INSERT INTO warehouse_automation_settings
-             (building_id, collector_active, supplier_active)
-           VALUES ($1, $2, $3)
+             (building_id, collector_active, supplier_active, equalization_active)
+           VALUES ($1, $2, $3, $4)
            ON CONFLICT (building_id)
            DO UPDATE SET collector_active = EXCLUDED.collector_active,
-                         supplier_active = EXCLUDED.supplier_active`,
-          [request.params.id, automation.collectorActive, automation.supplierActive],
+                         supplier_active = EXCLUDED.supplier_active,
+                         equalization_active = EXCLUDED.equalization_active`,
+          [
+            request.params.id,
+            automation.collectorActive,
+            automation.supplierActive,
+            automation.equalizationActive,
+          ],
         );
         response.json(automation);
       })

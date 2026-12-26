@@ -142,6 +142,30 @@ export interface WarehouseLogistics {
   allowedProductIds?: readonly string[];
 }
 
+export interface WarehouseEqualizationState {
+  id: string;
+  ownerId: string;
+  type: ResidenceType;
+  x: number;
+  y: number;
+  enabled: boolean;
+  capacityM3: number;
+  workPoints: number;
+  stock: Map<string, number>;
+  minimumStock: Map<string, number>;
+  maximumStock: Map<string, number | null>;
+}
+
+export interface WarehouseEqualizationTransfer {
+  sourceId: string;
+  destinationId: string;
+  productId: string;
+  wanted: number;
+  quantity: number;
+  workPoints: number;
+  reason: TransferBlockReason | null;
+}
+
 export interface TransferPlanOptions {
   collectProduction?: boolean;
   supplyDemand?: boolean;
@@ -332,6 +356,157 @@ export function getBuildingDistance(
   const dx = first.x + a.width / 2 - (second.x + b.width / 2);
   const dy = first.y + a.height / 2 - (second.y + b.height / 2);
   return Math.hypot(dx, dy);
+}
+
+export function planWarehouseEqualization(
+  warehouses: readonly WarehouseEqualizationState[],
+): WarehouseEqualizationTransfer[] {
+  const states = warehouses.map((warehouse) => {
+    if (
+      !isStorageBuilding(warehouse.type) ||
+      !Number.isFinite(warehouse.capacityM3) ||
+      warehouse.capacityM3 < 0 ||
+      !Number.isFinite(warehouse.workPoints) ||
+      warehouse.workPoints < 0
+    ) {
+      throw new RangeError(`Os recursos do armazém ${warehouse.id} são inválidos.`);
+    }
+    let usedM3 = 0;
+    for (const [productId, quantity] of warehouse.stock) {
+      const product = PRODUCTS.find((entry) => entry.id === productId);
+      if (!product || !Number.isSafeInteger(quantity) || quantity < 0) {
+        throw new RangeError(`O estoque de ${productId} em ${warehouse.id} é inválido.`);
+      }
+      usedM3 += quantity * product.volumeM3;
+    }
+    return {
+      ...warehouse,
+      stock: new Map(warehouse.stock),
+      workPoints: warehouse.workPoints,
+      usedM3,
+    };
+  });
+  const transfers: WarehouseEqualizationTransfer[] = [];
+  const centers = states
+    .filter((warehouse) => warehouse.enabled)
+    .sort((a, b) => a.id.localeCompare(b.id));
+
+  for (const center of centers) {
+    const group = states
+      .filter(
+        (warehouse) =>
+          warehouse.ownerId === center.ownerId &&
+          isWithinLinkRadius(warehouse, center),
+      )
+      .sort((a, b) => a.id.localeCompare(b.id));
+    if (group.length < 2) continue;
+
+    for (const product of PRODUCTS) {
+      const participants = group.filter((warehouse) =>
+        canStoreProduct(warehouse.type, product.id),
+      );
+      if (participants.length < 2) continue;
+
+      while (true) {
+        const donors = participants
+          .filter(
+            (warehouse) =>
+              (warehouse.stock.get(product.id) ?? 0) >
+                (warehouse.minimumStock.get(product.id) ?? 0) &&
+              warehouse.workPoints >= getTransportDemand(product.id, 1),
+          )
+          .sort(
+            (a, b) =>
+              (b.stock.get(product.id) ?? 0) -
+                (a.stock.get(product.id) ?? 0) ||
+              a.id.localeCompare(b.id),
+          );
+        let plannedTransfer: WarehouseEqualizationTransfer | undefined;
+
+        for (const donor of donors) {
+          const donorStock = donor.stock.get(product.id) ?? 0;
+          const recipients = participants
+            .filter(
+              (warehouse) =>
+                warehouse.id !== donor.id &&
+                (warehouse.stock.get(product.id) ?? 0) <
+                  (warehouse.maximumStock.get(product.id) ?? Number.POSITIVE_INFINITY) &&
+                isWithinLinkRadius(donor, warehouse),
+            )
+            .sort(
+              (a, b) =>
+                (a.stock.get(product.id) ?? 0) -
+                  (b.stock.get(product.id) ?? 0) ||
+                a.id.localeCompare(b.id),
+            );
+
+          for (const recipient of recipients) {
+            const recipientStock = recipient.stock.get(product.id) ?? 0;
+            const wanted = Math.floor((donorStock - recipientStock) / 2);
+            if (wanted <= 0) continue;
+            const unitDemand = getTransportDemand(product.id, 1);
+            const sourceAvailable = Math.max(
+              0,
+              donorStock - (donor.minimumStock.get(product.id) ?? 0),
+            );
+            const desiredCapacity = Math.max(
+              0,
+              (recipient.maximumStock.get(product.id) ?? Number.POSITIVE_INFINITY) -
+                recipientStock,
+            );
+            const physicalCapacity = Math.max(
+              0,
+              Math.floor(
+                (recipient.capacityM3 - recipient.usedM3) /
+                  product.volumeM3 +
+                  1e-9,
+              ),
+            );
+            const workPointCapacity = Math.floor(donor.workPoints / unitDemand + 1e-9);
+            const quantity = Math.min(
+              wanted,
+              sourceAvailable,
+              desiredCapacity,
+              physicalCapacity,
+              workPointCapacity,
+            );
+            if (quantity <= 0) continue;
+
+            const limits: [number, TransferBlockReason][] = [
+              [sourceAvailable, 'insufficient_stock'],
+              [desiredCapacity, 'desired_reached'],
+              [physicalCapacity, 'no_space'],
+              [workPointCapacity, 'no_work_points'],
+            ];
+            const limitingReason = limits
+              .filter(([limit]) => limit < wanted)
+              .sort(([a], [b]) => a - b)[0]?.[1] ?? null;
+            donor.stock.set(product.id, donorStock - quantity);
+            recipient.stock.set(product.id, recipientStock + quantity);
+            donor.usedM3 -= quantity * product.volumeM3;
+            recipient.usedM3 += quantity * product.volumeM3;
+            const workPoints = getTransportDemand(product.id, quantity);
+            donor.workPoints -= workPoints;
+            plannedTransfer = {
+              sourceId: donor.id,
+              destinationId: recipient.id,
+              productId: product.id,
+              wanted,
+              quantity,
+              workPoints,
+              reason: quantity < wanted ? limitingReason : null,
+            };
+            transfers.push(plannedTransfer);
+            break;
+          }
+          if (plannedTransfer) break;
+        }
+        if (!plannedTransfer) break;
+      }
+    }
+  }
+
+  return transfers;
 }
 
 export interface ConstructionMaterialRefundStorage {

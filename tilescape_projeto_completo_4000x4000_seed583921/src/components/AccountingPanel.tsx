@@ -477,6 +477,7 @@ function AccountingFarmAutomationEditor({
   const [settings, setSettings] = useState<FarmAutomationSettings>(() => ({
     ...building.farmAutomation,
     plantingMonths: [...building.farmAutomation.plantingMonths],
+    harvestDeadlineMonths: [...building.farmAutomation.harvestDeadlineMonths],
   }));
   const [isSaving, setIsSaving] = useState(false);
   const [message, setMessage] = useState('');
@@ -490,6 +491,14 @@ function AccountingFarmAutomationEditor({
       plantingMonths: current.plantingMonths.includes(month)
         ? current.plantingMonths.filter((value) => value !== month)
         : [...current.plantingMonths, month].sort((a, b) => a - b),
+    }));
+  };
+  const toggleHarvestDeadlineMonth = (month: number) => {
+    setSettings((current) => ({
+      ...current,
+      harvestDeadlineMonths: current.harvestDeadlineMonths.includes(month)
+        ? current.harvestDeadlineMonths.filter((value) => value !== month)
+        : [...current.harvestDeadlineMonths, month].sort((a, b) => a - b),
     }));
   };
 
@@ -598,43 +607,94 @@ function AccountingFarmAutomationEditor({
             setSettings((current) => ({
               ...current,
               harvestWorkersByWorkPoints: event.target.checked,
+              ...(event.target.checked ? { harvestWorkersByEndDate: false } : {}),
             }))
           }
         />
         Definir equipe de {isCattleFarm ? 'abate' : 'colheita'} por Work Points?
       </label>
-      <label>
-        {settings.harvestWorkersByWorkPoints
-          ? 'Work Points desejados por dia'
-          : `Funcionários durante ${isCattleFarm ? 'o abate' : 'a colheita'} (0 a ${RESIDENCES[building.type].maxWorkers})`}
+      <label className="farm-automation-toggle">
         <input
-          type="number"
-          min={0}
-          max={settings.harvestWorkersByWorkPoints
-            ? 1_000_000_000
-            : RESIDENCES[building.type].maxWorkers}
-          step={1}
-          value={settings.harvestWorkersByWorkPoints
-            ? settings.harvestWorkPointsPerDay
-            : settings.harvestWorkers}
+          type="checkbox"
+          checked={settings.harvestWorkersByEndDate}
           disabled={isSaving}
           onChange={(event) =>
             setSettings((current) => ({
               ...current,
-              ...(current.harvestWorkersByWorkPoints
-                ? { harvestWorkPointsPerDay: Number(event.target.value) }
-                : { harvestWorkers: Number(event.target.value) }),
+              harvestWorkersByEndDate: event.target.checked,
+              ...(event.target.checked ? { harvestWorkersByWorkPoints: false } : {}),
             }))
           }
         />
+        Definir equipe de {isCattleFarm ? 'abate' : 'colheita'} por data de término
       </label>
+      {settings.harvestWorkersByEndDate && (
+        <>
+          <fieldset>
+            <legend>Meses limite para concluir {isCattleFarm ? 'o abate' : 'a colheita'}</legend>
+            <div className="farm-automation-months">
+              {FARM_MONTHS.map((monthName, index) => {
+                const month = index + 1;
+                return (
+                  <label key={month}>
+                    <input
+                      type="checkbox"
+                      checked={settings.harvestDeadlineMonths.includes(month)}
+                      disabled={isSaving}
+                      onChange={() => toggleHarvestDeadlineMonth(month)}
+                    />
+                    {monthName}
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+          <small>
+            Work Points por dia = teto(unidades restantes × Work Points por unidade ÷ dias até o próximo dia 1º marcado). A equipe não ultrapassa o limite de {RESIDENCES[building.type].maxWorkers} funcionários.
+          </small>
+        </>
+      )}
+      {!settings.harvestWorkersByEndDate && (
+        <label>
+          {settings.harvestWorkersByWorkPoints
+            ? 'Work Points desejados por dia'
+            : `Funcionários durante ${isCattleFarm ? 'o abate' : 'a colheita'} (0 a ${RESIDENCES[building.type].maxWorkers})`}
+          <input
+            type="number"
+            min={0}
+            max={settings.harvestWorkersByWorkPoints
+              ? 1_000_000_000
+              : RESIDENCES[building.type].maxWorkers}
+            step={1}
+            value={settings.harvestWorkersByWorkPoints
+              ? settings.harvestWorkPointsPerDay
+              : settings.harvestWorkers}
+            disabled={isSaving}
+            onChange={(event) =>
+              setSettings((current) => ({
+                ...current,
+                ...(current.harvestWorkersByWorkPoints
+                  ? { harvestWorkPointsPerDay: Number(event.target.value) }
+                  : { harvestWorkers: Number(event.target.value) }),
+              }))
+            }
+          />
+        </label>
+      )}
+      {settings.harvestWorkersByEndDate && settings.harvestDeadlineMonths.length === 0 && (
+        <p role="alert">Selecione pelo menos um mês como data de término.</p>
+      )}
       {settings.enabled && settings.plantingMonths.length === 0 && (
         <p role="alert">Selecione pelo menos um mês para ativar a automação.</p>
       )}
       <div className="farm-automation-actions">
         <button
           type="submit"
-          disabled={isSaving || (settings.enabled && settings.plantingMonths.length === 0)}
+          disabled={
+            isSaving ||
+            (settings.enabled && settings.plantingMonths.length === 0) ||
+            (settings.harvestWorkersByEndDate && settings.harvestDeadlineMonths.length === 0)
+          }
         >
           {isSaving
             ? 'Salvando…'

@@ -501,13 +501,24 @@ ALTER TABLE all_buildings
   ADD COLUMN IF NOT EXISTS farm_harvest_workers INTEGER NOT NULL DEFAULT 0 CHECK (farm_harvest_workers >= 0),
   ADD COLUMN IF NOT EXISTS farm_harvest_workers_by_work_points BOOLEAN NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS farm_harvest_work_points_per_day INTEGER NOT NULL DEFAULT 0
-    CHECK (farm_harvest_work_points_per_day BETWEEN 0 AND 1000000000);
+    CHECK (farm_harvest_work_points_per_day BETWEEN 0 AND 1000000000),
+  ADD COLUMN IF NOT EXISTS farm_harvest_workers_by_end_date BOOLEAN NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS farm_harvest_deadline_months SMALLINT[] NOT NULL DEFAULT '{}';
 
 ALTER TABLE all_buildings
   DROP CONSTRAINT IF EXISTS all_buildings_farm_auto_planting_months_check,
   DROP CONSTRAINT IF EXISTS residential_buildings_farm_auto_planting_months_check,
+  DROP CONSTRAINT IF EXISTS all_buildings_farm_harvest_deadline_months_check,
+  DROP CONSTRAINT IF EXISTS all_buildings_farm_harvest_mode_check,
   ADD CONSTRAINT all_buildings_farm_auto_planting_months_check
-    CHECK (farm_auto_planting_months <@ ARRAY[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]::SMALLINT[]);
+    CHECK (farm_auto_planting_months <@ ARRAY[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]::SMALLINT[]),
+  ADD CONSTRAINT all_buildings_farm_harvest_deadline_months_check
+    CHECK (
+      farm_harvest_deadline_months <@ ARRAY[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]::SMALLINT[] AND
+      (NOT farm_harvest_workers_by_end_date OR cardinality(farm_harvest_deadline_months) > 0)
+    ),
+  ADD CONSTRAINT all_buildings_farm_harvest_mode_check
+    CHECK (NOT (farm_harvest_workers_by_end_date AND farm_harvest_workers_by_work_points));
 
 ALTER TABLE all_buildings
   ADD COLUMN IF NOT EXISTS tool_stock INTEGER NOT NULL DEFAULT 0 CHECK (tool_stock >= 0),

@@ -4028,6 +4028,8 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
         harvestWorkers: 0,
         harvestWorkersByWorkPoints: false,
         harvestWorkPointsPerDay: 0,
+        harvestWorkersByEndDate: false,
+        harvestDeadlineMonths: [],
       },
       crop: null,
       employed: 0,

@@ -407,7 +407,12 @@ automação pelo endpoint `PUT /api/residential-buildings/:id/farm-automation`,
 que mantém a validação de propriedade e limites do servidor. Cada fase pode
 definir trabalhadores fixos ou uma meta diária de Work Points; a meta é
 convertida em funcionários com a técnica e jornada atuais e limitada ao
-máximo do tipo de fazenda.
+máximo do tipo de fazenda. No modo por data de término, a meta diária é
+`ceil((rendimento - colhido) × Work Points por unidade / dias até o prazo)`;
+o prazo é o primeiro dia 1º de um mês selecionado que ainda não passou,
+contado no calendário real do jogo. A equipe é recalculada na distribuição
+diária de empregos, e esse modo é exclusivo da meta manual de Work Points para
+colheita/abate.
 O Contábil também agrega estoques e movimentações de produtos e estima custos
 unitários por jogador. O custo de mão de obra usa o custo salarial por Work
 Point; matérias-primas usam o custo estimado do dia anterior. O estoque inicial
@@ -1028,14 +1033,23 @@ mapeamento e verificar todas as curvas.
   sazonais 100/80/60/40%. A Fazenda de Cacau armazena 400, exige 2.000 WP/dia,
   cresce por 12 meses, colhe a 62 WP/unidade, rende até 400 e tem eficiências
   100/90/70/50%. Sprites em `public/buildings/farms/`.
-- As fazendas agrícolas com plantio (exceto criação bovina) podem salvar automação em
+- As fazendas podem salvar automação e equipes em
   `PUT /api/residential-buildings/:id/farm-automation`. O servidor valida dono,
   fase da construção, meses (1–12) e limites de funcionários do tipo antes de
-  gravar meses de replantio e equipes separadas de crescimento e colheita.
+  gravar meses de replantio e equipes separadas de crescimento e colheita/abate.
   Durante a alocação diária, uma fazenda automatizada sem ciclo inicia outro
   somente se o mês atual estiver selecionado; ciclos ativos não são interrompidos.
   A equipe desejada muda conforme a fase e as configurações são propagadas pelo
   mesmo snapshot de construções. Desativá-la não cancela um ciclo em andamento.
+  A equipe de colheita/abate pode ser definida por funcionários fixos, meta
+  diária manual de Work Points ou data de término. No modo por data, o servidor
+  calcula `ceil(unidades_restantes × WP_por_unidade / dias_ate_o_prazo)` usando
+  o rendimento e o total já colhido, divide pelos dias de calendário até o
+  próximo dia 1º selecionado e converte a meta em funcionários conforme jornada
+  e técnica atuais, até o limite da fazenda. Um prazo no dia atual conta como
+  um dia disponível; meses cujo dia 1º passou são ignorados até o próximo ano.
+  O modo por data e a meta manual são mutuamente exclusivos, validados também
+  pelo servidor e pela constraint de `all_buildings`.
 - `shop_fish` (Peixaria) usa 2 × 2 tiles, 2 funcionários, estoque máximo de
   5 peixes, custo de 15 madeiras/10 pedras e 5.000 Work Points; vende 1 unidade
   por 50 WP. `shop_milk` (Leitaria) tem 1 funcionário, 120 litros, custo de 10
@@ -1744,7 +1758,7 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `GET /api/wallet` | Autenticado | Cria a carteira sem saldo prévio com C$ 25.000 (idempotente), preserva saldos existentes e retorna `{ balance }`. |
 | `GET /api/accounting?days=1\|7\|30&week=0\|1\|2\|3\|4&city=<uuid>` | Autenticado | Retorna relatórios detalhados no período selecionado e o resumo financeiro da semana indicada (0 = atual, 4 = quatro semanas antes), além de funcionários empregados, estimativas atuais do valor da empresa e do estoque e a contagem global de imigrantes pessoais recebidos. A cota de imigração é persistida em `player_wallets.immigrants_received` e limitada a 100 por jogador. `city` filtra todos os relatórios detalhados; omitido, retorna o geral. O resumo patrimonial permanece global e inclui valor total e distribuição por cidade, percentuais e tiles. Para jogadores, inclui a cobrança anual mais recente e a previsão do imposto devido; para a conta municipal, substitui essa cobrança pelos impostos recebidos por contribuinte, a previsão de arrecadação do próximo ano e o balanço semanal das leis municipais. Lojas e construções produtivas incluem funcionários atuais/desejados, jornada, salário e técnica atual/mínima para edição na interface; lojas incluem o preço atual de venda. A aba comercial calcula receita líquida com custos médios diários persistidos; Residências retorna benefício associado e aluguel atual; Escolas retorna matrículas e professores atuais, QA média de alunos/professores ponderada pelas respectivas populações e salários e diárias recebidos no período; Produto agrega estoque, produção, comércio entre jogadores e consumo residencial/industrial, além do custo unitário estimado e de seus componentes de cálculo: Work Points e custo efetivo por Work Point, insumos avaliados pelo custo anterior e ponderação com compras externas. |
 | `GET /api/rankings?days=30\|365` | Autenticado | Retorna rankings globais com os 30 primeiros e a posição do jogador atual, se estiver fora do top 30: valor estimado da empresa, área total das construções, quantidade de tiles de estrada, vendas/produção por produto, lucro e investimentos no período selecionado. |
-| `PUT /api/residential-buildings/:id/farm-automation` | Dono da fazenda agrícola concluída | Valida e salva meses de replantio e limites de trabalhadores por fase; desativar mantém as preferências e o ciclo atual, mas interrompe novos plantios automáticos. |
+| `PUT /api/residential-buildings/:id/farm-automation` | Dono da fazenda concluída | Valida e salva meses de replantio, meses de prazo e limites de trabalhadores por fase; a equipe de colheita/abate pode seguir um prazo de calendário; desativar mantém as preferências e o ciclo atual, mas interrompe novos plantios automáticos. |
 | `PATCH /api/residential-buildings/:id/input-product` | Dono do Moinho concluído | Seleciona trigo, cevada ou milho; descarta o estoque de outro insumo na mesma transação e publica a seleção/estoques. |
 | `GET /api/player/resources?x=&y=` | Autenticado | Retorna Madeira, Pedra, Ferro e Aço dos armazéns concluídos do jogador em até 60 tiles das coordenadas validadas, incluindo estoques de Galpões ligados a esses armazéns. |
 | `GET /api/residential-buildings/:id/warehouse-log` | Dono do armazém | Retorna `{ days: [{ day, workPoints }], events: [{ day, buildingType, productId, direction, wanted, moved, workPoints, phase, sourceId, sourceType, destinationId, destinationType, sourceStockBefore, sourceStockAfter, destinationStockBefore, destinationStockAfter, reason, errorDetail }] }` do armazém (tabela `warehouse_transport_log`, gravada às 00:00 na etapa de transporte e após transferências manuais, 30 dias; `workPoints` registra o custo da atividade e saldos antes/depois mostram a quantidade física no produto em cada ponta da rota; o tipo da fase diferencia coleta de produção, abastecimento, transferência ao Galpão, coleta ativa e equalização entre armazéns/silos ou Galpões; eventos antigos sem saldo mantêm esses campos nulos e os Work Points ausentes são calculados pela quantidade movida e fórmula atual; `reason` = `desired_reached`/`no_space`/`no_work_points`/`warehouse_empty`/`insufficient_stock` quando moveu menos que o desejado; erros internos registram etapa e detalhe em `errorDetail`). |
@@ -1882,7 +1896,8 @@ de sucesso.
   detalhamento JSONB (incluídos com
   `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` em bancos existentes), o estado do
   ciclo agrícola e as preferências de automação das
-  fazendas (`farm_auto_planting_enabled`, meses e trabalhadores por fase) (colunas
+  fazendas (`farm_auto_planting_enabled`, meses e trabalhadores por fase,
+  `farm_harvest_workers_by_end_date` e `farm_harvest_deadline_months`) (colunas
   adicionadas com `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`, assim como
   `world_state.last_immigration_day`); excluir a cidade
   remove suas residências por cascata.

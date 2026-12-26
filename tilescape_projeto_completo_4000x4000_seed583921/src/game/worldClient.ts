@@ -263,6 +263,15 @@ function isResidentialBuilding(value: unknown): value is ResidentialBuilding {
     Number.isSafeInteger(farmAutomation.harvestWorkPointsPerDay) &&
     farmAutomation.harvestWorkPointsPerDay >= 0 &&
     farmAutomation.harvestWorkPointsPerDay <= MAX_WORK_POINTS_TARGET &&
+    typeof farmAutomation.harvestWorkersByEndDate === 'boolean' &&
+    Array.isArray(farmAutomation.harvestDeadlineMonths) &&
+    farmAutomation.harvestDeadlineMonths.every(
+      (month) => typeof month === 'number' && Number.isInteger(month) && month >= 1 && month <= 12,
+    ) &&
+    new Set(farmAutomation.harvestDeadlineMonths).size ===
+      farmAutomation.harvestDeadlineMonths.length &&
+    (!farmAutomation.harvestWorkersByEndDate || farmAutomation.harvestDeadlineMonths.length > 0) &&
+    !(farmAutomation.harvestWorkersByEndDate && farmAutomation.harvestWorkersByWorkPoints) &&
     Number.isFinite(building.workPointsDone) &&
     isCurrencyAmount(building.price) &&
     Number.isInteger(building.stock) &&

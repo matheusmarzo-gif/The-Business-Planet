@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   FARM_CROP_RULES,
+  getHarvestWorkPointsUntilDeadline,
   getObservedFarmWorkPointsPerUnit,
   isAutomatableFarmType,
   parseFarmAutomationSettings,
@@ -40,6 +41,37 @@ test('estimates farm work points using the planted-quarter and observed labor ef
   );
 });
 
+test('sets harvest Work Points from remaining units and the next selected calendar date', () => {
+  const crop = { phase: 'harvesting' as const, yieldUnits: 500, harvested: 0 };
+  const cattleRule = FARM_CROP_RULES.farm_cattle;
+
+  assert.equal(
+    getHarvestWorkPointsUntilDeadline(crop, '2026-05-01', [8, 9], cattleRule),
+    218,
+  );
+  assert.equal(
+    getHarvestWorkPointsUntilDeadline(crop, '2026-08-02', [8, 9], cattleRule),
+    667,
+  );
+  assert.equal(
+    getHarvestWorkPointsUntilDeadline(crop, '2026-10-02', [9, 8], cattleRule),
+    67,
+  );
+  assert.equal(
+    getHarvestWorkPointsUntilDeadline(crop, '2026-08-01', [8, 9], cattleRule),
+    20_000,
+  );
+  assert.equal(
+    getHarvestWorkPointsUntilDeadline(
+      { ...crop, harvested: 500 },
+      '2026-05-01',
+      [8, 9],
+      cattleRule,
+    ),
+    0,
+  );
+});
+
 test('validates and orders farm automation settings', () => {
   assert.deepEqual(
     parseFarmAutomationSettings(
@@ -55,7 +87,66 @@ test('validates and orders farm automation settings', () => {
       harvestWorkers: 4,
       harvestWorkersByWorkPoints: false,
       harvestWorkPointsPerDay: 0,
+      harvestWorkersByEndDate: false,
+      harvestDeadlineMonths: [],
     },
+  );
+});
+
+test('validates exclusive deadline and manual harvest Work Point settings', () => {
+  const parsed = parseFarmAutomationSettings(
+    {
+      enabled: false,
+      plantingMonths: [],
+      plantingWorkers: 0,
+      harvestWorkers: 4,
+      harvestWorkersByWorkPoints: false,
+      harvestWorkersByEndDate: true,
+      harvestDeadlineMonths: [9, 8],
+    },
+    10,
+  );
+
+  assert.deepEqual(parsed, {
+    enabled: false,
+    plantingMonths: [],
+    plantingWorkers: 0,
+    plantingWorkersByWorkPoints: false,
+    plantingWorkPointsPerDay: 0,
+    harvestWorkers: 4,
+    harvestWorkersByWorkPoints: false,
+    harvestWorkPointsPerDay: 0,
+    harvestWorkersByEndDate: true,
+    harvestDeadlineMonths: [8, 9],
+  });
+  assert.equal(
+    parseFarmAutomationSettings(
+      {
+        enabled: false,
+        plantingMonths: [],
+        plantingWorkers: 0,
+        harvestWorkers: 4,
+        harvestWorkersByWorkPoints: true,
+        harvestWorkersByEndDate: true,
+        harvestDeadlineMonths: [8],
+      },
+      10,
+    ),
+    null,
+  );
+  assert.equal(
+    parseFarmAutomationSettings(
+      {
+        enabled: false,
+        plantingMonths: [],
+        plantingWorkers: 0,
+        harvestWorkers: 4,
+        harvestWorkersByEndDate: true,
+        harvestDeadlineMonths: [],
+      },
+      10,
+    ),
+    null,
   );
 });
 
@@ -100,6 +191,8 @@ test('starts automated crops only when idle and in a selected month', () => {
     harvestWorkers: 4,
     harvestWorkersByWorkPoints: false,
     harvestWorkPointsPerDay: 0,
+    harvestWorkersByEndDate: false,
+    harvestDeadlineMonths: [],
   };
   assert.equal(shouldStartAutomatedCrop(settings, null, 3), true);
   assert.equal(shouldStartAutomatedCrop(settings, 'growing', 3), false);

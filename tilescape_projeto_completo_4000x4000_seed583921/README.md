@@ -986,6 +986,15 @@ fazendas. A fazenda de ovelha produz até 1.000 lãs, com 500 Work Points diári
 50 por unidade colhida; a eficiência de plantio é 20%, 100%, 80% e 100% por
 trimestre. A de algodão produz até 3.000 unidades, com 1.000 Work Points diários
 e 50 por unidade colhida; sua eficiência trimestral é 40%, 80%, 100% e 60%.
+Nas configurações avançadas de fazendas, **Definir equipe de colheita por data
+de término** (ou de abate, na Fazenda Bovina) calcula a meta diária de Work
+Points para concluir o estoque restante no primeiro dia 1º de um dos meses
+selecionados. O cálculo usa as datas reais do calendário do jogo:
+`teto(unidades restantes × Work Points por unidade ÷ dias até o prazo)`.
+Quando o dia 1º selecionado já passou, a meta considera o próximo mês escolhido;
+no próprio dia 1º, considera um dia disponível. A equipe é recalculada
+diariamente, convertida conforme jornada e técnica e limitada ao máximo da
+fazenda. Esse modo é exclusivo da meta manual de Work Points da colheita/abate.
 
 A **Cava de Areia** (4 × 4, 30 funcionários) é um recurso rural que custa
 60 madeiras/30 pedras, exige 240.000 Work Points, guarda 30 areias e produz

@@ -1,4 +1,5 @@
 import { FARM_CROP_RULES as GENERATED_FARM_CROP_RULES } from '../generated/gameConfig.js';
+import { MAX_WORK_POINTS_TARGET } from './residence.js';
 
 export interface FarmCropRule {
   growthMonths: number;
@@ -31,6 +32,8 @@ export interface FarmAutomationSettings {
   harvestWorkers: number;
   harvestWorkersByWorkPoints: boolean;
   harvestWorkPointsPerDay: number;
+  harvestWorkersByEndDate: boolean;
+  harvestDeadlineMonths: number[];
 }
 
 export function parseFarmAutomationSettings(
@@ -46,6 +49,8 @@ export function parseFarmAutomationSettings(
   const plantingWorkPointsPerDay = record.plantingWorkPointsPerDay ?? 0;
   const harvestWorkersByWorkPoints = record.harvestWorkersByWorkPoints ?? false;
   const harvestWorkPointsPerDay = record.harvestWorkPointsPerDay ?? 0;
+  const harvestWorkersByEndDate = record.harvestWorkersByEndDate ?? false;
+  const harvestDeadlineMonths = record.harvestDeadlineMonths ?? [];
   if (
     typeof enabled !== 'boolean' ||
     !Array.isArray(plantingMonths) ||
@@ -71,7 +76,15 @@ export function parseFarmAutomationSettings(
     typeof harvestWorkPointsPerDay !== 'number' ||
     !Number.isSafeInteger(harvestWorkPointsPerDay) ||
     harvestWorkPointsPerDay < 0 ||
-    harvestWorkPointsPerDay > 1_000_000_000
+    harvestWorkPointsPerDay > MAX_WORK_POINTS_TARGET ||
+    typeof harvestWorkersByEndDate !== 'boolean' ||
+    !Array.isArray(harvestDeadlineMonths) ||
+    harvestDeadlineMonths.some(
+      (month) => typeof month !== 'number' || !Number.isInteger(month) || month < 1 || month > 12,
+    ) ||
+    new Set(harvestDeadlineMonths).size !== harvestDeadlineMonths.length ||
+    (harvestWorkersByEndDate && harvestDeadlineMonths.length === 0) ||
+    (harvestWorkersByEndDate && harvestWorkersByWorkPoints)
   ) {
     return null;
   }
@@ -84,6 +97,8 @@ export function parseFarmAutomationSettings(
     harvestWorkers,
     harvestWorkersByWorkPoints,
     harvestWorkPointsPerDay,
+    harvestWorkersByEndDate,
+    harvestDeadlineMonths: [...harvestDeadlineMonths].sort((a, b) => a - b),
   };
 }
 
@@ -128,6 +143,49 @@ const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 export function isGameDay(value: unknown): value is string {
   return typeof value === 'string' && DAY_PATTERN.test(value) && !Number.isNaN(Date.parse(value));
+}
+
+export function getHarvestWorkPointsUntilDeadline(
+  crop: Pick<Crop, 'phase' | 'yieldUnits' | 'harvested'>,
+  today: string,
+  deadlineMonths: readonly number[],
+  rule: FarmCropRule,
+): number {
+  if (crop.phase !== 'harvesting') {
+    throw new RangeError('A safra precisa estar em colheita para calcular a meta por data.');
+  }
+  if (!isGameDay(today)) {
+    throw new RangeError('O dia atual do jogo é inválido para calcular a meta de colheita.');
+  }
+  if (
+    deadlineMonths.length === 0 ||
+    deadlineMonths.some((month) => !Number.isInteger(month) || month < 1 || month > 12)
+  ) {
+    throw new RangeError('Selecione pelo menos um mês válido como prazo de colheita.');
+  }
+
+  const todayTimestamp = Date.parse(`${today}T00:00:00.000Z`);
+  const currentYear = Number(today.slice(0, 4));
+  let deadlineTimestamp = Number.POSITIVE_INFINITY;
+  for (const month of new Set(deadlineMonths)) {
+    const candidate = Date.UTC(currentYear, month - 1, 1);
+    if (candidate >= todayTimestamp && candidate < deadlineTimestamp) {
+      deadlineTimestamp = candidate;
+    }
+  }
+  if (!Number.isFinite(deadlineTimestamp)) {
+    deadlineTimestamp = Date.UTC(currentYear + 1, Math.min(...deadlineMonths) - 1, 1);
+  }
+
+  const daysUntilDeadline = Math.max(
+    1,
+    (deadlineTimestamp - todayTimestamp) / 86_400_000,
+  );
+  const remainingUnits = Math.max(0, crop.yieldUnits - crop.harvested);
+  return Math.min(
+    MAX_WORK_POINTS_TARGET,
+    Math.ceil((remainingUnits * rule.harvestWorkPointsPerUnit) / daysUntilDeadline),
+  );
 }
 
 export function getPlantingFactor(

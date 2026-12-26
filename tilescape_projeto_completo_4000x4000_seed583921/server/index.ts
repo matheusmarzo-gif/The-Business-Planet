@@ -309,8 +309,10 @@ import {
 import {
   advanceGrowth,
   AUTOMATABLE_FARM_TYPES,
+  FARM_CROP_RULES,
   FARM_CROP_TYPES,
   getDailyWorkRatio,
+  getHarvestWorkPointsUntilDeadline,
   getHarvestDay,
   getObservedFarmWorkPointsPerUnit,
   isAutomatableFarmType,
@@ -1098,6 +1100,8 @@ type ResidentialBuildingRow = {
   farm_harvest_workers: number;
   farm_harvest_workers_by_work_points: boolean;
   farm_harvest_work_points_per_day: number;
+  farm_harvest_workers_by_end_date: boolean;
+  farm_harvest_deadline_months: number[];
   employed: number;
   average_income: number;
   average_worker_technique: number | null;
@@ -1168,6 +1172,24 @@ const AVERAGE_WORKER_TECHNIQUE_SQL = (buildingId: string) => `(SELECT
    LEFT JOIN all_buildings home ON home.id = j.residence_id
    WHERE j.workplace_id = ${buildingId})`;
 
+function getFarmHarvestWorkPointsTarget(
+  buildingType: string,
+  yieldUnits: number,
+  harvested: number,
+  currentDay: string,
+  deadlineMonths: readonly number[],
+): number {
+  if (!isFarmCropType(buildingType)) {
+    throw new RangeError(`A construção ${buildingType} não possui regra de colheita.`);
+  }
+  return getHarvestWorkPointsUntilDeadline(
+    { phase: 'harvesting', yieldUnits, harvested },
+    currentDay,
+    deadlineMonths,
+    FARM_CROP_RULES[buildingType],
+  );
+}
+
 const ALL_BUILDING_COLUMNS = `id, building_type, building_number, tile_x, tile_y, city_id, status, started_at, construction_started_world_time, completed_at, wage, wage_by_technique, wage_per_technique_rate,
   active, road_connected,
   (SELECT minimum_wage FROM city_assemblies WHERE id = all_buildings.city_id) AS city_minimum_wage,
@@ -1190,6 +1212,7 @@ const ALL_BUILDING_COLUMNS = `id, building_type, building_number, tile_x, tile_y
   farm_auto_planting_enabled, farm_auto_planting_months,
   farm_planting_workers, farm_planting_workers_by_work_points, farm_planting_work_points_per_day,
   farm_harvest_workers, farm_harvest_workers_by_work_points, farm_harvest_work_points_per_day,
+  farm_harvest_workers_by_end_date, farm_harvest_deadline_months,
   crop_phase, to_char(crop_planted_day, 'YYYY-MM-DD') AS crop_planted_day, crop_ratio_sum, crop_days,
   crop_yield, crop_harvested,
   (SELECT COALESCE(SUM(j.count), 0)::int FROM job_assignments j
@@ -1259,6 +1282,8 @@ function mapResidentialBuilding(
     harvestWorkers: row.farm_harvest_workers,
     harvestWorkersByWorkPoints: row.farm_harvest_workers_by_work_points,
     harvestWorkPointsPerDay: row.farm_harvest_work_points_per_day,
+    harvestWorkersByEndDate: row.farm_harvest_workers_by_end_date,
+    harvestDeadlineMonths: row.farm_harvest_deadline_months,
   };
   const maximumWorkers = getMaxDesiredWorkers(row.building_type, row.status);
   const farmPhaseWorkers = (phase: Crop['phase'] | null): number => {
@@ -1273,6 +1298,7 @@ function mapResidentialBuilding(
         : farmAutomation.plantingWorkers;
     }
     if (phase === 'harvesting') {
+      if (farmAutomation.harvestWorkersByEndDate) return row.desired_workers;
       return farmAutomation.harvestWorkersByWorkPoints
         ? getWorkersForWorkPoints(
             farmAutomation.harvestWorkPointsPerDay,
@@ -11223,6 +11249,35 @@ async function runDailyEmployment(): Promise<boolean> {
         ]),
       );
       const buildings = rows.map((row) => {
+        if (
+          row.status === 'completed' &&
+          !row.max_work_points_enabled &&
+          row.farm_auto_planting_enabled &&
+          row.crop_phase === 'harvesting' &&
+          row.farm_harvest_workers_by_end_date
+        ) {
+          const technique = row.average_worker_technique ??
+            getWorkerTechnique(wellbeingByCity.get(row.city_id) ?? 0);
+          const desiredWorkers = getWorkersForWorkPoints(
+            getFarmHarvestWorkPointsTarget(
+              row.building_type,
+              row.crop_yield,
+              row.crop_harvested,
+              state.day,
+              row.farm_harvest_deadline_months,
+            ),
+            row.work_hours_per_day,
+            technique,
+            getMaxDesiredWorkers(row.building_type, row.status),
+          );
+          return {
+            ...mapResidentialBuilding(
+              { ...row, desired_workers: desiredWorkers },
+              wellbeingByCity.get(row.city_id) ?? 0,
+            ),
+            ownerId: row.created_by,
+          };
+        }
         if (!row.max_work_points_enabled || row.status !== 'completed') {
           return {
             ...mapResidentialBuilding(row, wellbeingByCity.get(row.city_id) ?? 0),
@@ -14759,6 +14814,8 @@ async function start() {
           farm_harvest_workers: number;
           farm_harvest_workers_by_work_points: boolean;
           farm_harvest_work_points_per_day: number;
+          farm_harvest_workers_by_end_date: boolean;
+          farm_harvest_deadline_months: number[];
         }>(
           `SELECT building.id, building.building_type, building.status, building.building_number,
                   building.tile_x, building.tile_y, building.desired_workers,
@@ -14782,7 +14839,9 @@ async function start() {
                   building.farm_planting_workers, building.farm_planting_workers_by_work_points,
                   building.farm_planting_work_points_per_day,
                   building.farm_harvest_workers, building.farm_harvest_workers_by_work_points,
-                  building.farm_harvest_work_points_per_day
+                  building.farm_harvest_work_points_per_day,
+                  building.farm_harvest_workers_by_end_date,
+                  building.farm_harvest_deadline_months
            FROM all_buildings building
            LEFT JOIN LATERAL (
              SELECT SUM(work_points) AS work_points,
@@ -15433,6 +15492,8 @@ async function start() {
               harvestWorkers: row.farm_harvest_workers,
               harvestWorkersByWorkPoints: row.farm_harvest_workers_by_work_points,
               harvestWorkPointsPerDay: row.farm_harvest_work_points_per_day,
+              harvestWorkersByEndDate: row.farm_harvest_workers_by_end_date,
+              harvestDeadlineMonths: row.farm_harvest_deadline_months,
             },
           };
         }).sort((first, second) =>
@@ -20171,27 +20232,54 @@ async function start() {
           harvestWorkers: building.farm_harvest_workers,
           harvestWorkersByWorkPoints: building.farm_harvest_workers_by_work_points,
           harvestWorkPointsPerDay: building.farm_harvest_work_points_per_day,
+          harvestWorkersByEndDate: building.farm_harvest_workers_by_end_date,
+          harvestDeadlineMonths: building.farm_harvest_deadline_months,
         };
-        const farmPhaseWorkers =
-          building.crop_phase === 'growing'
-            ? currentFarmSettings.plantingWorkersByWorkPoints
+        let farmPhaseWorkers = 0;
+        if (!settings.maxWorkPointsEnabled && building.farm_auto_planting_enabled) {
+          if (building.crop_phase === 'growing') {
+            farmPhaseWorkers = currentFarmSettings.plantingWorkersByWorkPoints
               ? getWorkersForWorkPoints(
                   currentFarmSettings.plantingWorkPointsPerDay,
                   workHoursPerDay,
                   technique,
                   maximumWorkers,
                 )
-              : currentFarmSettings.plantingWorkers
-            : building.crop_phase === 'harvesting'
-              ? currentFarmSettings.harvestWorkersByWorkPoints
+              : currentFarmSettings.plantingWorkers;
+          } else if (building.crop_phase === 'harvesting') {
+            if (currentFarmSettings.harvestWorkersByEndDate) {
+              const { rows: worldRows } = await client.query<{ current_day: string }>(
+                `SELECT to_char(world_time AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS current_day
+                 FROM world_state WHERE id = 1`,
+              );
+              const currentDay = worldRows[0]?.current_day;
+              if (!currentDay) {
+                throw new Error('O relógio global não está inicializado.');
+              }
+              farmPhaseWorkers = getWorkersForWorkPoints(
+                getFarmHarvestWorkPointsTarget(
+                  building.building_type,
+                  building.crop_yield,
+                  building.crop_harvested,
+                  currentDay,
+                  currentFarmSettings.harvestDeadlineMonths,
+                ),
+                workHoursPerDay,
+                technique,
+                maximumWorkers,
+              );
+            } else {
+              farmPhaseWorkers = currentFarmSettings.harvestWorkersByWorkPoints
                 ? getWorkersForWorkPoints(
                     currentFarmSettings.harvestWorkPointsPerDay,
                     workHoursPerDay,
                     technique,
                     maximumWorkers,
                   )
-                : currentFarmSettings.harvestWorkers
-              : 0;
+                : currentFarmSettings.harvestWorkers;
+            }
+          }
+        }
         const targetWorkers = settings.maxWorkPointsEnabled
           ? getWorkersForWorkPoints(
               maxWorkPointsTarget,
@@ -21340,16 +21428,26 @@ async function start() {
           response.status(400).json({ error: 'invalid_farm_automation' });
           return;
         }
+        const { rows: worldRows } = await client.query<{ current_day: string }>(
+          `SELECT to_char(world_time AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS current_day
+           FROM world_state WHERE id = 1`,
+        );
+        const currentDay = worldRows[0]?.current_day;
+        if (!currentDay) {
+          throw new Error('O relógio global não está inicializado.');
+        }
         const { rows } = await client.query<ResidentialBuildingRow>(
           `UPDATE all_buildings
            SET farm_auto_planting_enabled = $3,
                farm_auto_planting_months = $4::smallint[],
                farm_planting_workers = $5,
-                farm_planting_workers_by_work_points = $6,
-                farm_planting_work_points_per_day = $7,
-                farm_harvest_workers = $8,
-                farm_harvest_workers_by_work_points = $9,
-                farm_harvest_work_points_per_day = $10
+               farm_planting_workers_by_work_points = $6,
+               farm_planting_work_points_per_day = $7,
+               farm_harvest_workers = $8,
+               farm_harvest_workers_by_work_points = $9,
+               farm_harvest_work_points_per_day = $10,
+               farm_harvest_workers_by_end_date = $11,
+               farm_harvest_deadline_months = $12::smallint[]
            WHERE id = $1 AND created_by = $2
            RETURNING ${ALL_BUILDING_COLUMNS}`,
           [
@@ -21363,20 +21461,35 @@ async function start() {
             settings.harvestWorkers,
             settings.harvestWorkersByWorkPoints,
             settings.harvestWorkPointsPerDay,
+            settings.harvestWorkersByEndDate,
+            settings.harvestDeadlineMonths,
           ],
         );
         const technique = building.average_worker_technique ??
           getWorkerTechnique(building.city_average_wellbeing);
         const targetWorkers = settings.enabled
           ? building.crop_phase === 'harvesting'
-            ? settings.harvestWorkersByWorkPoints
+            ? settings.harvestWorkersByEndDate
               ? getWorkersForWorkPoints(
-                  settings.harvestWorkPointsPerDay,
+                  getFarmHarvestWorkPointsTarget(
+                    building.building_type,
+                    building.crop_yield,
+                    building.crop_harvested,
+                    currentDay,
+                    settings.harvestDeadlineMonths,
+                  ),
                   building.work_hours_per_day,
                   technique,
                   definition.maxWorkers,
                 )
-              : settings.harvestWorkers
+              : settings.harvestWorkersByWorkPoints
+                ? getWorkersForWorkPoints(
+                    settings.harvestWorkPointsPerDay,
+                    building.work_hours_per_day,
+                    technique,
+                    definition.maxWorkers,
+                  )
+                : settings.harvestWorkers
             : building.crop_phase === 'growing'
               ? settings.plantingWorkersByWorkPoints
                 ? getWorkersForWorkPoints(

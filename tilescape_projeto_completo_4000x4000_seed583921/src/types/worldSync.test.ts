@@ -145,6 +145,8 @@ test('preserves owned building details when its public summary is updated', () =
       harvestWorkers: 0,
       harvestWorkersByWorkPoints: false,
       harvestWorkPointsPerDay: 0,
+      harvestWorkersByEndDate: false,
+      harvestDeadlineMonths: [],
     },
     crop: null,
     employed: 3,

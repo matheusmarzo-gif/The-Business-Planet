@@ -321,7 +321,7 @@ test('warehouse equalization limits excess transfers to available source Work Po
   );
 });
 
-test('warehouse equalization uses only enabled centers, same-owner reachable compatible storage', () => {
+test('warehouse equalization uses only enabled centers and same-owner reachable same-type storage', () => {
   const source = createEqualizationWarehouse('source', {
     enabled: true,
     stock: new Map([['rice', 100]]),
@@ -345,7 +345,7 @@ test('warehouse equalization uses only enabled centers, same-owner reachable com
   ]);
 
   assert.ok(transfers.some(({ destinationId }) => destinationId === 'nearby'));
-  assert.ok(transfers.some(({ destinationId }) => destinationId === 'silo'));
+  assert.ok(transfers.every(({ destinationId }) => destinationId !== 'silo'));
   assert.ok(transfers.every(({ destinationId }) =>
     destinationId !== 'other-owner' && destinationId !== 'too-far',
   ));
@@ -369,6 +369,45 @@ test('warehouse equalization uses only enabled centers, same-owner reachable com
     }),
   ]);
   assert.deepEqual(unsupportedSiloProduct, []);
+});
+
+test('equalization only transfers stock between the same storage type', () => {
+  const transfers = planWarehouseEqualization([
+    createEqualizationWarehouse('warehouse-source', {
+      enabled: true,
+      stock: new Map([['rice', 100]]),
+    }),
+    createEqualizationWarehouse('warehouse-destination', { x: 105 }),
+    createEqualizationWarehouse('silo-source', {
+      type: 'silo',
+      enabled: true,
+      stock: new Map([['rice', 100]]),
+    }),
+    createEqualizationWarehouse('silo-destination', {
+      type: 'silo',
+      x: 105,
+    }),
+    createEqualizationWarehouse('galpao-source', {
+      type: 'galpao',
+      enabled: true,
+      stock: new Map([['wood', 100]]),
+    }),
+    createEqualizationWarehouse('galpao-destination', {
+      type: 'galpao',
+      x: 105,
+    }),
+  ]);
+
+  assert.deepEqual(
+    transfers
+      .map(({ sourceId, destinationId }) => [sourceId, destinationId])
+      .sort(([first], [second]) => first.localeCompare(second)),
+    [
+      ['galpao-source', 'galpao-destination'],
+      ['silo-source', 'silo-destination'],
+      ['warehouse-source', 'warehouse-destination'],
+    ],
+  );
 });
 
 test('enabled storage can take all stock from disabled storage and pays its own transport', () => {

@@ -414,6 +414,7 @@ export function planWarehouseEqualization(
     const group = states
       .filter(
         (warehouse) =>
+          warehouse.type === center.type &&
           warehouse.ownerId === center.ownerId &&
           isWithinLinkRadius(warehouse, center),
       )

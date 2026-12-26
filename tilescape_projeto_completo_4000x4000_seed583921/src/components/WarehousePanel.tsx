@@ -183,9 +183,9 @@ export default function WarehousePanel({
             }
           />
           <span>
-            <strong>Equalização dos armazéns/silo</strong>
+            <strong>Equalização dos armazéns/silos</strong>
             <small>
-              Este depósito equaliza os produtos com seus armazéns e silos compatíveis a até 60 tiles;
+              Este depósito equaliza os produtos somente com outros {building.type === 'silo' ? 'silos' : 'armazéns'} próprios a até 60 tiles;
               os vizinhos não precisam ativar a opção. Entre depósitos ativos, quem envia paga e
               preserva o mínimo configurado. Se a origem estiver desativada, este depósito pode
               retirar todo o estoque e paga o transporte com seus próprios Work Points.

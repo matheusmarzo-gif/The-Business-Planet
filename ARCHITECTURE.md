@@ -923,9 +923,11 @@ mapeamento e verificar todas as curvas.
   `equalization_active` ficam em `warehouse_automation_settings`, com leitura em
   `GET .../warehouse` e gravação por `PUT .../warehouse/automation`, somente pelo
   dono. Estão disponíveis em armazéns e silos e iniciam desativadas. A
-  equalização redistribui diariamente os produtos entre depósitos próprios
-  compatíveis a até 60 tiles. Antes do balanceamento normal, depósitos ativos
-  enviam o estoque acima do próprio máximo desejável a destinos abaixo do máximo
+  equalização redistribui diariamente os produtos somente entre depósitos
+  próprios do mesmo tipo a até 60 tiles: armazéns com armazéns e silos com silos.
+  Galpões são equalizados separadamente, apenas entre Galpões. Antes do
+  balanceamento normal, depósitos ativos enviam o estoque acima do próprio
+  máximo desejável a destinos abaixo do máximo
   desejável e com espaço físico; a rotina preserva o mínimo da origem e respeita
   os limites desejáveis e físicos do destino. O armazém que envia paga os Work
   Points de transporte restantes. Construções desativadas não operam,
@@ -953,7 +955,7 @@ mapeamento e verificar todas as curvas.
   ela tem prioridade e a coleta ativa ignora todos os outros Galpões. A opção
   aparece no painel de informações do Galpão.
   `galpao_equalization_active`, salva pela mesma rota e desativada por padrão,
-  equaliza os estoques dos Galpões próprios compatíveis a até 60 tiles; os
+  equaliza os estoques somente entre Galpões próprios a até 60 tiles; os
   vizinhos não precisam ativar a opção. Quem envia paga pelos Work Points
   restantes do armazém vinculado. Se a origem estiver desativada, o Galpão ativo
   pode retirar todo o estoque, inclusive abaixo do mínimo, e o armazém vinculado
@@ -1761,7 +1763,7 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `PUT /api/residential-buildings/:id/farm-automation` | Dono da fazenda concluída | Valida e salva meses de replantio, meses de prazo e limites de trabalhadores por fase; a equipe de colheita/abate pode seguir um prazo de calendário; desativar mantém as preferências e o ciclo atual, mas interrompe novos plantios automáticos. |
 | `PATCH /api/residential-buildings/:id/input-product` | Dono do Moinho concluído | Seleciona trigo, cevada ou milho; descarta o estoque de outro insumo na mesma transação e publica a seleção/estoques. |
 | `GET /api/player/resources?x=&y=` | Autenticado | Retorna Madeira, Pedra, Ferro e Aço dos armazéns concluídos do jogador em até 60 tiles das coordenadas validadas, incluindo estoques de Galpões ligados a esses armazéns. |
-| `GET /api/residential-buildings/:id/warehouse-log` | Dono do armazém | Retorna `{ days: [{ day, workPoints }], events: [{ day, buildingType, productId, direction, wanted, moved, workPoints, phase, sourceId, sourceType, destinationId, destinationType, sourceStockBefore, sourceStockAfter, destinationStockBefore, destinationStockAfter, reason, errorDetail }] }` do armazém (tabela `warehouse_transport_log`, gravada às 00:00 na etapa de transporte e após transferências manuais, 30 dias; `workPoints` registra o custo da atividade e saldos antes/depois mostram a quantidade física no produto em cada ponta da rota; o tipo da fase diferencia coleta de produção, abastecimento, transferência ao Galpão, coleta ativa e equalização entre armazéns/silos ou Galpões; eventos antigos sem saldo mantêm esses campos nulos e os Work Points ausentes são calculados pela quantidade movida e fórmula atual; `reason` = `desired_reached`/`no_space`/`no_work_points`/`warehouse_empty`/`insufficient_stock` quando moveu menos que o desejado; erros internos registram etapa e detalhe em `errorDetail`). |
+| `GET /api/residential-buildings/:id/warehouse-log` | Dono do armazém | Retorna `{ days: [{ day, workPoints }], events: [{ day, buildingType, productId, direction, wanted, moved, workPoints, phase, sourceId, sourceType, destinationId, destinationType, sourceStockBefore, sourceStockAfter, destinationStockBefore, destinationStockAfter, reason, errorDetail }] }` do armazém (tabela `warehouse_transport_log`, gravada às 00:00 na etapa de transporte e após transferências manuais, 30 dias; `workPoints` registra o custo da atividade e saldos antes/depois mostram a quantidade física no produto em cada ponta da rota; o tipo da fase diferencia coleta de produção, abastecimento, transferência ao Galpão, coleta ativa e equalização de armazéns com armazéns, silos com silos ou Galpões entre si; eventos antigos sem saldo mantêm esses campos nulos e os Work Points ausentes são calculados pela quantidade movida e fórmula atual; `reason` = `desired_reached`/`no_space`/`no_work_points`/`warehouse_empty`/`insufficient_stock` quando moveu menos que o desejado; erros internos registram etapa e detalhe em `errorDetail`). |
 | `GET /api/residential-buildings/:id/warehouse` | Autenticado | Retorna configurações por produto (`minimumStock`, `maximumStock` numérico ou `null` para `MAX`, valor e modo), estoque agregado do armazém e Galpões ligados (`galpaoStock` separa a parcela dos Galpões), preço médio local ponderado pela oferta acima do mínimo e custo estimado unitário (custo do jogador, com média de venda da cidade como fallback); também retorna as opções de automação do depósito. |
 | `PUT /api/residential-buildings/:id/warehouse/automation` | Dono de armazém/silo concluído | Salva `{ collectorActive, supplierActive, equalizationActive }`; as três opções estão disponíveis em ambos os tipos. |
 | `PUT /api/residential-buildings/:id/galpao-automation` | Dono de Galpão concluído | Atualiza `collectActive` e/ou `equalizationActive`; o último habilita a equalização entre Galpões. |

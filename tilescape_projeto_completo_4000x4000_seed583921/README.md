@@ -1565,10 +1565,11 @@ duas opções começam desativadas e são processadas diariamente somente depois
 todos os vínculos normais: primeiro os coletores e depois os fornecedores. Assim,
 usam apenas os Work Points e estoques que sobrarem, respeitando capacidade e
 espaço; ao abastecer, o depósito preserva o estoque mínimo configurado.
-**Equalização dos armazéns/silo**, também desativada inicialmente, redistribui
-cada produto entre os depósitos próprios compatíveis a até 60 tiles, buscando
-saldos iguais. Antes do balanceamento normal, depósitos ativos enviam o estoque
-acima do próprio máximo desejável a destinos abaixo do máximo desejável e com
+**Equalização dos armazéns/silos**, também desativada inicialmente, redistribui
+cada produto somente entre depósitos próprios do mesmo tipo a até 60 tiles:
+armazéns com armazéns e silos com silos, buscando saldos iguais. A equalização
+entre Galpões é separada. Antes do balanceamento normal, depósitos ativos enviam
+o estoque acima do próprio máximo desejável a destinos abaixo do máximo desejável e com
 espaço físico. Os vizinhos não precisam ativar essa opção. O transporte acontece
 depois das demais rotinas, na etapa diária de transporte às 00:00. Respeita o
 mínimo da origem e os limites desejáveis e físicos do destino (`MAX` usa o espaço

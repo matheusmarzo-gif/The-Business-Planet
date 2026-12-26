@@ -290,6 +290,100 @@ test('warehouse equalization uses only enabled centers, same-owner reachable com
   assert.deepEqual(unsupportedSiloProduct, []);
 });
 
+test('enabled storage can take all stock from disabled storage and pays its own transport', () => {
+  const transfers = planWarehouseEqualization([
+    createEqualizationWarehouse('disabled-source', {
+      active: false,
+      stock: new Map([['rice', 100]]),
+      minimumStock: new Map([['rice', 100]]),
+      workPoints: 0,
+    }),
+    createEqualizationWarehouse('active-recipient', {
+      enabled: true,
+      x: 105,
+      workPoints: 10,
+      workPointsOwnerId: 'active-recipient',
+    }),
+  ]);
+
+  assert.deepEqual(
+    transfers.map(({ sourceId, destinationId, wanted, quantity, workPointsOwnerId }) => ({
+      sourceId,
+      destinationId,
+      wanted,
+      quantity,
+      workPointsOwnerId,
+    })),
+    [{
+      sourceId: 'disabled-source',
+      destinationId: 'active-recipient',
+      wanted: 100,
+      quantity: 5,
+      workPointsOwnerId: 'active-recipient',
+    }],
+  );
+
+  const fullyDrained = planWarehouseEqualization([
+    createEqualizationWarehouse('disabled-source', {
+      active: false,
+      stock: new Map([['rice', 100]]),
+      minimumStock: new Map([['rice', 100]]),
+      workPoints: 0,
+    }),
+    createEqualizationWarehouse('active-recipient', {
+      enabled: true,
+      x: 105,
+      workPoints: 100_000,
+    }),
+  ]);
+  assert.equal(fullyDrained[0]?.quantity, 100);
+});
+
+test('Galpão equalization uses the linked warehouse Work Points budget', () => {
+  const transfers = planWarehouseEqualization([
+    createEqualizationWarehouse('galpao-source', {
+      type: 'galpao',
+      enabled: true,
+      stock: new Map([['wood', 100]]),
+      workPoints: 100_000,
+      workPointsOwnerId: 'source-warehouse',
+    }),
+    createEqualizationWarehouse('galpao-destination', {
+      type: 'galpao',
+      x: 105,
+      workPoints: 100_000,
+      workPointsOwnerId: 'destination-warehouse',
+    }),
+  ]);
+
+  assert.equal(transfers.length, 1);
+  assert.equal(transfers[0]?.sourceId, 'galpao-source');
+  assert.equal(transfers[0]?.destinationId, 'galpao-destination');
+  assert.equal(transfers[0]?.workPointsOwnerId, 'source-warehouse');
+});
+
+test('active Galpão pays to retrieve stock from a disabled Galpão', () => {
+  const transfers = planWarehouseEqualization([
+    createEqualizationWarehouse('disabled-galpao', {
+      type: 'galpao',
+      active: false,
+      stock: new Map([['wood', 100]]),
+      workPoints: 0,
+      workPointsOwnerId: 'inactive-warehouse',
+    }),
+    createEqualizationWarehouse('active-galpao', {
+      type: 'galpao',
+      enabled: true,
+      x: 105,
+      workPoints: 100_000,
+      workPointsOwnerId: 'recipient-warehouse',
+    }),
+  ]);
+
+  assert.equal(transfers[0]?.quantity, 100);
+  assert.equal(transfers[0]?.workPointsOwnerId, 'recipient-warehouse');
+});
+
 test('municipal warehouses do not trade with the current mayor in either direction', () => {
   const municipalSeller = createWarehouse(
     'municipal-seller',

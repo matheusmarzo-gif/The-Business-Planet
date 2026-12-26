@@ -1071,6 +1071,7 @@ type ResidentialBuildingRow = {
   school_min_teacher_qa: number;
   school_cycle_active: boolean;
   galpao_collect_active: boolean;
+  galpao_equalization_active: boolean;
   stock: number;
   stock_levels: StockLevels;
   warehouse_ids: string[];
@@ -1176,7 +1177,7 @@ const ALL_BUILDING_COLUMNS = `id, building_type, building_number, tile_x, tile_y
   work_points_done, price, school_class_size, school_min_student_qa, school_min_teacher_qa,
   dynamic_price_enabled,
   dynamic_availability_enabled,
-  school_cycle_active, galpao_collect_active,
+  school_cycle_active, galpao_collect_active, galpao_equalization_active,
   stock, stock_levels, tool_stock, wood_stock, iron_stock, charcoal_stock, sugarcane_stock, selected_input_product_id,
   selected_stock_product_id, residence_production_daily_income,
   COALESCE((SELECT array_agg(link.warehouse_id::text ORDER BY link.warehouse_id)
@@ -1346,6 +1347,7 @@ function mapResidentialBuilding(
     schoolMinimumTeacherQualification: row.school_min_teacher_qa,
     schoolCycleActive: row.school_cycle_active,
     galpaoCollectActive: row.galpao_collect_active,
+    galpaoEqualizationActive: row.galpao_equalization_active,
     stock: row.stock,
     stockLevels: row.stock_levels,
     warehouseIds: row.warehouse_ids,
@@ -9531,27 +9533,29 @@ async function runDailyEmployment(): Promise<boolean> {
       });
       await runStage('transporte', async () => {
       // Executa todos os vínculos antes das automações de coleta e fornecimento.
-      const { rows: warehouseRows } = await client.query<{
+      const { rows: allWarehouseRows } = await client.query<{
         id: string;
         tile_x: number;
         tile_y: number;
         building_type: ResidenceType;
         created_by: string;
+        active: boolean;
         collector_active: boolean;
         supplier_active: boolean;
         equalization_active: boolean;
       }>(
         `SELECT building.id, building.tile_x, building.tile_y, building.building_type,
                 building.created_by,
+                building.active,
                 COALESCE(automation.collector_active, FALSE) AS collector_active,
                 COALESCE(automation.supplier_active, FALSE) AS supplier_active,
                 COALESCE(automation.equalization_active, FALSE) AS equalization_active
          FROM all_buildings building
          LEFT JOIN warehouse_automation_settings automation ON automation.building_id = building.id
          WHERE building.building_type IN ('warehouse', 'silo') AND building.status = 'completed'
-           AND building.active = TRUE
          ORDER BY building.tile_x, building.tile_y, building.id`,
       );
+      const warehouseRows = allWarehouseRows.filter((warehouse) => warehouse.active);
       const { rows: galpaoRows } = await client.query<{
         id: string;
         warehouse_id: string;
@@ -9574,9 +9578,52 @@ async function runDailyEmployment(): Promise<boolean> {
            AND warehouse.created_by = galpao.created_by
          ORDER BY galpao.id`,
       );
+      const { rows: equalizationGalpaoRows } = await client.query<{
+        id: string;
+        warehouse_id: string | null;
+        created_by: string;
+        tile_x: number;
+        tile_y: number;
+        active: boolean;
+        galpao_equalization_active: boolean;
+        warehouse_active: boolean | null;
+      }>(
+        `SELECT galpao.id, link.warehouse_id, galpao.created_by,
+                galpao.tile_x, galpao.tile_y, galpao.active,
+                galpao.galpao_equalization_active, warehouse.active AS warehouse_active
+         FROM all_buildings galpao
+         LEFT JOIN building_warehouse_links link ON link.building_id = galpao.id
+         LEFT JOIN all_buildings warehouse
+           ON warehouse.id = link.warehouse_id
+          AND warehouse.building_type = 'warehouse'
+          AND warehouse.status = 'completed'
+          AND warehouse.created_by = galpao.created_by
+         WHERE galpao.building_type = 'galpao'
+           AND galpao.status = 'completed'
+         ORDER BY galpao.id`,
+      );
+      const { rows: galpaoInventoryRows } = equalizationGalpaoRows.length > 0
+        ? await client.query<{
+            building_id: string;
+            product_id: string;
+            quantity: number;
+          }>(
+            `SELECT building_id, product_id, quantity
+             FROM building_input_stock
+             WHERE building_id = ANY($1::uuid[])`,
+            [equalizationGalpaoRows.map((galpao) => galpao.id)],
+          )
+        : { rows: [] as { building_id: string; product_id: string; quantity: number }[] };
+      const galpaoInventoryById = new Map<string, Map<string, number>>();
+      for (const galpao of equalizationGalpaoRows) {
+        galpaoInventoryById.set(galpao.id, new Map());
+      }
+      for (const stock of galpaoInventoryRows) {
+        galpaoInventoryById.get(stock.building_id)?.set(stock.product_id, stock.quantity);
+      }
       const activeGalpaoRows = galpaoRows.filter((galpao) => galpao.galpao_collect_active);
       const workplaceById = new Map(workplaces.map((workplace) => [workplace.id, workplace]));
-      const warehouseById = new Map(warehouseRows.map((warehouse) => [warehouse.id, warehouse]));
+      const warehouseById = new Map(allWarehouseRows.map((warehouse) => [warehouse.id, warehouse]));
       type LinkedBuildingRow = {
         id: string;
         warehouse_id: string;
@@ -9601,7 +9648,7 @@ async function runDailyEmployment(): Promise<boolean> {
         maximum_stock: number | null;
         has_stock_row: boolean;
       };
-      const warehouseIds = warehouseRows.map((warehouse) => warehouse.id);
+      const warehouseIds = allWarehouseRows.map((warehouse) => warehouse.id);
       const activeWarehouseIds = [...new Set([
         ...warehouseRows
           .filter((warehouse) =>
@@ -9789,7 +9836,7 @@ async function runDailyEmployment(): Promise<boolean> {
         maximumStock: Map<string, number | null>;
         existingStockProducts: Set<string>;
       }>();
-      for (const warehouse of warehouseRows) {
+      for (const warehouse of allWarehouseRows) {
         inventoryByWarehouse.set(warehouse.id, {
           stock: new Map(),
           minimumStock: new Map(),
@@ -10558,7 +10605,7 @@ async function runDailyEmployment(): Promise<boolean> {
       for (const center of warehouseRows) {
         if (!center.equalization_active) continue;
         try {
-          const participants: WarehouseEqualizationState[] = warehouseRows
+          const participants: WarehouseEqualizationState[] = allWarehouseRows
             .filter(
               (warehouse) =>
                 warehouse.created_by === center.created_by &&
@@ -10588,12 +10635,16 @@ async function runDailyEmployment(): Promise<boolean> {
                 x: warehouse.tile_x,
                 y: warehouse.tile_y,
                 enabled: warehouse.id === center.id,
+                active: warehouse.active,
                 capacityM3: RESIDENCES[warehouse.building_type].storageCapacityM3 ?? 0,
                 workPoints: Math.max(
                   0,
-                  (workPointsByWarehouse.get(warehouse.id) ?? 0) -
-                    (transportDemandByWarehouse.get(warehouse.id) ?? 0),
+                  warehouse.active
+                    ? (workPointsByWarehouse.get(warehouse.id) ?? 0) -
+                      (transportDemandByWarehouse.get(warehouse.id) ?? 0)
+                    : 0,
                 ),
+                workPointsOwnerId: warehouse.id,
                 stock: workingStock,
                 minimumStock: inventory.minimumStock,
                 maximumStock: inventory.maximumStock,
@@ -10631,11 +10682,12 @@ async function runDailyEmployment(): Promise<boolean> {
             warehouseStockDeltas.set(source.id, sourceDeltas);
             warehouseStockDeltas.set(destination.id, destinationDeltas);
             transportDemandByWarehouse.set(
-              source.id,
-              (transportDemandByWarehouse.get(source.id) ?? 0) + transfer.workPoints,
+              transfer.workPointsOwnerId,
+              (transportDemandByWarehouse.get(transfer.workPointsOwnerId) ?? 0) +
+                transfer.workPoints,
             );
             transportLogRows.push({
-              warehouseId: source.id,
+              warehouseId: transfer.workPointsOwnerId,
               buildingId: destination.id,
               buildingType: destination.building_type,
               productId: transfer.productId,
@@ -10658,6 +10710,143 @@ async function runDailyEmployment(): Promise<boolean> {
           }
         } catch (transportError) {
           recordTransportFailure(center.id, transportError);
+        }
+      }
+
+      const workingGalpaoStockById = new Map<string, Map<string, number>>();
+      for (const galpao of equalizationGalpaoRows) {
+        const linkedState = linkedStateById.get(galpao.id);
+        workingGalpaoStockById.set(
+          galpao.id,
+          linkedState
+            ? new Map(Object.entries(linkedState.inputStocks))
+            : new Map(galpaoInventoryById.get(galpao.id) ?? []),
+        );
+      }
+      const applyGalpaoEqualizationDelta = (
+        buildingId: string,
+        productId: string,
+        quantity: number,
+      ) => {
+        const stock = workingGalpaoStockById.get(buildingId);
+        if (!stock) {
+          throw new Error(`Não foi possível carregar o estoque do Galpão ${buildingId}.`);
+        }
+        const current = stock.get(productId) ?? 0;
+        if (current + quantity < 0) {
+          throw new Error(`Estoque insuficiente no Galpão ${buildingId} para ${productId}.`);
+        }
+        stock.set(productId, current + quantity);
+        const changes = buildingChanges.get(buildingId) ?? {
+          stock: 0,
+          tools: 0,
+          wood: 0,
+          iron: 0,
+          charcoal: 0,
+          sugarcane: 0,
+          inputStocks: new Map<string, number>(),
+        };
+        changes.inputStocks.set(
+          productId,
+          (changes.inputStocks.get(productId) ?? 0) + quantity,
+        );
+        buildingChanges.set(buildingId, changes);
+        const linkedState = linkedStateById.get(buildingId);
+        if (linkedState) {
+          applyTransferToLinkedBuilding(linkedState, {
+            buildingId,
+            productId,
+            quantity: Math.abs(quantity),
+            direction: quantity < 0 ? 'out' : 'in',
+          });
+        }
+      };
+      for (const center of equalizationGalpaoRows) {
+        if (!center.active || !center.galpao_equalization_active) continue;
+        try {
+          const participants: WarehouseEqualizationState[] = equalizationGalpaoRows
+            .filter(
+              (galpao) =>
+                galpao.created_by === center.created_by &&
+                isWithinLinkRadius(
+                  { type: 'galpao', x: galpao.tile_x, y: galpao.tile_y },
+                  { type: 'galpao', x: center.tile_x, y: center.tile_y },
+                ),
+            )
+            .map((galpao) => {
+              const stock = workingGalpaoStockById.get(galpao.id);
+              if (!stock) {
+                throw new Error(`Não foi possível carregar o estoque do Galpão ${galpao.id}.`);
+              }
+              const workPointsOwnerId = galpao.warehouse_id ?? galpao.id;
+              return {
+                id: galpao.id,
+                ownerId: galpao.created_by,
+                type: 'galpao',
+                x: galpao.tile_x,
+                y: galpao.tile_y,
+                enabled: galpao.id === center.id,
+                active: galpao.active,
+                capacityM3: RESIDENCES.galpao.storageCapacityM3 ?? 0,
+                workPoints: Math.max(
+                  0,
+                  galpao.warehouse_active
+                    ? (workPointsByWarehouse.get(workPointsOwnerId) ?? 0) -
+                      (transportDemandByWarehouse.get(workPointsOwnerId) ?? 0)
+                    : 0,
+                ),
+                workPointsOwnerId,
+                stock,
+                minimumStock: new Map<string, number>(),
+                maximumStock: new Map<string, number | null>(),
+              };
+            });
+          const transfers = planWarehouseEqualization(participants);
+          for (const transfer of transfers) {
+            const source = equalizationGalpaoRows.find(
+              (galpao) => galpao.id === transfer.sourceId,
+            );
+            const destination = equalizationGalpaoRows.find(
+              (galpao) => galpao.id === transfer.destinationId,
+            );
+            if (!source || !destination) {
+              throw new Error('A origem ou o destino da equalização entre Galpões não está disponível.');
+            }
+            const sourceStock =
+              workingGalpaoStockById.get(source.id)?.get(transfer.productId) ?? 0;
+            const destinationStock =
+              workingGalpaoStockById.get(destination.id)?.get(transfer.productId) ?? 0;
+            applyGalpaoEqualizationDelta(source.id, transfer.productId, -transfer.quantity);
+            applyGalpaoEqualizationDelta(destination.id, transfer.productId, transfer.quantity);
+            transportDemandByWarehouse.set(
+              transfer.workPointsOwnerId,
+              (transportDemandByWarehouse.get(transfer.workPointsOwnerId) ?? 0) +
+                transfer.workPoints,
+            );
+            transportLogRows.push({
+              warehouseId: transfer.workPointsOwnerId,
+              buildingId: destination.id,
+              buildingType: 'galpao',
+              productId: transfer.productId,
+              direction: 'out',
+              wanted: transfer.wanted,
+              moved: transfer.quantity,
+              workPoints: transfer.workPoints,
+              phase: 'galpao_equalization',
+              sourceId: source.id,
+              sourceType: 'galpao',
+              destinationId: destination.id,
+              destinationType: 'galpao',
+              sourceStockBefore: sourceStock,
+              sourceStockAfter: sourceStock - transfer.quantity,
+              destinationStockBefore: destinationStock,
+              destinationStockAfter: destinationStock + transfer.quantity,
+              reason: transfer.reason,
+              errorDetail: null,
+            });
+          }
+        } catch (transportError) {
+          recordTransportFailure(center.warehouse_id ?? center.id, transportError);
         }
       }
 
@@ -21285,7 +21474,15 @@ async function start() {
     (request, response) => {
       const userId = authenticatedUserIds.get(request);
       const collectActive = request.body?.collectActive;
-      if (!residenceIdPattern.test(request.params.id) || typeof collectActive !== 'boolean') {
+      const equalizationActive = request.body?.equalizationActive;
+      const hasCollectionSetting = collectActive !== undefined;
+      const hasEqualizationSetting = equalizationActive !== undefined;
+      if (
+        !residenceIdPattern.test(request.params.id) ||
+        (!hasCollectionSetting && !hasEqualizationSetting) ||
+        (hasCollectionSetting && typeof collectActive !== 'boolean') ||
+        (hasEqualizationSetting && typeof equalizationActive !== 'boolean')
+      ) {
         response.status(400).json({ error: 'invalid_galpao_automation' });
         return;
       }
@@ -21329,15 +21526,26 @@ async function start() {
             response.status(409).json({ error: 'building_not_completed' });
             return;
           }
-          const { rows: updated } = await client.query<{ galpao_collect_active: boolean }>(
+          const { rows: updated } = await client.query<{
+            galpao_collect_active: boolean;
+            galpao_equalization_active: boolean;
+          }>(
             `UPDATE all_buildings
-             SET galpao_collect_active = $2
+             SET galpao_collect_active = COALESCE($2, galpao_collect_active),
+                 galpao_equalization_active = COALESCE($3, galpao_equalization_active)
              WHERE id = $1
-             RETURNING galpao_collect_active`,
-            [request.params.id, collectActive],
+             RETURNING galpao_collect_active, galpao_equalization_active`,
+            [
+              request.params.id,
+              hasCollectionSetting ? collectActive : null,
+              hasEqualizationSetting ? equalizationActive : null,
+            ],
           );
           await client.query('COMMIT');
-          response.json({ collectActive: updated[0].galpao_collect_active });
+          response.json({
+            collectActive: updated[0].galpao_collect_active,
+            equalizationActive: updated[0].galpao_equalization_active,
+          });
           void publishCities().catch((error: unknown) => {
             console.error('A coleta ativa do Galpão mudou, mas a atualização do mundo falhou:', error);
           });

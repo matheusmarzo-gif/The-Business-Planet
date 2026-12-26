@@ -70,6 +70,13 @@ do Galpão também pode abastecer as necessidades de produção dentro do raio d
 armazém vinculado, mesmo com a coleta ativa habilitada, usando os Work Points
 restantes do armazém. O estoque do Galpão também pode pagar construções e ser
 transferido ou vendido pelo armazém vinculado.
+O botão **Equalização estoque entre galpões**, também desativado inicialmente,
+redistribui Madeira, Pedra, Ferro e Aço entre Galpões próprios a até 60 tiles;
+os vizinhos não precisam ativar a opção. Quem envia paga com os Work Points
+restantes do armazém vinculado. Se um Galpão estiver desativado, outro Galpão
+com a equalização ativa pode retirar todo o estoque dele, inclusive o mínimo
+configurado; nesse caso, o armazém vinculado ao Galpão que recebe paga o
+transporte.
 No painel **Produtos e estoque** do armazém vinculado, as quantidades incluem o
 estoque dos Galpões ligados; ao passar o cursor sobre uma quantidade, o tooltip
 mostra a parcela guardada em cada lugar. O indicador de espaço ocupado, tanto
@@ -1553,7 +1560,9 @@ saldos iguais. Os vizinhos não precisam ativar essa opção. O transporte acont
 depois das demais rotinas, na etapa diária de transporte às 00:00. Respeita o
 mínimo da origem e os limites desejáveis e físicos do destino (`MAX` usa o espaço
 físico). O armazém que envia paga o transporte com seus Work Points restantes.
-A atividade aparece no **Histórico do armazém**.
+A atividade aparece no **Histórico do armazém**. Se a origem estiver desativada,
+um depósito ativo com equalização pode retirar todo o estoque dela, inclusive
+abaixo do mínimo; quem recebe paga esse transporte.
 O painel do armazém mostra o estoque real e o espaço ocupado. A barra superior
 mostra Madeira, Pedra, Ferro e Aço dos armazéns próprios a até 60 tiles do centro
 da câmera; os totais são atualizados ao explorar outra área e periodicamente.

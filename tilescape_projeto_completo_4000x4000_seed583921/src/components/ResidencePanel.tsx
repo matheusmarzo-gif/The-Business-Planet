@@ -150,6 +150,7 @@ interface ResidencePanelProps {
   onCancelLink: () => void;
   onUnlink: (warehouseId: string | null) => void;
   onSaveGalpaoCollection: (active: boolean) => Promise<boolean>;
+  onSaveGalpaoEqualization: (active: boolean) => Promise<boolean>;
   onPlant: () => void;
   onSaveFarmAutomation: (settings: FarmAutomationSettings) => void;
   stockUpgradeQuotes: readonly StockCapacityUpgradeQuote[];
@@ -375,6 +376,7 @@ export default function ResidencePanel({
   onCancelLink,
   onUnlink,
   onSaveGalpaoCollection,
+  onSaveGalpaoEqualization,
   onPlant,
   onSaveFarmAutomation,
   stockUpgradeQuotes,
@@ -472,6 +474,9 @@ export default function ResidencePanel({
   const [farmAutomation, setFarmAutomation] = useState<FarmAutomationSettings>(building.farmAutomation);
   const [galpaoCollectionActive, setGalpaoCollectionActive] = useState(
     building.galpaoCollectActive ?? false,
+  );
+  const [galpaoEqualizationActive, setGalpaoEqualizationActive] = useState(
+    building.galpaoEqualizationActive ?? false,
   );
   const [isResidentsOpen, setIsResidentsOpen] = useState(false);
   const [residentDetails, setResidentDetails] = useState<ResidenceResidentDetails | null>(null);
@@ -602,6 +607,9 @@ export default function ResidencePanel({
   useEffect(() => {
     setGalpaoCollectionActive(building.galpaoCollectActive ?? false);
   }, [building.id, building.galpaoCollectActive]);
+  useEffect(() => {
+    setGalpaoEqualizationActive(building.galpaoEqualizationActive ?? false);
+  }, [building.id, building.galpaoEqualizationActive]);
 
   useEffect(() => {
     residentRequestId.current += 1;
@@ -1157,6 +1165,24 @@ export default function ResidencePanel({
               }}
             />
             Procurar cargas ativamente
+          </label>
+          <label
+            title={`Redistribui Madeira, Pedra, Ferro e Aço entre Galpões próprios a até ${LINK_RADIUS} tiles. Os Galpões vizinhos não precisam ativar a opção. Se um Galpão desativado tiver estoque, este Galpão pode retirá-lo; nesse caso, o transporte é pago pelos Work Points restantes do armazém vinculado.`}
+          >
+            <input
+              type="checkbox"
+              checked={galpaoEqualizationActive}
+              disabled={!isOwner || isSaving}
+              onChange={(event) => {
+                const previous = galpaoEqualizationActive;
+                const active = event.target.checked;
+                setGalpaoEqualizationActive(active);
+                void onSaveGalpaoEqualization(active).then((saved) => {
+                  if (!saved) setGalpaoEqualizationActive(previous);
+                });
+              }}
+            />
+            Equalização estoque entre galpões
           </label>
         </div>
       )}

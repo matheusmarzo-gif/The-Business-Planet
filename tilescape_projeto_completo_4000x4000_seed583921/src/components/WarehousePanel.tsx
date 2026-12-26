@@ -186,8 +186,9 @@ export default function WarehousePanel({
             <strong>Equalização dos armazéns/silo</strong>
             <small>
               Este depósito equaliza os produtos com seus armazéns e silos compatíveis a até 60 tiles;
-              os vizinhos não precisam ativar a opção. Quem envia paga o transporte em Work Points,
-              respeitando os estoques mínimo e máximo desejáveis.
+              os vizinhos não precisam ativar a opção. Entre depósitos ativos, quem envia paga e
+              preserva o mínimo configurado. Se a origem estiver desativada, este depósito pode
+              retirar todo o estoque e paga o transporte com seus próprios Work Points.
             </small>
           </span>
         </label>

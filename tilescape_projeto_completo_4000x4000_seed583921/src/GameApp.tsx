@@ -3001,6 +3001,27 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     }
   };
 
+  const saveGalpaoEqualization = async (buildingId: string, active: boolean): Promise<boolean> => {
+    setIsSavingWorkSettings(true);
+    setWorkSettingsError('');
+    try {
+      const saved = await cityRequest<{ equalizationActive: boolean }>(
+        `/api/residential-buildings/${buildingId}/galpao-automation`,
+        { method: 'PUT', body: JSON.stringify({ equalizationActive: active }) },
+      );
+      return saved.equalizationActive;
+    } catch (error) {
+      setWorkSettingsError(
+        error instanceof Error
+          ? error.message
+          : 'Não foi possível salvar a equalização do estoque entre Galpões.',
+      );
+      return false;
+    } finally {
+      setIsSavingWorkSettings(false);
+    }
+  };
+
   const beginWarehouseTransfer = (sourceId: string, productId: string) => {
     setIsWarehouseOpen(false);
     setSelectedResidenceId(null);
@@ -4772,6 +4793,9 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
             }
             onSaveGalpaoCollection={(active) =>
               saveGalpaoCollection(selectedResidence.id, active)
+            }
+            onSaveGalpaoEqualization={(active) =>
+              saveGalpaoEqualization(selectedResidence.id, active)
             }
             onPlant={() => void plantCrop(selectedResidence.id)}
             onSaveFarmAutomation={(settings) =>

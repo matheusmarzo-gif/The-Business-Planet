@@ -149,8 +149,10 @@ export interface WarehouseEqualizationState {
   x: number;
   y: number;
   enabled: boolean;
+  active?: boolean;
   capacityM3: number;
   workPoints: number;
+  workPointsOwnerId?: string;
   stock: Map<string, number>;
   minimumStock: Map<string, number>;
   maximumStock: Map<string, number | null>;
@@ -163,6 +165,7 @@ export interface WarehouseEqualizationTransfer {
   wanted: number;
   quantity: number;
   workPoints: number;
+  workPointsOwnerId: string;
   reason: TransferBlockReason | null;
 }
 
@@ -363,11 +366,15 @@ export function planWarehouseEqualization(
 ): WarehouseEqualizationTransfer[] {
   const states = warehouses.map((warehouse) => {
     if (
-      !isStorageBuilding(warehouse.type) ||
+      (!isStorageBuilding(warehouse.type) && !isWarehouseExtension(warehouse.type)) ||
       !Number.isFinite(warehouse.capacityM3) ||
       warehouse.capacityM3 < 0 ||
       !Number.isFinite(warehouse.workPoints) ||
-      warehouse.workPoints < 0
+      warehouse.workPoints < 0 ||
+      (warehouse.active !== undefined && typeof warehouse.active !== 'boolean') ||
+      (warehouse.workPointsOwnerId !== undefined &&
+        (typeof warehouse.workPointsOwnerId !== 'string' ||
+          warehouse.workPointsOwnerId.length === 0))
     ) {
       throw new RangeError(`Os recursos do armazém ${warehouse.id} são inválidos.`);
     }
@@ -386,9 +393,20 @@ export function planWarehouseEqualization(
       usedM3,
     };
   });
+  const remainingWorkPoints = new Map<string, number>();
+  for (const warehouse of states) {
+    const ownerId = warehouse.workPointsOwnerId ?? warehouse.id;
+    remainingWorkPoints.set(
+      ownerId,
+      Math.min(
+        remainingWorkPoints.get(ownerId) ?? Number.POSITIVE_INFINITY,
+        warehouse.workPoints,
+      ),
+    );
+  }
   const transfers: WarehouseEqualizationTransfer[] = [];
   const centers = states
-    .filter((warehouse) => warehouse.enabled)
+    .filter((warehouse) => warehouse.enabled && warehouse.active !== false)
     .sort((a, b) => a.id.localeCompare(b.id));
 
   for (const center of centers) {
@@ -412,8 +430,9 @@ export function planWarehouseEqualization(
           .filter(
             (warehouse) =>
               (warehouse.stock.get(product.id) ?? 0) >
-                (warehouse.minimumStock.get(product.id) ?? 0) &&
-              warehouse.workPoints >= getTransportDemand(product.id, 1),
+                (warehouse.active === false
+                  ? 0
+                  : warehouse.minimumStock.get(product.id) ?? 0),
           )
           .sort(
             (a, b) =>
@@ -429,6 +448,7 @@ export function planWarehouseEqualization(
             .filter(
               (warehouse) =>
                 warehouse.id !== donor.id &&
+                warehouse.active !== false &&
                 (warehouse.stock.get(product.id) ?? 0) <
                   (warehouse.maximumStock.get(product.id) ?? Number.POSITIVE_INFINITY) &&
                 isWithinLinkRadius(donor, warehouse),
@@ -442,13 +462,24 @@ export function planWarehouseEqualization(
 
           for (const recipient of recipients) {
             const recipientStock = recipient.stock.get(product.id) ?? 0;
-            const wanted = Math.floor((donorStock - recipientStock) / 2);
+            const wanted =
+              donor.active === false
+                ? donorStock
+                : Math.floor((donorStock - recipientStock) / 2);
             if (wanted <= 0) continue;
             const unitDemand = getTransportDemand(product.id, 1);
             const sourceAvailable = Math.max(
               0,
-              donorStock - (donor.minimumStock.get(product.id) ?? 0),
+              donorStock -
+                (donor.active === false
+                  ? 0
+                  : donor.minimumStock.get(product.id) ?? 0),
             );
+            const workPointsOwnerId =
+              (donor.active === false ? recipient : donor).workPointsOwnerId ??
+              (donor.active === false ? recipient : donor).id;
+            const availableWorkPoints =
+              remainingWorkPoints.get(workPointsOwnerId) ?? 0;
             const desiredCapacity = Math.max(
               0,
               (recipient.maximumStock.get(product.id) ?? Number.POSITIVE_INFINITY) -
@@ -462,7 +493,7 @@ export function planWarehouseEqualization(
                   1e-9,
               ),
             );
-            const workPointCapacity = Math.floor(donor.workPoints / unitDemand + 1e-9);
+            const workPointCapacity = Math.floor(availableWorkPoints / unitDemand + 1e-9);
             const quantity = Math.min(
               wanted,
               sourceAvailable,
@@ -486,7 +517,10 @@ export function planWarehouseEqualization(
             donor.usedM3 -= quantity * product.volumeM3;
             recipient.usedM3 += quantity * product.volumeM3;
             const workPoints = getTransportDemand(product.id, quantity);
-            donor.workPoints -= workPoints;
+            remainingWorkPoints.set(
+              workPointsOwnerId,
+              availableWorkPoints - workPoints,
+            );
             plannedTransfer = {
               sourceId: donor.id,
               destinationId: recipient.id,
@@ -494,6 +528,7 @@ export function planWarehouseEqualization(
               wanted,
               quantity,
               workPoints,
+              workPointsOwnerId,
               reason: quantity < wanted ? limitingReason : null,
             };
             transfers.push(plannedTransfer);

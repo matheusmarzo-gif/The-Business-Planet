@@ -240,6 +240,87 @@ test('warehouse equalization honors source minimum, destination maximum, and sou
   assert.deepEqual(physicalLimit, []);
 });
 
+test('warehouse equalization sends source excess first across eligible destinations', () => {
+  const transfers = planWarehouseEqualization([
+    createEqualizationWarehouse('overfull-source', {
+      enabled: true,
+      stock: new Map([['rice', 80]]),
+      maximumStock: new Map([['rice', 50]]),
+    }),
+    createEqualizationWarehouse('higher-stock-without-maximum', {
+      stock: new Map([['rice', 100]]),
+    }),
+    createEqualizationWarehouse('recipient-a', {
+      x: 105,
+      maximumStock: new Map([['rice', 10]]),
+    }),
+    createEqualizationWarehouse('recipient-b', {
+      x: 105,
+      maximumStock: new Map([['rice', 20]]),
+    }),
+    createEqualizationWarehouse('recipient-without-space', {
+      x: 105,
+      capacityM3: 0,
+      maximumStock: new Map([['rice', 100]]),
+    }),
+  ]);
+
+  assert.deepEqual(
+    transfers.map(({ sourceId, destinationId, wanted, quantity }) => ({
+      sourceId,
+      destinationId,
+      wanted,
+      quantity,
+    })),
+    [
+      {
+        sourceId: 'overfull-source',
+        destinationId: 'recipient-a',
+        wanted: 30,
+        quantity: 10,
+      },
+      {
+        sourceId: 'overfull-source',
+        destinationId: 'recipient-b',
+        wanted: 20,
+        quantity: 20,
+      },
+    ],
+  );
+});
+
+test('warehouse equalization limits excess transfers to available source Work Points', () => {
+  const transfers = planWarehouseEqualization([
+    createEqualizationWarehouse('overfull-source', {
+      enabled: true,
+      stock: new Map([['rice', 100]]),
+      maximumStock: new Map([['rice', 80]]),
+      workPoints: 10,
+    }),
+    createEqualizationWarehouse('recipient', {
+      x: 105,
+      maximumStock: new Map([['rice', 50]]),
+    }),
+  ]);
+
+  assert.deepEqual(
+    transfers.map(({ wanted, quantity, workPoints, workPointsOwnerId, reason }) => ({
+      wanted,
+      quantity,
+      workPoints,
+      workPointsOwnerId,
+      reason,
+    })),
+    [{
+      wanted: 20,
+      quantity: 5,
+      workPoints: 10,
+      workPointsOwnerId: 'overfull-source',
+      reason: 'no_work_points',
+    }],
+  );
+});
+
 test('warehouse equalization uses only enabled centers, same-owner reachable compatible storage', () => {
   const source = createEqualizationWarehouse('source', {
     enabled: true,

@@ -424,6 +424,13 @@ export function planWarehouseEqualization(
         canStoreProduct(warehouse.type, product.id),
       );
       if (participants.length < 2) continue;
+      const desiredExcess = (warehouse: (typeof participants)[number]): number => {
+        if (warehouse.active === false) return 0;
+        const maximumStock = warehouse.maximumStock.get(product.id);
+        return maximumStock === null || maximumStock === undefined
+          ? 0
+          : Math.max(0, (warehouse.stock.get(product.id) ?? 0) - maximumStock);
+      };
 
       while (true) {
         const donors = participants
@@ -436,8 +443,8 @@ export function planWarehouseEqualization(
           )
           .sort(
             (a, b) =>
-              (b.stock.get(product.id) ?? 0) -
-                (a.stock.get(product.id) ?? 0) ||
+              desiredExcess(b) - desiredExcess(a) ||
+              (b.stock.get(product.id) ?? 0) - (a.stock.get(product.id) ?? 0) ||
               a.id.localeCompare(b.id),
           );
         let plannedTransfer: WarehouseEqualizationTransfer | undefined;
@@ -462,10 +469,13 @@ export function planWarehouseEqualization(
 
           for (const recipient of recipients) {
             const recipientStock = recipient.stock.get(product.id) ?? 0;
+            const excess = desiredExcess(donor);
             const wanted =
               donor.active === false
                 ? donorStock
-                : Math.floor((donorStock - recipientStock) / 2);
+                : excess > 0
+                  ? excess
+                  : Math.floor((donorStock - recipientStock) / 2);
             if (wanted <= 0) continue;
             const unitDemand = getTransportDemand(product.id, 1);
             const sourceAvailable = Math.max(

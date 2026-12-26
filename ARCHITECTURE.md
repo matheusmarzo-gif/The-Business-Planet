@@ -919,9 +919,11 @@ mapeamento e verificar todas as curvas.
   `GET .../warehouse` e gravação por `PUT .../warehouse/automation`, somente pelo
   dono. Estão disponíveis em armazéns e silos e iniciam desativadas. A
   equalização redistribui diariamente os produtos entre depósitos próprios
-  compatíveis a até 60 tiles, preserva o estoque mínimo da origem e respeita o
-  máximo desejável e a capacidade física do destino; o armazém que envia paga
-  os Work Points de transporte restantes. Construções desativadas não operam,
+  compatíveis a até 60 tiles. Antes do balanceamento normal, depósitos ativos
+  enviam o estoque acima do próprio máximo desejável a destinos abaixo do máximo
+  desejável e com espaço físico; a rotina preserva o mínimo da origem e respeita
+  os limites desejáveis e físicos do destino. O armazém que envia paga os Work
+  Points de transporte restantes. Construções desativadas não operam,
   mas seus estoques podem ser drenados por uma equalização ativa, inclusive abaixo
   do mínimo; nesse caso, quem recebe paga o transporte.
 - `silo` (categoria Indústrias, `kind: 'warehouse'`, área rural, estrada

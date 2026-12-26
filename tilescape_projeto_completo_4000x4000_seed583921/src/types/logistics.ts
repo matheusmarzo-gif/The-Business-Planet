@@ -45,6 +45,7 @@ export interface LogisticsLink {
   type: ResidenceType;
   stock: number;
   galpaoCollectActive?: boolean;
+  galpaoEqualizationActive?: boolean;
   toolStock?: number;
   woodStock?: number;
   ironStock?: number;
@@ -1073,7 +1074,12 @@ export function planWarehouseExtensionCollection(
   const attempts: TransferAttempt[] = [];
 
   for (const source of [...sources].sort((a, b) => a.buildingId.localeCompare(b.buildingId))) {
-    if (source.type === 'galpao' && source.galpaoCollectActive) continue;
+    if (
+      source.type === 'galpao' &&
+      (source.galpaoCollectActive || extension.galpaoEqualizationActive)
+    ) {
+      continue;
+    }
 
     const isWarehouse = source.type === 'warehouse';
     const isExtension = isWarehouseExtension(source.type);

@@ -68,8 +68,10 @@ ignorados para impedir transferências circulares. A coleta ativa também ocorre
 depois das rotinas de abastecimento e respeita a capacidade de 400 m³. O estoque
 do Galpão também pode abastecer as necessidades de produção dentro do raio do
 armazém vinculado, mesmo com a coleta ativa habilitada, usando os Work Points
-restantes do armazém. O estoque do Galpão também pode pagar construções e ser
-transferido ou vendido pelo armazém vinculado.
+restantes do armazém. Se a equalização do Galpão estiver ativa, ela tem
+prioridade sobre a busca ativa: a busca continua em construções e armazéns, mas
+não recolhe de outros Galpões. O estoque do Galpão também pode pagar construções
+e ser transferido ou vendido pelo armazém vinculado.
 O botão **Equalização estoque entre galpões**, também desativado inicialmente,
 redistribui Madeira, Pedra, Ferro e Aço entre Galpões próprios a até 60 tiles;
 os vizinhos não precisam ativar a opção. Quem envia paga com os Work Points

@@ -9563,9 +9563,11 @@ async function runDailyEmployment(): Promise<boolean> {
         tile_x: number;
         tile_y: number;
         galpao_collect_active: boolean;
+        galpao_equalization_active: boolean;
       }>(
         `SELECT galpao.id, link.warehouse_id, galpao.created_by,
-                galpao.tile_x, galpao.tile_y, galpao.galpao_collect_active
+                galpao.tile_x, galpao.tile_y, galpao.galpao_collect_active,
+                galpao.galpao_equalization_active
          FROM all_buildings galpao
          JOIN building_warehouse_links link ON link.building_id = galpao.id
          JOIN all_buildings warehouse ON warehouse.id = link.warehouse_id
@@ -10554,7 +10556,10 @@ async function runDailyEmployment(): Promise<boolean> {
               (transportDemandByWarehouse.get(warehouse.id) ?? 0),
           );
           const plan = planWarehouseExtensionCollection(
-            toLogisticsLink(galpao),
+            {
+              ...toLogisticsLink(galpao),
+              galpaoEqualizationActive: galpaoRow.galpao_equalization_active,
+            },
             sources,
             remainingWorkPoints,
             sourceInventories,

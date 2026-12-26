@@ -1004,6 +1004,41 @@ test('active Galpão collection can use nearby warehouse stock and inactive Galp
   assert.deepEqual(inactiveGalpao.inputStocks, { steel: 7 });
 });
 
+test('Galpão equalization takes priority over active collection from other Galpões', () => {
+  const plan = planWarehouseExtensionCollection(
+    {
+      buildingId: 'target-galpao',
+      type: 'galpao',
+      stock: 0,
+      galpaoCollectActive: true,
+      galpaoEqualizationActive: true,
+    },
+    [
+      {
+        buildingId: 'other-galpao',
+        type: 'galpao',
+        stock: 0,
+        inputStocks: { wood: 10 },
+        galpaoCollectActive: false,
+      },
+      { buildingId: 'warehouse', type: 'warehouse', stock: 0 },
+    ],
+    1_000_000,
+    new Map([
+      [
+        'warehouse',
+        {
+          stock: new Map([['wood', 10]]),
+          minimumStock: new Map(),
+        },
+      ],
+    ]),
+  );
+
+  assert.ok(plan.transfers.some((transfer) => transfer.buildingId === 'warehouse'));
+  assert.ok(!plan.transfers.some((transfer) => transfer.buildingId === 'other-galpao'));
+});
+
 test('Galpão collection reserves source warehouse stock for later automations', () => {
   const workingStock = new Map([['wood', 100]]);
   const deltas = new Map<string, number>();

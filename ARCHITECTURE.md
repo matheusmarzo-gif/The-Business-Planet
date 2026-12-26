@@ -944,7 +944,9 @@ mapeamento e verificar todas as curvas.
   ativamente Madeira, Pedra, Ferro e Aço de construções e armazéns próprios
   dentro de 60 tiles do Galpão, além de outros Galpões com coleta desativada.
   Galpões cuja coleta esteja ativa são excluídos como fontes para evitar
-  transferências circulares. A opção aparece no painel de informações do Galpão.
+  transferências circulares. Se a equalização do Galpão coletor estiver ativa,
+  ela tem prioridade e a coleta ativa ignora todos os outros Galpões. A opção
+  aparece no painel de informações do Galpão.
   `galpao_equalization_active`, salva pela mesma rota e desativada por padrão,
   equaliza os estoques dos Galpões próprios compatíveis a até 60 tiles; os
   vizinhos não precisam ativar a opção. Quem envia paga pelos Work Points
@@ -1651,11 +1653,13 @@ mapeamento e verificar todas as curvas.
   Galpão pode ainda ativar sua própria coleta: na mesma etapa, após os coletores
   dos armazéns, procura construções e estoques de armazéns próprios em até 60
   tiles do Galpão, além de Galpões com coleta desativada. Exclui Galpões com
-  coleta ativa para evitar transferências circulares. Limita os produtos aos
-  materiais de construção aceitos e debita os Work Points restantes do armazém
-  único vinculado; saques de outro armazém reduzem seu estoque, respeitando o
-  mínimo configurado, enquanto a coleta de outro Galpão reduz seu
-  `building_input_stock`. A preferência fica em
+  coleta ativa para evitar transferências circulares. Se a equalização do
+  Galpão coletor estiver ativa, não recolhe de nenhum outro Galpão, deixando a
+  redistribuição entre eles prevalecer. Limita os produtos aos materiais de
+  construção aceitos e debita os Work Points restantes do armazém único
+  vinculado; saques de outro armazém reduzem seu estoque, respeitando o mínimo
+  configurado, enquanto a coleta de outro Galpão reduz seu `building_input_stock`.
+  A preferência fica em
   `all_buildings.galpao_collect_active`, desativada por padrão. A equalização
   entre Galpões também roda ao fim da etapa diária de transporte e registra os
   eventos no histórico do armazém que pagou os Work Points.

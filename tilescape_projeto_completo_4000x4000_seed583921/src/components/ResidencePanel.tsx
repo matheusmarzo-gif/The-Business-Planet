@@ -1149,7 +1149,11 @@ export default function ResidencePanel({
       {building.type === 'galpao' && building.status === 'completed' && (
         <div className="crop-panel">
           <label
-            title={`Busca Madeira, Pedra, Ferro e Aço em construções e armazéns próprios a até ${LINK_RADIUS} tiles do Galpão. Também pode recolher de outros Galpões com a busca desativada; Galpões com a opção ativa são ignorados para evitar transferências circulares. O transporte usa os Work Points do armazém vinculado.`}
+            title={`Busca Madeira, Pedra, Ferro e Aço em construções e armazéns próprios a até ${LINK_RADIUS} tiles do Galpão. ${
+              galpaoEqualizationActive
+                ? 'Como a equalização está ativa, ignora os outros Galpões para priorizar a redistribuição entre eles.'
+                : 'Também pode recolher de outros Galpões com a busca desativada; Galpões com a busca ativa são ignorados para evitar transferências circulares.'
+            } O transporte usa os Work Points do armazém vinculado.`}
           >
             <input
               type="checkbox"

@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   canMarketOfferBePurchased,
+  getMarketOfferUnitPriceIncludingImportTax,
   getMarketOfferTransportWorkPoints,
   getMarketTradeAmounts,
+  getQuantityWeightedMarketOfferAverage,
   getAutomaticMarketOrderEstimatedDays,
   isMarketBuyOfferPriceWithinLimit,
   MAX_AUTOMATIC_MARKET_ORDER_DAYS,
@@ -130,6 +132,15 @@ function getOfferQuoteRequestKey(
   ]);
 }
 
+function getOfferBuyerUnitPrice(offer: ExportImportOffer, buyerCityId: string): number {
+  return getMarketOfferUnitPriceIncludingImportTax({
+    unitPrice: offer.unitPrice,
+    quantity: offer.remainingQuantity,
+    importTariffPercent: offer.importTariffPercent,
+    isCrossCity: offer.sellerCityId !== buyerCityId,
+  });
+}
+
 export default function ExportImportPanel({
   building,
   cityName,
@@ -172,6 +183,7 @@ export default function ExportImportPanel({
   const [quantity, setQuantity] = useState('1');
   const [unitPrice, setUnitPrice] = useState('1');
   const [activeTab, setActiveTab] = useState<'sales' | 'purchases'>('sales');
+  const [marketOfferSort, setMarketOfferSort] = useState<'default' | 'lowest' | 'highest'>('default');
   const [buyProductId, setBuyProductId] = useState('');
   const [buyQuantity, setBuyQuantity] = useState('1');
   const [buyMaxUnitPrice, setBuyMaxUnitPrice] = useState('1');
@@ -250,6 +262,40 @@ export default function ExportImportPanel({
   const chosenProduct = PRODUCTS.find((product) => product.id === newProductId);
   const marketOffers = data?.offers ?? [];
   const buyOffers = data?.buyOffers ?? [];
+  const sortedMarketOffers = useMemo(() => {
+    if (marketOfferSort === 'default') return marketOffers;
+    const direction = marketOfferSort === 'lowest' ? 1 : -1;
+    return [...marketOffers].sort((first, second) =>
+      direction * (
+        getOfferBuyerUnitPrice(first, building.cityId) -
+        getOfferBuyerUnitPrice(second, building.cityId)
+      ) || first.id.localeCompare(second.id),
+    );
+  }, [building.cityId, marketOfferSort, marketOffers]);
+  const sortedBuyOffers = useMemo(() => {
+    if (marketOfferSort === 'default') return buyOffers;
+    const direction = marketOfferSort === 'lowest' ? 1 : -1;
+    return [...buyOffers].sort((first, second) =>
+      direction * (
+        first.maxUnitPriceIncludingTaxes - second.maxUnitPriceIncludingTaxes
+      ) || first.id.localeCompare(second.id),
+    );
+  }, [buyOffers, marketOfferSort]);
+  const weightedAverageOfferPrice = useMemo(
+    () => selectedProductId
+      ? getQuantityWeightedMarketOfferAverage(marketOffers.map((offer) => ({
+          unitPrice: offer.unitPrice,
+          quantity: offer.remainingQuantity,
+          importTariffPercent: offer.importTariffPercent,
+          isCrossCity: offer.sellerCityId !== building.cityId,
+        })))
+      : null,
+    [building.cityId, marketOffers, selectedProductId],
+  );
+  const weightedAverageOfferQuantity = marketOffers.reduce(
+    (total, offer) => total + offer.remainingQuantity,
+    0,
+  );
   const quoteRequests = useMemo(
     () =>
       isOwner
@@ -656,7 +702,41 @@ export default function ExportImportPanel({
             ))}
           </select>
         </label>
+        <label>
+          {activeTab === 'sales'
+            ? 'Ordenar pelo custo final por unidade'
+            : 'Ordenar pelo preço máximo por unidade'}
+          <select
+            value={marketOfferSort}
+            onChange={(event) => {
+              const value = event.target.value;
+              if (value === 'default' || value === 'lowest' || value === 'highest') {
+                setMarketOfferSort(value);
+              }
+            }}
+          >
+            <option value="default">Ordem padrão</option>
+            <option value="lowest">Menor total com impostos</option>
+            <option value="highest">Maior total com impostos</option>
+          </select>
+        </label>
       </div>
+      {activeTab === 'sales' && (
+        <aside className="market-offer-summary">
+          <strong>Preço médio ponderado, incluindo impostos</strong>
+          <span>
+            {!selectedProductId
+              ? 'Selecione um produto para consultar a média.'
+              : weightedAverageOfferPrice === null
+                ? 'Não há ofertas para calcular a média.'
+                : `C$ ${money.format(weightedAverageOfferPrice)} / unidade · ${number.format(weightedAverageOfferQuantity)} unidade(s) em ${marketOffers.length} oferta(s)`}
+          </span>
+          <small>
+            Média das ofertas de venda do produto, ponderada pela quantidade disponível e incluindo
+            a tarifa de importação quando há venda entre cidades.
+          </small>
+        </aside>
+      )}
       {isLoading && <p role="status">Carregando ofertas…</p>}
 
       {activeTab === 'sales' && <section className="market-offer-section">
@@ -665,7 +745,7 @@ export default function ExportImportPanel({
           <p>Nenhuma oferta disponível para este filtro.</p>
         ) : (
           <div className="market-offer-list">
-            {marketOffers.map((offer) => {
+            {sortedMarketOffers.map((offer) => {
               const product = PRODUCTS.find((item) => item.id === offer.productId);
               const buyQuantity = Number(purchaseQuantities[offer.id] ?? '1');
               const importFee = offer.importTariffPercent;
@@ -808,7 +888,7 @@ export default function ExportImportPanel({
             <p>Nenhuma oferta de compra disponível para este filtro.</p>
           ) : (
             <div className="market-offer-list">
-              {buyOffers.map((offer) => {
+              {sortedBuyOffers.map((offer) => {
                 const product = PRODUCTS.find((item) => item.id === offer.productId);
                 const fulfillQuantity = Number(fulfillmentQuantities[offer.id] ?? '1');
                 const available = availableByProduct.get(offer.productId) ?? 0;

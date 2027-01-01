@@ -1044,6 +1044,12 @@ conta. O padrão inicial das tarifas de exportação e importação é 10% para 
 produto; o prefeito ou Master pode ajustar cada alíquota entre 0% e 30% na
 Assembleia.
 
+As ofertas podem ser ordenadas pelo menor ou maior preço final por unidade,
+incluindo a tarifa de importação; nas ofertas de compra, a ordenação usa o preço
+máximo anunciado com impostos. Ao selecionar um produto, o painel de vendas
+mostra também o preço médio ponderado das ofertas disponíveis, usando a
+quantidade restante de cada oferta e incluindo os impostos de importação.
+
 Cada parcela só é concluída se houver um depósito do comprador com capacidade
 para recebê-la; o produto segue para o depósito elegível mais próximo que
 comporte essa parcela. O vendedor paga em Work Points o transporte de cada

@@ -4,6 +4,8 @@ import {
   canMarketOfferBePurchased,
   getAutomaticMarketOrderEstimatedDays,
   getAutomaticMarketOrderWorkPointsShare,
+  getMarketOfferUnitPriceIncludingImportTax,
+  getQuantityWeightedMarketOfferAverage,
   getMarketBuyerCashCost,
   getMarketOfferTransportWorkPoints,
   getMarketTradeAmounts,
@@ -23,6 +25,18 @@ test('divides each center Work Point budget evenly among pending automatic order
     () => getAutomaticMarketOrderWorkPointsShare(90, 0),
     RangeError,
   );
+});
+
+test('calculates tax-inclusive offer prices and a quantity-weighted average', () => {
+  const offers = [
+    { unitPrice: 10, quantity: 2, importTariffPercent: 10, isCrossCity: true },
+    { unitPrice: 20, quantity: 3, importTariffPercent: 10, isCrossCity: false },
+  ];
+
+  assert.equal(getMarketOfferUnitPriceIncludingImportTax(offers[0]), 11);
+  assert.equal(getMarketOfferUnitPriceIncludingImportTax(offers[1]), 20);
+  assert.equal(getQuantityWeightedMarketOfferAverage(offers), 16.4);
+  assert.equal(getQuantityWeightedMarketOfferAverage([]), null);
 });
 
 test('estimates automatic market order days from remaining Work Points at both centers', () => {

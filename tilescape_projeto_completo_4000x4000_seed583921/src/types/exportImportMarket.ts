@@ -255,6 +255,44 @@ export function getMarketTradeAmounts(input: {
   };
 }
 
+export interface MarketOfferBuyerPrice {
+  unitPrice: number;
+  quantity: number;
+  importTariffPercent: number;
+  isCrossCity: boolean;
+}
+
+function getMarketOfferBuyerTotal(offer: MarketOfferBuyerPrice): number {
+  return getMarketTradeAmounts({
+    quantity: offer.quantity,
+    unitPrice: offer.unitPrice,
+    exportTariffPercent: 0,
+    importTariffPercent: offer.importTariffPercent,
+    isCrossCity: offer.isCrossCity,
+  }).buyerTotal;
+}
+
+export function getMarketOfferUnitPriceIncludingImportTax(
+  offer: MarketOfferBuyerPrice,
+): number {
+  return getMarketOfferBuyerTotal(offer) / offer.quantity;
+}
+
+export function getQuantityWeightedMarketOfferAverage(
+  offers: readonly MarketOfferBuyerPrice[],
+): number | null {
+  let totalQuantity = 0;
+  let totalBuyerCost = 0;
+  for (const offer of offers) {
+    totalQuantity += offer.quantity;
+    totalBuyerCost += getMarketOfferBuyerTotal(offer);
+    if (!Number.isSafeInteger(totalQuantity) || !Number.isFinite(totalBuyerCost)) {
+      throw new RangeError('O total das ofertas do mercado é inválido.');
+    }
+  }
+  return totalQuantity > 0 ? roundCurrency(totalBuyerCost / totalQuantity) : null;
+}
+
 export function getMarketBuyerCashCost(
   amounts: MarketTradeAmounts,
   isSellerAlsoBuyer: boolean,

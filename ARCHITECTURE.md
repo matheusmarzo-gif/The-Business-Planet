@@ -1828,10 +1828,13 @@ Better Auth.
 | `GET /api/player/resources?x=&y=` | Autenticado | Retorna Madeira, Pedra, Ferro e Aço dos armazéns concluídos do jogador em até 60 tiles das coordenadas validadas, incluindo estoques de Galpões ligados a esses armazéns. |
 | `GET /api/residential-buildings/:id/warehouse-log` | Dono do armazém | Retorna `{ days: [{ day, workPoints }], events: [{ day, buildingType, productId, direction, wanted, moved, workPoints, phase, sourceId, sourceType, destinationId, destinationType, sourceStockBefore, sourceStockAfter, destinationStockBefore, destinationStockAfter, reason, errorDetail }] }` do armazém (tabela `warehouse_transport_log`, gravada às 00:00 na etapa de transporte e após transferências manuais, 30 dias; `workPoints` registra o custo da atividade e saldos antes/depois mostram a quantidade física no produto em cada ponta da rota; o tipo da fase diferencia coleta de produção, abastecimento, transferência ao Galpão, coleta ativa e equalização de armazéns com armazéns, silos com silos ou Galpões entre si; eventos antigos sem saldo mantêm esses campos nulos e os Work Points ausentes são calculados pela quantidade movida e fórmula atual; `reason` = `desired_reached`/`no_space`/`no_work_points`/`warehouse_empty`/`insufficient_stock` quando moveu menos que o desejado; erros internos registram etapa e detalhe em `errorDetail`). |
 | `GET /api/residential-buildings/:id/warehouse` | Autenticado | Retorna configurações por produto (`minimumStock`, `maximumStock` numérico ou `null` para `MAX`, valor e modo), estoque agregado do armazém e Galpões ligados (`galpaoStock` separa a parcela dos Galpões), preço médio local ponderado pela oferta acima do mínimo e custo estimado unitário (custo do jogador, com média de venda da cidade como fallback); também retorna as opções de automação do depósito. |
-| `GET /api/residential-buildings/:id/export-import` | Autenticado | Retorna ofertas abertas de todos os Centros ativos, filtráveis por produto; para o dono, também retorna estoque vendável dos depósitos próprios concluídos na cidade (preservando o mínimo desejável) e Work Points diários disponíveis do Centro. |
-| `POST /api/residential-buildings/:id/export-import/offers` | Dono do Centro concluído e ativo | Reserva produtos de armazéns, silos e Galpões próprios da cidade, começando pelos depósitos mais próximos; permite preço e quantidade inteira. |
+| `GET /api/residential-buildings/:id/export-import` | Autenticado | Retorna ofertas abertas de venda e compra de todos os Centros ativos, filtráveis por produto e com expiração no tempo do jogo; para o dono, também retorna estoque vendável dos depósitos próprios concluídos na cidade, preservando o mínimo desejável, Work Points diários disponíveis e a contagem de ordens de compra abertas do Centro. |
+| `POST /api/residential-buildings/:id/export-import/offers` | Dono do Centro concluído e ativo | Reserva produtos de armazéns, silos e Galpões próprios da cidade, começando pelos depósitos mais próximos; permite preço e quantidade inteira. A oferta vence dez anos de jogo após a publicação. |
 | `DELETE /api/residential-buildings/:id/export-import/offers/:offerId` | Dono do Centro vendedor | Cancela uma oferta aberta e libera as reservas restantes. |
-| `POST /api/residential-buildings/:id/export-import/offers/:offerId/buy` | Dono de Centro comprador concluído e ativo | Permite compra parcial; valida saldo, tarifas vigentes, Work Points, estoque reservado e capacidade para toda a compra no depósito de destino elegível mais próximo. Débitos, créditos, tarifas, estoques e histórico são gravados em uma transação. |
+| `POST /api/residential-buildings/:id/export-import/buy-offers` | Dono do Centro concluído e ativo | Publica uma ordem sem reservar dinheiro nem estoque; recebe produto, quantidade desejada, máximo por unidade já com impostos e limite de Work Points do comprador por unidade. Cada Centro pode manter até quatro ordens abertas, com atendimento parcial, e cada ordem vence dez anos de jogo após a publicação. |
+| `DELETE /api/residential-buildings/:id/export-import/buy-offers/:offerId` | Dono do Centro comprador | Cancela uma ordem de compra aberta. |
+| `POST /api/residential-buildings/:id/export-import/offers/:offerId/buy` | Dono de Centro comprador concluído e ativo | Permite compra parcial de oferta de venda; valida saldo, tarifas vigentes, Work Points, estoque reservado e capacidade para toda a compra no depósito de destino elegível mais próximo. Débitos, créditos, tarifas, estoques e histórico são gravados em uma transação. |
+| `POST /api/residential-buildings/:id/export-import/buy-offers/:offerId/fulfill` | Dono de Centro vendedor concluído e ativo | Atende manualmente uma ordem de compra, informando quantidade parcial e preço por unidade. Valida o máximo total do comprador com a tarifa de importação vigente, o teto de Work Points do comprador por unidade, o estoque vendável, o saldo e a capacidade do depósito de destino; registra a negociação atomicamente. |
 | `PUT /api/residential-buildings/:id/warehouse/automation` | Dono de armazém/silo concluído | Salva `{ collectorActive, supplierActive, equalizationActive }`; as três opções estão disponíveis em ambos os tipos. |
 | `PUT /api/residential-buildings/:id/galpao-automation` | Dono de Galpão concluído | Atualiza `collectActive` e/ou `equalizationActive`; o último habilita a equalização entre Galpões. |
 | `GET /api/residential-buildings/:id/warehouse-transfer-quote?destinationId=&productId=` | Dono do armazém | Calcula o limite da transferência incluindo estoque do armazém e Galpões ligados; preserva o mínimo agregado, verifica capacidade/estoque desejável do destino e Work Points restantes, e só inclui estoque do Galpão quando Galpão→armazém→destino cabe em 60 tiles. |
@@ -1974,14 +1977,23 @@ de sucesso.
   `world_state.last_immigration_day`); excluir a cidade
   remove suas residências por cascata.
 - O Centro de Exportação e Importação (`export_import_center`) limita-se a um
-  por jogador e cidade. `export_import_offers` mantém ofertas globais e aceita
-  compras parciais; `export_import_offer_reservations` reserva estoque por
-  depósito e preserva o estoque mínimo configurado. Produtos perecíveis ainda
+  por jogador e cidade. `export_import_offers` mantém ofertas globais de venda
+  e aceita compras parciais; `export_import_offer_reservations` reserva estoque
+  por depósito e preserva o estoque mínimo configurado. `export_import_buy_offers`
+  mantém ordens globais de compra, sem reserva antecipada de dinheiro ou produto,
+  limita cada Centro a quatro ordens abertas e permite atendimento manual parcial.
+  O preço máximo da ordem é por unidade e inclui a tarifa de importação; o limite
+  de Work Points por unidade aplica-se somente ao transporte debitado do Centro
+  comprador. Tanto vendas quanto compras expiram dez anos depois da publicação
+  segundo `world_state.world_time`, não o relógio real; ofertas de venda antigas,
+  sem a data histórica de publicação no tempo do jogo, recebem prazo de dez anos
+  a partir da migração. Produtos perecíveis ainda
   deterioram: perde-se primeiro o estoque não reservado; se necessário, a
   reserva e a quantidade restante da oferta diminuem, e uma oferta esgotada é
   cancelada com liberação das demais reservas. A API impede mover ou demolir
   depósitos com reservas e mover Centros com ofertas abertas. `export_import_trades`
-  guarda os valores, tarifas e custos de Work Points por trecho, preservando o
+  guarda a referência opcional à oferta de venda ou de compra, valores, tarifas
+  e custos de Work Points por trecho, preservando o
   histórico mesmo quando construções relacionadas são removidas. O transporte
   do vendedor é depósito→Centro vendedor; o do comprador é Centro vendedor→
   Centro comprador e Centro comprador→depósito. Cada trecho custa a demanda

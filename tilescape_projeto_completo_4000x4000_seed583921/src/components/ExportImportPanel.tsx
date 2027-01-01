@@ -3,6 +3,8 @@ import {
   canMarketOfferBePurchased,
   getMarketOfferTransportWorkPoints,
   getMarketTradeAmounts,
+  isMarketBuyOfferPriceWithinLimit,
+  MAX_OPEN_MARKET_BUY_OFFERS_PER_CENTER,
   type MarketPurchaseQuote,
   type MarketStorageStock,
 } from '../types/exportImportMarket';
@@ -21,10 +23,27 @@ export interface ExportImportOffer {
   remainingQuantity: number;
   isOwnOffer: boolean;
   importTariffPercent: number;
+  expiresWorldDate: string;
+}
+
+export interface ExportImportBuyOffer {
+  id: string;
+  buyerCenterId: string;
+  buyerCityId: string;
+  buyerCityName: string;
+  productId: string;
+  remainingQuantity: number;
+  maxUnitPriceIncludingTaxes: number;
+  maxBuyerWorkPointsPerUnit: number;
+  isOwnOffer: boolean;
+  buyerImportTariffPercent: number;
+  expiresWorldDate: string;
 }
 
 export interface ExportImportMarketData {
   offers: ExportImportOffer[];
+  buyOffers: ExportImportBuyOffer[];
+  ownedOpenBuyOfferCount: number;
   availableStock: { productId: string; quantity: number }[];
   stockSources: { productId: string; sources: MarketStorageStock[] }[];
   estimatedUnitCosts: { productId: string; unitCost: number | null }[];
@@ -44,9 +63,17 @@ interface ExportImportPanelProps {
   message: string;
   onFilterChange: (productId: string) => void;
   onCreateOffer: (offer: { productId: string; quantity: number; unitPrice: number }) => void;
+  onCreateBuyOffer: (offer: {
+    productId: string;
+    quantity: number;
+    maxUnitPriceIncludingTaxes: number;
+    maxBuyerWorkPointsPerUnit: number;
+  }) => void;
   onQuoteOffer: (offerId: string, quantity: number) => Promise<MarketPurchaseQuote>;
   onCancelOffer: (sellerCenterId: string, offerId: string) => void;
+  onCancelBuyOffer: (buyerCenterId: string, offerId: string) => void;
   onBuyOffer: (offerId: string, quantity: number) => void;
+  onFulfillBuyOffer: (offerId: string, quantity: number, unitPrice: number) => void;
   onClose: () => void;
 }
 
@@ -96,9 +123,12 @@ export default function ExportImportPanel({
   message,
   onFilterChange,
   onCreateOffer,
+  onCreateBuyOffer,
   onQuoteOffer,
   onCancelOffer,
+  onCancelBuyOffer,
   onBuyOffer,
+  onFulfillBuyOffer,
   onClose,
 }: ExportImportPanelProps) {
   const availableByProduct = useMemo(
@@ -120,7 +150,14 @@ export default function ExportImportPanel({
   const [newProductId, setNewProductId] = useState('');
   const [quantity, setQuantity] = useState('1');
   const [unitPrice, setUnitPrice] = useState('1');
+  const [activeTab, setActiveTab] = useState<'sales' | 'purchases'>('sales');
+  const [buyProductId, setBuyProductId] = useState('');
+  const [buyQuantity, setBuyQuantity] = useState('1');
+  const [buyMaxUnitPrice, setBuyMaxUnitPrice] = useState('1');
+  const [buyMaxWorkPointsPerUnit, setBuyMaxWorkPointsPerUnit] = useState('1000');
   const [purchaseQuantities, setPurchaseQuantities] = useState<Record<string, string>>({});
+  const [fulfillmentQuantities, setFulfillmentQuantities] = useState<Record<string, string>>({});
+  const [fulfillmentPrices, setFulfillmentPrices] = useState<Record<string, string>>({});
   const [offerQuotes, setOfferQuotes] = useState<Record<string, OfferQuoteState>>({});
   const offerQuotesRef = useRef(offerQuotes);
   const [search, setSearch] = useState('');
@@ -142,6 +179,24 @@ export default function ExportImportPanel({
       : null;
   const estimatedUnitCost = estimatedUnitCosts.get(newProductId) ?? null;
   const exportTariffPercent = exportTariffs.get(newProductId) ?? 0;
+  const selectedBuyQuantity = Number(buyQuantity);
+  const parsedBuyMaxUnitPrice = Number(buyMaxUnitPrice);
+  const parsedBuyMaxWorkPointsPerUnit = Number(buyMaxWorkPointsPerUnit);
+  const canCreateBuy =
+    isOwner &&
+    data !== null &&
+    (data?.ownedOpenBuyOfferCount ?? 0) < MAX_OPEN_MARKET_BUY_OFFERS_PER_CENTER &&
+    PRODUCTS.some((product) => product.id === buyProductId) &&
+    Number.isSafeInteger(selectedBuyQuantity) &&
+    selectedBuyQuantity > 0 &&
+    isCurrencyAmount(parsedBuyMaxUnitPrice) &&
+    parsedBuyMaxUnitPrice >= 0.01 &&
+    parsedBuyMaxUnitPrice <= MAX_WAREHOUSE_PRICE &&
+    Number.isFinite(parsedBuyMaxWorkPointsPerUnit) &&
+    parsedBuyMaxWorkPointsPerUnit >= 0 &&
+    parsedBuyMaxWorkPointsPerUnit <= 1_000_000_000_000 &&
+    Math.abs(parsedBuyMaxWorkPointsPerUnit * 10_000 -
+      Math.round(parsedBuyMaxWorkPointsPerUnit * 10_000)) <= 1e-7;
   const estimatedTotalProductCost =
     estimatedUnitCost !== null && hasValidSelectedQuantity
       ? roundCurrency(estimatedUnitCost * selectedQuantity)
@@ -172,6 +227,7 @@ export default function ExportImportPanel({
   });
   const chosenProduct = PRODUCTS.find((product) => product.id === newProductId);
   const marketOffers = data?.offers ?? [];
+  const buyOffers = data?.buyOffers ?? [];
   const quoteRequests = useMemo(
     () =>
       isOwner
@@ -309,7 +365,28 @@ export default function ExportImportPanel({
       {error && <p className="warehouse-error" role="alert">{error}</p>}
       {message && <p className="warehouse-success" role="status">{message}</p>}
 
-      {isOwner && (
+      <div className="market-offer-tabs" role="tablist" aria-label="Tipo de oferta">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'sales'}
+          className="accounting-view-button"
+          onClick={() => setActiveTab('sales')}
+        >
+          Ofertas de venda
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'purchases'}
+          className="accounting-view-button"
+          onClick={() => setActiveTab('purchases')}
+        >
+          Ofertas de compra
+        </button>
+      </div>
+
+      {isOwner && activeTab === 'sales' && (
         <form
           className="market-create-form"
           onSubmit={(event) => {
@@ -395,6 +472,85 @@ export default function ExportImportPanel({
         </form>
       )}
 
+      {isOwner && activeTab === 'purchases' && (
+        <form
+          className="market-create-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (canCreateBuy) {
+              onCreateBuyOffer({
+                productId: buyProductId,
+                quantity: selectedBuyQuantity,
+                maxUnitPriceIncludingTaxes: parsedBuyMaxUnitPrice,
+                maxBuyerWorkPointsPerUnit: parsedBuyMaxWorkPointsPerUnit,
+              });
+            }
+          }}
+        >
+          <h2>Publicar oferta de compra</h2>
+          <small>
+            Ordens abertas neste Centro: {data?.ownedOpenBuyOfferCount ?? 0} /{' '}
+            {MAX_OPEN_MARKET_BUY_OFFERS_PER_CENTER}. A ordem não reserva dinheiro nem Work Points.
+          </small>
+          <label>
+            Produto desejado
+            <select
+              value={buyProductId}
+              onChange={(event) => setBuyProductId(event.target.value)}
+              disabled={isBusy}
+            >
+              <option value="">Selecione um produto</option>
+              {PRODUCTS.map((product) => (
+                <option key={product.id} value={product.id}>{product.name}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Quantidade desejada
+            <input
+              type="number"
+              min={1}
+              max={1_000_000}
+              step={1}
+              value={buyQuantity}
+              onChange={(event) => setBuyQuantity(event.target.value)}
+              disabled={isBusy}
+            />
+          </label>
+          <label>
+            Preço máximo por unidade, incluindo impostos (C$)
+            <input
+              type="number"
+              min={0.01}
+              max={MAX_WAREHOUSE_PRICE}
+              step={0.01}
+              value={buyMaxUnitPrice}
+              onChange={(event) => setBuyMaxUnitPrice(event.target.value)}
+              disabled={isBusy}
+            />
+          </label>
+          <label>
+            Work Points máximos do comprador por unidade
+            <input
+              type="number"
+              min={0}
+              max={1_000_000_000_000}
+              step={0.01}
+              value={buyMaxWorkPointsPerUnit}
+              onChange={(event) => setBuyMaxWorkPointsPerUnit(event.target.value)}
+              disabled={isBusy}
+            />
+          </label>
+          <button type="submit" className="accounting-view-button" disabled={!canCreateBuy || isBusy}>
+            {isBusy ? 'Processando…' : 'Publicar oferta de compra'}
+          </button>
+          <small>
+            O vendedor atenderá a ordem manualmente, podendo aceitar uma quantidade parcial e definir
+            o preço por unidade. A ordem expira após dez anos de jogo.
+          </small>
+        </form>
+      )}
+
       <div className="market-offer-filters">
         <label>
           Buscar produto
@@ -417,7 +573,7 @@ export default function ExportImportPanel({
       </div>
       {isLoading && <p role="status">Carregando ofertas…</p>}
 
-      <section className="market-offer-section">
+      {activeTab === 'sales' && <section className="market-offer-section">
         <h2>Ofertas do mercado</h2>
         {marketOffers.length === 0 && !isLoading ? (
           <p>Nenhuma oferta disponível para este filtro.</p>
@@ -463,6 +619,7 @@ export default function ExportImportPanel({
                     {number.format(offer.remainingQuantity)} disponíveis · C$ {money.format(offer.unitPrice)} / unidade
                   </span>
                   <span>Cidade da oferta: {offer.sellerCityName}</span>
+                  <small>Expira em {offer.expiresWorldDate} (tempo do jogo).</small>
                   {displayedTradeAmounts && (
                     <small>
                       Produto: C$ {money.format(displayedTradeAmounts.subtotal)} · Tarifa de importação
@@ -551,7 +708,162 @@ export default function ExportImportPanel({
             })}
           </div>
         )}
-      </section>
+      </section>}
+
+      {activeTab === 'purchases' && (
+        <section className="market-offer-section">
+          <h2>Ofertas de compra do mercado</h2>
+          {buyOffers.length === 0 && !isLoading ? (
+            <p>Nenhuma oferta de compra disponível para este filtro.</p>
+          ) : (
+            <div className="market-offer-list">
+              {buyOffers.map((offer) => {
+                const product = PRODUCTS.find((item) => item.id === offer.productId);
+                const fulfillQuantity = Number(fulfillmentQuantities[offer.id] ?? '1');
+                const available = availableByProduct.get(offer.productId) ?? 0;
+                const importRate = offer.buyerImportTariffPercent;
+                const suggestedUnitPrice =
+                  Math.max(0.01, Math.floor(
+                    (offer.maxUnitPriceIncludingTaxes / (1 + importRate / 100)) * 100,
+                  ) / 100);
+                const fulfillPrice = Number(
+                  fulfillmentPrices[offer.id] ?? String(suggestedUnitPrice),
+                );
+                const validFulfillQuantity =
+                  Number.isSafeInteger(fulfillQuantity) &&
+                  fulfillQuantity > 0 &&
+                  fulfillQuantity <= offer.remainingQuantity &&
+                  fulfillQuantity <= available;
+                const fulfillmentAmounts =
+                  validFulfillQuantity &&
+                  isCurrencyAmount(fulfillPrice) &&
+                  fulfillPrice >= 0.01 &&
+                  fulfillPrice <= MAX_WAREHOUSE_PRICE
+                    ? getMarketTradeAmounts({
+                        quantity: fulfillQuantity,
+                        unitPrice: fulfillPrice,
+                        exportTariffPercent: exportTariffs.get(offer.productId) ?? 0,
+                        importTariffPercent: importRate,
+                        isCrossCity: building.cityId !== offer.buyerCityId,
+                      })
+                    : null;
+                const withinBuyerLimit =
+                  fulfillmentAmounts !== null &&
+                  isMarketBuyOfferPriceWithinLimit(
+                    fulfillmentAmounts.buyerTotal,
+                    fulfillQuantity,
+                    offer.maxUnitPriceIncludingTaxes,
+                  );
+                const canFulfillOffer =
+                  isOwner &&
+                  canMarketOfferBePurchased(
+                    offer.isOwnOffer,
+                    offer.buyerCityId,
+                    building.cityId,
+                  ) &&
+                  validFulfillQuantity &&
+                  fulfillmentAmounts !== null &&
+                  withinBuyerLimit;
+                return (
+                  <article className="market-offer-card" key={offer.id}>
+                    <strong>{product?.name ?? offer.productId}</strong>
+                    {offer.isOwnOffer && <span>Sua oferta de compra</span>}
+                    <span>
+                      {number.format(offer.remainingQuantity)} desejadas · máximo C${' '}
+                      {money.format(offer.maxUnitPriceIncludingTaxes)} por unidade, já com impostos
+                    </span>
+                    <span>Cidade compradora: {offer.buyerCityName}</span>
+                    <span>
+                      Limite de transporte do comprador: {number.format(offer.maxBuyerWorkPointsPerUnit)}{' '}
+                      Work Points por unidade · tarifa de importação atual: {number.format(importRate)}%
+                    </span>
+                    <small>Expira em {offer.expiresWorldDate} (tempo do jogo).</small>
+                    {offer.isOwnOffer && (
+                      <button
+                        type="button"
+                        className="accounting-view-button"
+                        disabled={isBusy}
+                        onClick={() => onCancelBuyOffer(offer.buyerCenterId, offer.id)}
+                      >
+                        Cancelar oferta de compra
+                      </button>
+                    )}
+                    {isOwner && canMarketOfferBePurchased(
+                      offer.isOwnOffer,
+                      offer.buyerCityId,
+                      building.cityId,
+                    ) && (
+                      <div className="market-buy-controls">
+                        <label>
+                          Quantidade a atender (disponível: {number.format(available)})
+                          <input
+                            type="number"
+                            min={1}
+                            max={Math.min(offer.remainingQuantity, available)}
+                            step={1}
+                            value={fulfillmentQuantities[offer.id] ?? '1'}
+                            onChange={(event) =>
+                              setFulfillmentQuantities((current) => ({
+                                ...current,
+                                [offer.id]: event.target.value,
+                              }))
+                            }
+                            disabled={isBusy}
+                          />
+                        </label>
+                        <label>
+                          Seu preço por unidade (C$)
+                          <input
+                            type="number"
+                            min={0.01}
+                            max={MAX_WAREHOUSE_PRICE}
+                            step={0.01}
+                            value={fulfillmentPrices[offer.id] ?? String(suggestedUnitPrice)}
+                            onChange={(event) =>
+                              setFulfillmentPrices((current) => ({
+                                ...current,
+                                [offer.id]: event.target.value,
+                              }))
+                            }
+                            disabled={isBusy}
+                          />
+                        </label>
+                        {fulfillmentAmounts && (
+                          <small>
+                            Total do comprador com importação: C$ {money.format(fulfillmentAmounts.buyerTotal)}{' '}
+                            (limite: C$ {money.format(
+                              roundCurrency(offer.maxUnitPriceIncludingTaxes * fulfillQuantity),
+                            )}) · valor líquido do vendedor: C$ {money.format(fulfillmentAmounts.sellerNet)}.
+                          </small>
+                        )}
+                        {!withinBuyerLimit && fulfillmentAmounts && (
+                          <small>O preço excede o limite total desta ordem, incluindo a importação.</small>
+                        )}
+                        {!canFulfillOffer && available <= 0 && (
+                          <small>Não há estoque vendável deste produto na cidade do Centro.</small>
+                        )}
+                        <button
+                          type="button"
+                          className="accounting-view-button"
+                          disabled={isBusy || !canFulfillOffer}
+                          onClick={() =>
+                            onFulfillBuyOffer(offer.id, fulfillQuantity, fulfillPrice)
+                          }
+                        >
+                          Atender oferta
+                        </button>
+                      </div>
+                    )}
+                    {offer.isOwnOffer && offer.buyerCityId === building.cityId && (
+                      <small>Para atender sua própria ordem, use um Centro seu em outra cidade.</small>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
     </section>
   );
 }

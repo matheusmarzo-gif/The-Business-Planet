@@ -625,12 +625,45 @@ CREATE TABLE IF NOT EXISTS export_import_offers (
   status TEXT NOT NULL DEFAULT 'open'
     CHECK (status IN ('open', 'cancelled', 'filled')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+  expires_world_time TIMESTAMPTZ NOT NULL,
   CHECK (remaining_quantity <= quantity)
 );
+ALTER TABLE export_import_offers
+  ADD COLUMN IF NOT EXISTS expires_world_time TIMESTAMPTZ;
 
 CREATE INDEX IF NOT EXISTS export_import_offers_open_by_product
   ON export_import_offers (product_id, created_at)
   WHERE status = 'open' AND remaining_quantity > 0;
+CREATE INDEX IF NOT EXISTS export_import_offers_open_by_expiry
+  ON export_import_offers (expires_world_time)
+  WHERE status = 'open';
+
+CREATE TABLE IF NOT EXISTS export_import_buy_offers (
+  id UUID PRIMARY KEY,
+  buyer_center_id UUID NOT NULL REFERENCES all_buildings (id) ON DELETE CASCADE,
+  product_id TEXT NOT NULL,
+  quantity INTEGER NOT NULL CHECK (quantity > 0),
+  remaining_quantity INTEGER NOT NULL CHECK (remaining_quantity >= 0),
+  max_unit_price_including_taxes NUMERIC(12, 2) NOT NULL
+    CHECK (max_unit_price_including_taxes > 0),
+  max_buyer_work_points_per_unit NUMERIC(20, 4) NOT NULL
+    CHECK (max_buyer_work_points_per_unit >= 0),
+  status TEXT NOT NULL DEFAULT 'open'
+    CHECK (status IN ('open', 'cancelled', 'filled')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+  expires_world_time TIMESTAMPTZ NOT NULL,
+  CHECK (remaining_quantity <= quantity)
+);
+
+CREATE INDEX IF NOT EXISTS export_import_buy_offers_open_by_product
+  ON export_import_buy_offers (product_id, created_at)
+  WHERE status = 'open' AND remaining_quantity > 0;
+CREATE INDEX IF NOT EXISTS export_import_buy_offers_open_by_buyer
+  ON export_import_buy_offers (buyer_center_id, created_at)
+  WHERE status = 'open';
+CREATE INDEX IF NOT EXISTS export_import_buy_offers_open_by_expiry
+  ON export_import_buy_offers (expires_world_time)
+  WHERE status = 'open';
 
 CREATE TABLE IF NOT EXISTS export_import_offer_reservations (
   offer_id UUID NOT NULL REFERENCES export_import_offers (id) ON DELETE CASCADE,
@@ -652,6 +685,7 @@ CREATE TABLE IF NOT EXISTS export_import_center_work_points (
 CREATE TABLE IF NOT EXISTS export_import_trades (
   id UUID PRIMARY KEY,
   offer_id UUID REFERENCES export_import_offers (id) ON DELETE SET NULL,
+  buy_offer_id UUID REFERENCES export_import_buy_offers (id) ON DELETE SET NULL,
   seller_center_id UUID REFERENCES all_buildings (id) ON DELETE SET NULL,
   buyer_center_id UUID REFERENCES all_buildings (id) ON DELETE SET NULL,
   destination_building_id UUID REFERENCES all_buildings (id) ON DELETE SET NULL,
@@ -664,9 +698,14 @@ CREATE TABLE IF NOT EXISTS export_import_trades (
   buyer_transport_work_points NUMERIC(20, 4) NOT NULL CHECK (buyer_transport_work_points >= 0),
   created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );
+ALTER TABLE export_import_trades
+  ADD COLUMN IF NOT EXISTS buy_offer_id UUID
+    REFERENCES export_import_buy_offers (id) ON DELETE SET NULL;
 
 CREATE INDEX IF NOT EXISTS export_import_trades_by_offer
   ON export_import_trades (offer_id, created_at);
+CREATE INDEX IF NOT EXISTS export_import_trades_by_buy_offer
+  ON export_import_trades (buy_offer_id, created_at);
 
 CREATE TABLE IF NOT EXISTS building_footprint_catalog (
   building_type TEXT PRIMARY KEY,

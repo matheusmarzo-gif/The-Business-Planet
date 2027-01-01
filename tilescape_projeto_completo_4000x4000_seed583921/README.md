@@ -1001,7 +1001,7 @@ publica ofertas com preço unitário e quantidade; a oferta reserva os produtos
 nos depósitos mais próximos, respeita o estoque mínimo desejável dos armazéns
 e silos e pode ser cancelada para liberar o que ainda não foi vendido. As
 ofertas abertas ficam visíveis a todos os Centros do jogo e aceitam compras
-parciais.
+parciais. As ofertas de venda vencem após dez anos de jogo.
 
 O formulário mostra o custo unitário estimado do produto (e o total para a
 quantidade escolhida) e estima os Work Points de transporte usando os depósitos
@@ -1011,6 +1011,16 @@ do próprio jogador também aparecem em **Ofertas do mercado** e podem ser
 canceladas por ali. O vendedor pode comprar a própria oferta usando um Centro
 localizado em outra cidade, mas não pode comprá-la usando um Centro da mesma
 cidade.
+
+O painel possui também a guia **Ofertas de compra**. Cada Centro pode manter
+até quatro ordens abertas, indicando produto, quantidade desejada, preço máximo
+por unidade já com impostos e limite de Work Points do comprador por unidade.
+O dinheiro e o estoque não são reservados ao publicar. Um vendedor atende a
+ordem manualmente, escolhendo a quantidade (inclusive parcial) e o preço por
+unidade; o servidor valida o preço final com a tarifa de importação vigente, o
+limite de Work Points do comprador, o estoque e a capacidade do depósito de
+destino. Ordens de compra e ofertas de venda expiram após dez anos do relógio
+do jogo.
 
 Ao publicar, o vendedor vê a tarifa de exportação estimada para uma compra entre
 cidades. Na lista do mercado, a cidade da oferta, a tarifa de importação e o

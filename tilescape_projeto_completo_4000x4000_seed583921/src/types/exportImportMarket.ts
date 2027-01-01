@@ -5,6 +5,7 @@ import type { ResidenceType } from './residence.js';
 
 export const MAX_IMPORT_EXPORT_TARIFF_PERCENT = 30;
 export const DEFAULT_IMPORT_EXPORT_TARIFF_PERCENT = 10;
+export const MAX_OPEN_MARKET_BUY_OFFERS_PER_CENTER = 4;
 
 export interface ProductImportExportTariff {
   exportPercent: number;
@@ -205,4 +206,35 @@ export function getMarketBuyerCashCost(
   return isSellerAlsoBuyer
     ? roundCurrency(amounts.buyerTotal - amounts.sellerNet)
     : amounts.buyerTotal;
+}
+
+export function isMarketBuyOfferPriceWithinLimit(
+  buyerTotal: number,
+  quantity: number,
+  maximumBuyerUnitPrice: number,
+): boolean {
+  return (
+    Number.isFinite(buyerTotal) &&
+    Number.isSafeInteger(quantity) &&
+    quantity > 0 &&
+    Number.isFinite(maximumBuyerUnitPrice) &&
+    maximumBuyerUnitPrice > 0 &&
+    buyerTotal <= roundCurrency(quantity * maximumBuyerUnitPrice)
+  );
+}
+
+export function isMarketBuyOfferWorkPointsWithinLimit(
+  buyerWorkPoints: number,
+  quantity: number,
+  maximumBuyerWorkPointsPerUnit: number,
+): boolean {
+  return (
+    Number.isFinite(buyerWorkPoints) &&
+    buyerWorkPoints >= 0 &&
+    Number.isSafeInteger(quantity) &&
+    quantity > 0 &&
+    Number.isFinite(maximumBuyerWorkPointsPerUnit) &&
+    maximumBuyerWorkPointsPerUnit >= 0 &&
+    buyerWorkPoints <= quantity * maximumBuyerWorkPointsPerUnit + 1e-8
+  );
 }

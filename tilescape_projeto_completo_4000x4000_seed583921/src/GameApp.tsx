@@ -549,6 +549,21 @@ async function cityRequest<T>(
           error = 'Não há estoque vendável suficiente nos depósitos desta cidade; o mínimo desejável é preservado.';
         } else if (body.error === 'invalid_export_import_offer') {
           error = 'Informe um produto, uma quantidade inteira disponível e um preço válido, de C$ 0,01 a C$ 1.000.000.';
+        } else if (body.error === 'invalid_export_import_buy_offer') {
+          error = 'Informe produto, quantidade, preço máximo com impostos e limite válido de Work Points por unidade.';
+        } else if (body.error === 'invalid_export_import_buy_offer_fulfillment') {
+          error = 'Informe uma quantidade e um preço por unidade válidos para atender a ordem.';
+        } else if (body.error === 'export_import_buy_offer_limit') {
+          error = 'Este Centro já possui quatro ofertas de compra abertas.';
+        } else if (body.error === 'export_import_buy_offer_price_limit') {
+          error = 'O preço total, incluindo a tarifa de importação atual, ultrapassa o limite da oferta.';
+        } else if (body.error === 'export_import_buy_offer_work_points_limit') {
+          error = 'O transporte do comprador ultrapassa o limite de Work Points por unidade desta oferta.';
+        } else if (
+          body.error === 'export_import_buy_offer_not_found' ||
+          body.error === 'export_import_buy_offer_not_open'
+        ) {
+          error = 'Esta oferta de compra não está mais disponível.';
         } else if (body.error === 'export_import_offer_not_open') {
           error = 'Esta oferta não está mais disponível.';
         } else if (body.error === 'export_import_quantity_exceeded') {
@@ -561,13 +576,16 @@ async function cityRequest<T>(
           error = 'O Centro vendedor ou comprador não tem Work Points disponíveis suficientes hoje.';
         } else if (body.error === 'export_import_reserved_stock_unavailable') {
           error = 'O estoque reservado mudou ou se deteriorou; atualize o mercado e tente novamente.';
+        } else if (body.error === 'export_import_sellable_stock_unavailable') {
+          error = 'Não há estoque vendável suficiente na cidade do Centro para atender esta oferta.';
         } else if (body.error === 'invalid_import_export_tariffs') {
           error = 'As tarifas por produto devem ficar entre 0% e 30%.';
         } else if (
           body.error === 'import_export_tariffs_unavailable' ||
           body.error === 'export_import_market_unavailable' ||
           body.error === 'export_import_offer_unavailable' ||
-          body.error === 'export_import_purchase_unavailable'
+          body.error === 'export_import_purchase_unavailable' ||
+          body.error === 'export_import_buy_offer_unavailable'
         ) {
           error = 'Não foi possível concluir a operação de comércio internacional. Tente novamente.';
         } else if (body.error === 'invalid_work_settings') {
@@ -3034,6 +3052,32 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     }
   };
 
+  const createExportImportBuyOffer = async (offer: {
+    productId: string;
+    quantity: number;
+    maxUnitPriceIncludingTaxes: number;
+    maxBuyerWorkPointsPerUnit: number;
+  }) => {
+    if (!selectedResidenceKey) return;
+    setExportImportBusy(true);
+    setExportImportError('');
+    setExportImportMessage('');
+    try {
+      await cityRequest(
+        `/api/residential-buildings/${selectedResidenceKey}/export-import/buy-offers`,
+        { method: 'POST', body: JSON.stringify(offer) },
+      );
+      setExportImportMessage('Oferta de compra publicada; o pagamento ocorre somente quando ela for atendida.');
+      await refreshExportImportMarket(selectedResidenceKey, exportImportProductId);
+    } catch (error) {
+      setExportImportError(
+        error instanceof Error ? error.message : 'Não foi possível publicar a oferta de compra.',
+      );
+    } finally {
+      setExportImportBusy(false);
+    }
+  };
+
   const cancelExportImportOffer = async (sellerCenterId: string, offerId: string) => {
     if (!selectedResidenceKey) return;
     setExportImportBusy(true);
@@ -3049,6 +3093,27 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       await refreshLocalResources();
     } catch (error) {
       setExportImportError(error instanceof Error ? error.message : 'Não foi possível cancelar a oferta.');
+    } finally {
+      setExportImportBusy(false);
+    }
+  };
+
+  const cancelExportImportBuyOffer = async (buyerCenterId: string, offerId: string) => {
+    if (!selectedResidenceKey) return;
+    setExportImportBusy(true);
+    setExportImportError('');
+    setExportImportMessage('');
+    try {
+      await cityRequest(
+        `/api/residential-buildings/${buyerCenterId}/export-import/buy-offers/${offerId}`,
+        { method: 'DELETE' },
+      );
+      setExportImportMessage('Oferta de compra cancelada.');
+      await refreshExportImportMarket(selectedResidenceKey, exportImportProductId);
+    } catch (error) {
+      setExportImportError(
+        error instanceof Error ? error.message : 'Não foi possível cancelar a oferta de compra.',
+      );
     } finally {
       setExportImportBusy(false);
     }
@@ -3089,6 +3154,41 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       setBalance(wallet.balance);
     } catch (error) {
       setExportImportError(error instanceof Error ? error.message : 'Não foi possível concluir a compra.');
+    } finally {
+      setExportImportBusy(false);
+    }
+  };
+
+  const fulfillExportImportBuyOffer = async (
+    offerId: string,
+    quantity: number,
+    unitPrice: number,
+  ) => {
+    if (!selectedResidenceKey) return;
+    setExportImportBusy(true);
+    setExportImportError('');
+    setExportImportMessage('');
+    try {
+      const result = await cityRequest<{
+        quantity: number;
+        buyerTotal: number;
+        sellerNet: number;
+        destinationName: string;
+      }>(
+        `/api/residential-buildings/${selectedResidenceKey}/export-import/buy-offers/${offerId}/fulfill`,
+        { method: 'POST', body: JSON.stringify({ quantity, unitPrice }) },
+      );
+      setExportImportMessage(
+        `Oferta atendida: ${result.quantity} unidade(s) entregues em ${result.destinationName}; valor líquido recebido C$ ${result.sellerNet.toFixed(2)}.`,
+      );
+      await refreshExportImportMarket(selectedResidenceKey, exportImportProductId);
+      await refreshLocalResources();
+      const wallet = await cityRequest<{ balance: number }>('/api/wallet');
+      setBalance(wallet.balance);
+    } catch (error) {
+      setExportImportError(
+        error instanceof Error ? error.message : 'Não foi possível atender a oferta de compra.',
+      );
     } finally {
       setExportImportBusy(false);
     }
@@ -5191,11 +5291,18 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
               message={exportImportMessage}
               onFilterChange={setExportImportProductId}
               onCreateOffer={(offer) => void createExportImportOffer(offer)}
+              onCreateBuyOffer={(offer) => void createExportImportBuyOffer(offer)}
               onQuoteOffer={quoteExportImportOffer}
               onCancelOffer={(sellerCenterId, offerId) =>
                 void cancelExportImportOffer(sellerCenterId, offerId)
               }
+              onCancelBuyOffer={(buyerCenterId, offerId) =>
+                void cancelExportImportBuyOffer(buyerCenterId, offerId)
+              }
               onBuyOffer={(offerId, quantity) => void buyExportImportOffer(offerId, quantity)}
+              onFulfillBuyOffer={(offerId, quantity, unitPrice) =>
+                void fulfillExportImportBuyOffer(offerId, quantity, unitPrice)
+              }
               onClose={() => setIsExportImportOpen(false)}
             />
           )}

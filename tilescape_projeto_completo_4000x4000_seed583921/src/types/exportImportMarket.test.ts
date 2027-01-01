@@ -7,6 +7,8 @@ import {
   getMarketTradeAmounts,
   getMarketTransportWorkPoints,
   getReservedMarketSpoilage,
+  isMarketBuyOfferPriceWithinLimit,
+  isMarketBuyOfferWorkPointsWithinLimit,
   parseImportExportTariffs,
   planMarketStockReservation,
 } from './exportImportMarket';
@@ -122,8 +124,23 @@ test('buying your own offer charges only the net cash lost to tariffs', () => {
     importTariffPercent: 20,
     isCrossCity: true,
   });
+
   assert.equal(getMarketBuyerCashCost(amounts, true), 37.5);
   assert.equal(getMarketBuyerCashCost(amounts, false), 150);
+});
+
+test('buy offers cap the buyer total including tariffs and buyer transport per unit', () => {
+  const amounts = getMarketTradeAmounts({
+    quantity: 10,
+    unitPrice: 12.5,
+    exportTariffPercent: 10,
+    importTariffPercent: 20,
+    isCrossCity: true,
+  });
+  assert.equal(isMarketBuyOfferPriceWithinLimit(amounts.buyerTotal, 10, 15), true);
+  assert.equal(isMarketBuyOfferPriceWithinLimit(amounts.buyerTotal, 10, 14.99), false);
+  assert.equal(isMarketBuyOfferWorkPointsWithinLimit(20, 10, 2), true);
+  assert.equal(isMarketBuyOfferWorkPointsWithinLimit(20.1, 10, 2), false);
 });
 
 test('a player can buy their own offer only from another city', () => {

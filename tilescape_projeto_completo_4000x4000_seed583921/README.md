@@ -878,8 +878,13 @@ cada jogador com residências concluídas e vagas pode receber até 4 imigrantes
 pessoais por dia de jogo, alocados apenas em suas próprias residências elegíveis.
 O limite é de 100 imigrantes efetivamente acomodados por jogador, global entre
 cidades; a contagem aparece em **Contábil → Resumo** e não se mistura à
-imigração municipal. A população
-da cidade é a soma dos ocupantes das suas residências, e o bem-estar municipal é
+imigração municipal. Na Prefeitura, **Ofertas de Emprego** conta somente vagas
+cujo requisito de técnica seja igual ou inferior à média da força de trabalho
+ativa da cidade. Essa média é ponderada pela quantidade de moradores ativos
+(empregados ou não, inclusive moradores extraordinários); dependentes são
+excluídos. Os trabalhadores temporários disponíveis usam a mesma técnica média.
+A Festa Local também exige vagas que atendam a esse critério. A população da
+cidade é a soma dos ocupantes das suas residências, e o bem-estar municipal é
 a média do bem-estar das residências ponderada pelo número de moradores. Todo dia às 00:00 do
 relógio do jogo, o aluguel por pessoa é multiplicado pelos moradores e creditado
 ao dono da residência. No dia 7 de cada mês, às 03:00, os moradores podem ser

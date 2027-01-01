@@ -239,6 +239,13 @@ vaga; a cota persistente é de 100 pessoas realmente acomodadas por jogador e é
 exibida em Contábil → Resumo. Contas municipais técnicas não recebem imigração
 pessoal. O crescimento natural continua adicionando dependentes. A transferência
 de emigrantes para cidades vizinhas continua usando seus critérios de destino.
+A técnica média da cidade é ponderada pela quantidade de moradores ativos
+(empregados ou desempregados, inclusive moradores extraordinários), usando a
+técnica derivada do bem-estar da residência; dependentes são excluídos. O pool
+de trabalhadores temporários herda essa mesma média. A Prefeitura conta somente
+ofertas de emprego cujo requisito de técnica seja igual ou inferior à média da
+cidade; a Festa Local usa a mesma contagem de vagas elegíveis para validar a
+chegada diária.
 A alteração do aluguel é validada pelo servidor: se o aluguel atual for igual ou
 superior à média dos aluguéis das residências concluídas da cidade, um aumento
 não pode exceder duas vezes o aluguel atual. A gravação do aluguel, da nova

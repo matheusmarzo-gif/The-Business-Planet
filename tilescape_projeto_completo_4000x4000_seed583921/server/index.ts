@@ -4191,46 +4191,12 @@ interface TemporaryWorkerPool {
   eligiblePlayerIds: Set<string>;
 }
 
-async function getTemporaryWorkerPools(
+async function getCityActiveWorkerAverages(
   client: PoolClient,
   cityIds: readonly string[],
-  knownPatrimonies?: ReadonlyMap<string, number>,
-): Promise<Map<string, TemporaryWorkerPool>> {
+): Promise<Map<string, ReturnType<typeof getTemporaryWorkerAverages>>> {
   const uniqueCityIds = [...new Set(cityIds)];
-  const pools = new Map<string, TemporaryWorkerPool>();
-  if (uniqueCityIds.length === 0) return pools;
-
-  const { rows: owners } = await client.query<{ city_id: string; user_id: string }>(
-    `SELECT DISTINCT building.city_id, building.created_by AS user_id
-     FROM all_buildings building
-     LEFT JOIN municipality_accounts municipal
-       ON municipal.account_id = building.created_by
-     WHERE building.city_id = ANY($1::uuid[])
-       AND municipal.account_id IS NULL`,
-    [uniqueCityIds],
-  );
-  const ownerIds = [...new Set(owners.map((owner) => owner.user_id))];
-  const missingPatrimonyIds = knownPatrimonies
-    ? ownerIds.filter((ownerId) => !knownPatrimonies.has(ownerId))
-    : ownerIds;
-  const calculatedPatrimonies = missingPatrimonyIds.length > 0
-    ? await getPlayerTotalPatrimonies(client, missingPatrimonyIds)
-    : new Map<string, number>();
-  const patrimonyOf = (ownerId: string): number => {
-    const patrimony = knownPatrimonies?.get(ownerId) ??
-      calculatedPatrimonies.get(ownerId);
-    if (patrimony === undefined) {
-      throw new Error(`O patrimônio total do jogador ${ownerId} não foi calculado.`);
-    }
-    return patrimony;
-  };
-  const eligiblePlayerIdsByCity = new Map<string, Set<string>>();
-  for (const owner of owners) {
-    if (!isEligibleForTemporaryWorkers(patrimonyOf(owner.user_id))) continue;
-    const eligible = eligiblePlayerIdsByCity.get(owner.city_id) ?? new Set<string>();
-    eligible.add(owner.user_id);
-    eligiblePlayerIdsByCity.set(owner.city_id, eligible);
-  }
+  if (uniqueCityIds.length === 0) return new Map();
 
   const { rows: activeProfiles } = await client.query<{
     city_id: string;
@@ -4274,6 +4240,58 @@ async function getTemporaryWorkerPools(
     profilesByCity.set(profile.city_id, profiles);
   }
 
+  return new Map(uniqueCityIds.map((cityId) => [
+    cityId,
+    getTemporaryWorkerAverages(profilesByCity.get(cityId) ?? []),
+  ]));
+}
+
+async function getTemporaryWorkerPools(
+  client: PoolClient,
+  cityIds: readonly string[],
+  knownPatrimonies?: ReadonlyMap<string, number>,
+): Promise<Map<string, TemporaryWorkerPool>> {
+  const uniqueCityIds = [...new Set(cityIds)];
+  const pools = new Map<string, TemporaryWorkerPool>();
+  if (uniqueCityIds.length === 0) return pools;
+
+  const { rows: owners } = await client.query<{ city_id: string; user_id: string }>(
+    `SELECT DISTINCT building.city_id, building.created_by AS user_id
+     FROM all_buildings building
+     LEFT JOIN municipality_accounts municipal
+       ON municipal.account_id = building.created_by
+     WHERE building.city_id = ANY($1::uuid[])
+       AND municipal.account_id IS NULL`,
+    [uniqueCityIds],
+  );
+  const ownerIds = [...new Set(owners.map((owner) => owner.user_id))];
+  const missingPatrimonyIds = knownPatrimonies
+    ? ownerIds.filter((ownerId) => !knownPatrimonies.has(ownerId))
+    : ownerIds;
+  const calculatedPatrimonies = missingPatrimonyIds.length > 0
+    ? await getPlayerTotalPatrimonies(client, missingPatrimonyIds)
+    : new Map<string, number>();
+  const patrimonyOf = (ownerId: string): number => {
+    const patrimony = knownPatrimonies?.get(ownerId) ??
+      calculatedPatrimonies.get(ownerId);
+    if (patrimony === undefined) {
+      throw new Error(`O patrimônio total do jogador ${ownerId} não foi calculado.`);
+    }
+    return patrimony;
+  };
+  const eligiblePlayerIdsByCity = new Map<string, Set<string>>();
+  for (const owner of owners) {
+    if (!isEligibleForTemporaryWorkers(patrimonyOf(owner.user_id))) continue;
+    const eligible = eligiblePlayerIdsByCity.get(owner.city_id) ?? new Set<string>();
+    eligible.add(owner.user_id);
+    eligiblePlayerIdsByCity.set(owner.city_id, eligible);
+  }
+
+  const activeWorkerAveragesByCity = await getCityActiveWorkerAverages(
+    client,
+    uniqueCityIds,
+  );
+
   const { rows: assignedWorkers } = await client.query<{
     city_id: string;
     workers: number;
@@ -4290,7 +4308,10 @@ async function getTemporaryWorkerPools(
   for (const cityId of uniqueCityIds) {
     const eligiblePlayerIds = eligiblePlayerIdsByCity.get(cityId) ?? new Set<string>();
     const size = getTemporaryWorkerPoolSize(eligiblePlayerIds.size);
-    const averages = getTemporaryWorkerAverages(profilesByCity.get(cityId) ?? []);
+    const averages = activeWorkerAveragesByCity.get(cityId);
+    if (!averages) {
+      throw new Error(`A média da força de trabalho da cidade ${cityId} não foi calculada.`);
+    }
     pools.set(cityId, {
       cityId,
       size,
@@ -4358,9 +4379,11 @@ async function getCities(): Promise<CityAssembly[]> {
       active: boolean;
       wage: number;
       desired_workers: number;
+      minimum_worker_technique: number;
       employed: number;
     }>(
       `SELECT b.city_id, b.building_type, b.status, b.active, b.wage, b.desired_workers,
+              b.minimum_worker_technique,
               COALESCE(SUM(j.count), 0)::int AS employed
        FROM all_buildings b
        LEFT JOIN job_assignments j ON j.workplace_id = b.id
@@ -4411,11 +4434,11 @@ async function getCities(): Promise<CityAssembly[]> {
       wage: row.wage,
       desiredWorkers: row.desired_workers,
       employed: row.employed,
+      minimumWorkerTechnique: row.minimum_worker_technique,
     });
     workplacesByCity.set(row.city_id, workplaces);
   }
   return rows.map((row) => {
-    const employment = getEmploymentSummary(workplacesByCity.get(row.id) ?? []);
     const currentLaws = parseMunicipalLaws(row.municipal_laws, demandBasicByProduct);
     const proposedLaws = row.proposed_laws
       ? parseMunicipalLaws(row.proposed_laws, demandBasicByProduct)
@@ -4428,6 +4451,10 @@ async function getCities(): Promise<CityAssembly[]> {
     if (!temporaryWorkerPool) {
       throw new Error(`O pool temporário da cidade ${row.id} não foi carregado.`);
     }
+    const employment = getEmploymentSummary(
+      workplacesByCity.get(row.id) ?? [],
+      temporaryWorkerPool.technique,
+    );
     return {
       ...employment,
       id: row.id,
@@ -5173,39 +5200,54 @@ async function runDailyImmigration(): Promise<boolean> {
     const personalImmigrantsByOwner = new Map<string, number>();
     const buildingsById = new Map(immigrationBuildings.map((building) => [building.id, building]));
     const jobVacanciesByCityId = new Map<string, number>();
+    const activeWorkerAveragesByCity = await getCityActiveWorkerAverages(
+      client,
+      [...municipalLawsByCityId.keys()],
+    );
     const { rows: vacancyRows } = await client.query<{
       city_id: string;
       building_type: ResidenceType;
       status: ResidentialBuilding['status'];
       desired_workers: number;
+      minimum_worker_technique: number;
       active: boolean;
       school_cycle_active: boolean;
       employed: number;
     }>(
       `SELECT workplace.city_id, workplace.building_type, workplace.status,
-              workplace.desired_workers, workplace.active, workplace.school_cycle_active,
+              workplace.desired_workers, workplace.minimum_worker_technique,
+              workplace.active, workplace.school_cycle_active,
               COALESCE(SUM(assignment.count), 0)::int AS employed
        FROM all_buildings workplace
        LEFT JOIN job_assignments assignment ON assignment.workplace_id = workplace.id
        WHERE workplace.status = 'completed'
        GROUP BY workplace.id`,
     );
+    const workplacesByCityId = new Map<string, EmploymentSummaryWorkplace[]>();
     for (const workplace of vacancyRows) {
-      if (!workplace.active ||
-          (isSchoolType(workplace.building_type) && !workplace.school_cycle_active)) continue;
-      const vacancies = Math.max(
-        0,
-        Math.min(
-          workplace.desired_workers,
-          getMaxDesiredWorkers(workplace.building_type, workplace.status),
-        ) - workplace.employed,
-      );
-      if (vacancies > 0) {
-        jobVacanciesByCityId.set(
-          workplace.city_id,
-          (jobVacanciesByCityId.get(workplace.city_id) ?? 0) + vacancies,
-        );
+      const cityWorkplaces = workplacesByCityId.get(workplace.city_id) ?? [];
+      cityWorkplaces.push({
+        type: workplace.building_type,
+        wage: 0,
+        desiredWorkers: workplace.desired_workers,
+        status: workplace.status,
+        employed: workplace.employed,
+        minimumWorkerTechnique: workplace.minimum_worker_technique,
+        active: workplace.active &&
+          (!isSchoolType(workplace.building_type) || workplace.school_cycle_active),
+      });
+      workplacesByCityId.set(workplace.city_id, cityWorkplaces);
+    }
+    for (const cityId of municipalLawsByCityId.keys()) {
+      const averages = activeWorkerAveragesByCity.get(cityId);
+      if (!averages) {
+        throw new Error(`A média da força de trabalho da cidade ${cityId} não foi calculada.`);
       }
+      const eligibleOffers = getEmploymentSummary(
+        workplacesByCityId.get(cityId) ?? [],
+        averages.technique,
+      );
+      jobVacanciesByCityId.set(cityId, eligibleOffers.jobOffers);
     }
     const affectedCities = new Set<string>();
     const applyAdditions = async (

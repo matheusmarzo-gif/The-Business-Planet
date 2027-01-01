@@ -126,6 +126,7 @@ export interface EmploymentSummaryWorkplace {
   desiredWorkers: number;
   status: 'under_construction' | 'completed';
   employed: number;
+  minimumWorkerTechnique?: number;
   active?: boolean;
 }
 
@@ -503,12 +504,33 @@ export function getConstructionPayrollInstallment(
     : regularInstallment;
 }
 
-export function getEmploymentSummary(workplaces: EmploymentSummaryWorkplace[]): EmploymentSummary {
+export function getEmploymentSummary(
+  workplaces: EmploymentSummaryWorkplace[],
+  maximumWorkerTechnique?: number,
+): EmploymentSummary {
+  if (
+    maximumWorkerTechnique !== undefined &&
+    (!Number.isFinite(maximumWorkerTechnique) ||
+      maximumWorkerTechnique < MIN_WORKER_TECHNIQUE ||
+      maximumWorkerTechnique > MAX_WORKER_TECHNIQUE)
+  ) {
+    throw new RangeError('A técnica média da cidade é inválida.');
+  }
+
   let employed = 0;
   let jobOffers = 0;
   let wageTotal = 0;
 
   for (const workplace of workplaces) {
+    const minimumWorkerTechnique =
+      workplace.minimumWorkerTechnique ?? DEFAULT_MIN_WORKER_TECHNIQUE;
+    if (
+      !Number.isFinite(minimumWorkerTechnique) ||
+      minimumWorkerTechnique < MIN_WORKER_TECHNIQUE ||
+      minimumWorkerTechnique > MAX_WORKER_TECHNIQUE
+    ) {
+      throw new RangeError('A técnica mínima do local de trabalho é inválida.');
+    }
     if (workplace.active === false) continue;
     const definition = getResidenceDefinition(workplace.type);
     if (!definition) continue;
@@ -522,7 +544,12 @@ export function getEmploymentSummary(workplaces: EmploymentSummaryWorkplace[]): 
       workplace.desiredWorkers,
       getMaxDesiredWorkers(workplace.type, workplace.status),
     );
-    jobOffers += Math.max(0, desired - workplaceEmployees);
+    if (
+      maximumWorkerTechnique === undefined ||
+      minimumWorkerTechnique <= maximumWorkerTechnique
+    ) {
+      jobOffers += Math.max(0, desired - workplaceEmployees);
+    }
   }
 
   return {

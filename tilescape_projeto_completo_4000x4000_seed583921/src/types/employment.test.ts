@@ -9,6 +9,7 @@ import {
   getMaxDesiredWorkers,
   getInitialDesiredWorkers,
   getConstructionPayrollInstallment,
+  getEmploymentSummary,
   getSecondStageEmploymentWellbeingPenalty,
   getTemporaryWorkerAverages,
   getTemporaryWorkerPoolSize,
@@ -97,6 +98,41 @@ test('calculates city temporary worker technique and QA as person-weighted avera
     { technique: 26, qualification: 4.6 },
   );
   assert.deepEqual(getTemporaryWorkerAverages([]), { technique: 10, qualification: 0 });
+});
+
+test('counts only job offers whose technique requirement meets the city average', () => {
+  const summary = getEmploymentSummary([
+    {
+      type: 'warehouse',
+      status: 'completed',
+      wage: 10,
+      desiredWorkers: 5,
+      employed: 2,
+      minimumWorkerTechnique: 24,
+    },
+    {
+      type: 'warehouse',
+      status: 'completed',
+      wage: 20,
+      desiredWorkers: 4,
+      employed: 1,
+      minimumWorkerTechnique: 25,
+    },
+    {
+      type: 'warehouse',
+      status: 'completed',
+      wage: 100,
+      desiredWorkers: 10,
+      employed: 3,
+      minimumWorkerTechnique: 26,
+    },
+  ], 25);
+
+  assert.deepEqual(summary, {
+    employed: 6,
+    jobOffers: 6,
+    averageWage: 340 / 6,
+  });
 });
 
 test('allocates temporary workers throughout their city without assigning a residence', () => {

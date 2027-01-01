@@ -1,29 +1,14 @@
-import { createInternalNeonAuth } from '@neon/auth';
+import { createAuthClient } from 'better-auth/client';
+import { jwtClient } from 'better-auth/client/plugins';
 
-const authUrl = import.meta.env.VITE_NEON_AUTH_URL;
-
-if (!authUrl) {
-  throw new Error('Configure NEON_AUTH_BASE_URL para usar o Neon Auth.');
-}
-
-const neonAuth = createInternalNeonAuth(authUrl);
-
-export const authClient = neonAuth.adapter;
-
-interface EmailOtpVerificationClient {
-  emailOtp: {
-    verifyEmail(input: { email: string; otp: string }): Promise<{ error: unknown }>;
-  };
-}
-
-export async function verifyEmailCode(email: string, otp: string): Promise<void> {
-  const client = authClient as typeof authClient & EmailOtpVerificationClient;
-  const { error } = await client.emailOtp.verifyEmail({ email, otp });
-  if (error) throw error;
-}
+export const authClient = createAuthClient({
+  baseURL: window.location.origin,
+  plugins: [jwtClient()],
+});
 
 export async function getAccessToken(): Promise<string> {
-  const token = await neonAuth.getJWTToken();
-  if (!token) throw new Error('Entre na sua conta para acessar o mundo.');
-  return token;
+  const { data, error } = await authClient.token();
+  if (error) throw new Error(`Não foi possível obter o token de acesso: ${error.message}`);
+  if (!data?.token) throw new Error('Entre na sua conta para acessar o mundo.');
+  return data.token;
 }

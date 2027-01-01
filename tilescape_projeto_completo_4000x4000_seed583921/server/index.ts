@@ -8,10 +8,16 @@ import type { Duplex } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { config as loadDotEnv } from 'dotenv';
 import express, { type RequestHandler } from 'express';
+import { toNodeHandler } from 'better-auth/node';
 import { createRemoteJWKSet, errors as joseErrors, jwtVerify } from 'jose';
 import { Pool, types, type PoolClient } from 'pg';
 import { createClient } from 'redis';
 import { WebSocket, WebSocketServer } from 'ws';
+import {
+  createGameAuth,
+  getBetterAuthEnvironment,
+  migrateBetterAuthSchema,
+} from './auth.js';
 import {
   type CityZone,
   type CityZoneBounds,
@@ -622,11 +628,7 @@ const pool = instrumentPool(
     connectionString: databaseUrl,
   }),
 );
-const authDatabaseUrl = process.env.AUTH_DATABASE_URL;
-const authPool =
-  authDatabaseUrl && authDatabaseUrl !== databaseUrl
-    ? instrumentPool(new Pool({ connectionString: authDatabaseUrl, max: 4 }))
-    : pool;
+const authPool = pool;
 const redis = createClient({ url: process.env.REDIS_URL ?? 'redis://localhost:6379' });
 const subscriber = redis.duplicate();
 const clients = new Set<WebSocket>();
@@ -2214,7 +2216,7 @@ async function ensureMunicipalityAccounts(): Promise<void> {
   if (!masterEmail) throw new Error('MASTER_EMAIL não foi configurada para migrar as prefeituras.');
   const { rows: masterRows } = await authPool.query<{ id: string }>(
     `SELECT id::text AS id
-     FROM neon_auth."user"
+     FROM "user"
      WHERE lower(email) = $1
      LIMIT 1`,
     [masterEmail],
@@ -4457,7 +4459,7 @@ async function getAccountDisplayNames(userIds: readonly string[]): Promise<Map<s
   const [userResult, municipalities] = await Promise.all([
     authPool.query<{ id: string; name: string | null }>(
       `SELECT id, name
-       FROM neon_auth."user"
+       FROM "user"
        WHERE id::text = ANY($1::text[])`,
       [uniqueIds],
     ),
@@ -12412,16 +12414,10 @@ async function advanceClock() {
   }
 }
 
-function getAuthConfig(): AuthConfig {
-  const baseUrl = process.env.NEON_AUTH_BASE_URL;
-  const jwksUrl = process.env.NEON_AUTH_JWKS_URL;
-  if (!baseUrl || !jwksUrl) {
-    throw new Error('NEON_AUTH_BASE_URL e NEON_AUTH_JWKS_URL são obrigatórias.');
-  }
-
+function getAuthConfig(baseURL: string): AuthConfig {
   return {
-    jwks: createRemoteJWKSet(new URL(jwksUrl)),
-    issuer: new URL(baseUrl).origin,
+    jwks: createRemoteJWKSet(new URL('/api/auth/jwks', `http://127.0.0.1:${PORT}`)),
+    issuer: baseURL,
   };
 }
 
@@ -12482,7 +12478,7 @@ function requireAuthentication(auth: AuthConfig): RequestHandler {
       }
       next();
     })().catch((error: unknown) => {
-      console.error('Não foi possível validar a sessão Neon Auth ou a conta municipal:', error);
+      console.error('Não foi possível validar a sessão Better Auth ou a conta municipal:', error);
       response.status(503).json({ error: 'auth_unavailable' });
     });
   };
@@ -12524,7 +12520,7 @@ async function isMasterUser(userId: string): Promise<boolean> {
   const { rows } = await authPool.query<{ is_master: boolean }>(
     `SELECT EXISTS (
        SELECT 1
-       FROM neon_auth."user"
+       FROM "user"
        WHERE id = $1 AND lower(email) = $2
      ) AS is_master`,
     [userId, masterEmail],
@@ -13662,7 +13658,7 @@ async function resetWorldState(): Promise<number> {
     await client.query('BEGIN');
     await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
     const { rows: playerRows } = await authPool.query<{ id: string }>(
-      'SELECT id::text AS id FROM neon_auth."user"',
+      'SELECT id::text AS id FROM "user"',
     );
     const playerIds = playerRows.map((player) => player.id);
     await client.query(
@@ -13801,10 +13797,13 @@ async function resetPlayerState(userId: string): Promise<{
 }
 
 async function start() {
-  const auth = getAuthConfig();
+  const authEnvironment = getBetterAuthEnvironment();
+  const authServer = createGameAuth(pool, authEnvironment);
+  const auth = getAuthConfig(authEnvironment.baseURL);
   const requireAuth = requireAuthentication(auth);
   const requireMasterAuth = requireMaster();
-  await authPool.query('SELECT id FROM neon_auth."user" LIMIT 0');
+  await migrateBetterAuthSchema(authServer);
+  await authPool.query('SELECT id FROM "user" LIMIT 0');
   await Promise.all([redis.connect(), subscriber.connect()]);
   const schema = await readFile(
     fileURLToPath(new URL('../database/schema.sql', import.meta.url)),
@@ -13930,11 +13929,12 @@ async function start() {
     }),
   ]);
 
+  app.all('/api/auth/*', toNodeHandler(authServer));
   app.use(express.json({ limit: '16kb' }));
   app.get('/api/health', (_request, response) => {
     void Promise.all([
       pool.query('SELECT 1'),
-      authPool.query('SELECT id FROM neon_auth."user" LIMIT 0'),
+      authPool.query('SELECT id FROM "user" LIMIT 0'),
       redis.ping(),
     ])
       .then(() => response.json({ status: 'ok' }))
@@ -14051,7 +14051,7 @@ async function start() {
       ] = await Promise.all([
         authPool.query<{ id: string; name: string | null }>(
           `SELECT id, name
-           FROM neon_auth."user"
+           FROM "user"
            ORDER BY name, id`,
         ),
         pool.query<{ product_id: string; average_price: string }>(
@@ -16437,7 +16437,7 @@ async function start() {
       const userIds = [...new Set([account.mayor_user_id, ...candidateRows.map((row) => row.candidate_user_id)])];
       const { rows: userRows } = await authPool.query<{ id: string; name: string }>(
         `SELECT id::text AS id, name
-         FROM neon_auth."user"
+         FROM "user"
          WHERE id::text = ANY($1::text[])`,
         [userIds],
       );
@@ -22545,7 +22545,7 @@ async function start() {
       }
       const { rows } = connections.size
         ? await authPool.query<{ id: string; name: string | null; email: string | null }>(
-            'SELECT id, name, email FROM neon_auth."user" WHERE id::text = ANY($1::text[])',
+            'SELECT id, name, email FROM "user" WHERE id::text = ANY($1::text[])',
             [[...connections.keys()]],
           )
         : { rows: [] };

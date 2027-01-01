@@ -7,7 +7,7 @@ confirme sempre o comportamento no código atual.
 ## Visão geral
 
 Valdora é um jogo medieval de mundo compartilhado, renderizado no navegador.
-O jogador entra com uma conta Neon Auth, explora um mapa procedural de
+O jogador entra com uma conta Google via Better Auth, explora um mapa procedural de
 4.000 × 4.000 tiles e recebe as cidades, estradas, relógio e presença do mundo
 em tempo real. O servidor Node.js/Express fornece a API e o WebSocket; Neon
 PostgreSQL guarda o estado persistente; Redis coordena presença e distribui
@@ -500,7 +500,7 @@ Os comandos de npm devem ser executados nessa pasta.
 | Caminho | Responsabilidade |
 | --- | --- |
 | `src/main.tsx` | Monta o React, envolve o jogo com autenticação e carrega o CSS. |
-| `src/auth/` | Neon Auth, recuperação de senha, confirmação de e-mail e restauração de sessão. |
+| `src/auth/` | Login Google via Better Auth, sessão e restauração de acesso. |
 | `src/GameApp.tsx` | Tela ativa do mundo, interface, estado de interação, comandos de reset na barra superior e chamadas da API. |
 | `src/game/GameMap.tsx` | Renderização PixiJS, câmera, seleção de tiles, prévias e interação com cidades, estradas e residências. A visualização pública de zonas pode filtrar o overlay à cidade selecionada. Usa camadas separadas para terreno, estradas, construções e etiquetas; construções fora do viewport não são anexadas à camada visível, sprites são reutilizados por ID e texturas são cacheadas por asset. O ticker contínuo do Pixi fica desativado: a tela é redesenhada sob demanda, agrupando alterações de camadas por quadro, com atualização de etiquetas de obras a cada segundo e resize observado do canvas. |
 | `src/game/worldClient.ts` | Autentica o WebSocket, valida mensagens recebidas e atualiza o estado compartilhado, incluindo estradas e construções da cidade atual. |
@@ -555,19 +555,19 @@ devem ser confundidos com as funcionalidades ativas do jogo.
   prévias e rótulos.
 - Vite para o desenvolvimento e o build do cliente.
 - Node.js, Express e `ws` para HTTP e WebSocket.
-- `jose` para verificar JWTs Neon Auth no servidor.
+- Better Auth self-managed com Google OAuth e plugin JWT para autenticação.
+- `jose` para verificar no servidor os JWTs emitidos pelo Better Auth.
 - `pg` para acessar PostgreSQL/Neon.
 - Redis para presença, eleição do processo que avança o relógio e Pub/Sub.
-- Neon Auth (Managed Better Auth) para identidade, sessão, e-mail e tokens.
 
 ### Desenvolvimento local
 
 O `docker-compose.yml` fica na raiz do repositório e inicia PostgreSQL e Redis.
-Na configuração híbrida, `DATABASE_URL` usa o PostgreSQL local e
-`AUTH_DATABASE_URL` mantém as consultas a `neon_auth."user"` no Neon. Em
-desenvolvimento, `npm run dev` inicia o servidor de API/WebSocket na porta 3001
-e o Vite na porta 3000; `vite.config.ts` encaminha `/api` e `/ws` para o
-servidor.
+`DATABASE_URL` guarda os dados do jogo e as tabelas de autenticação Better Auth
+no mesmo PostgreSQL. Em desenvolvimento, `npm run dev` inicia o servidor de
+API/WebSocket na porta 3001 e o Vite na porta 3000; `vite.config.ts` encaminha
+`/api` e `/ws` para o servidor. O Google OAuth usa `BETTER_AUTH_URL` como origem
+canônica; inclua a origem do Vite em `BETTER_AUTH_TRUSTED_ORIGINS`.
 
 ### Produção
 
@@ -611,25 +611,34 @@ saúde bem-sucedida.
 
 ## Autenticação e autorização
 
-1. `src/auth/AuthGate.tsx` restaura a sessão do Neon Auth e controla cadastro,
-   login, logout, confirmação por código, pedido de redefinição e troca de
-   senha.
-2. `src/auth/authClient.ts` usa `@neon/auth` e obtém o JWT de acesso.
+1. `src/auth/AuthGate.tsx` restaura a sessão Better Auth e oferece login e
+   logout somente pelo Google.
+2. `src/auth/authClient.ts` usa `better-auth/client`; o plugin JWT obtém um
+   token assinado para as chamadas REST e para o WebSocket.
 3. O cliente consulta `/api/me` para descobrir se a sessão tem acesso master.
-4. O servidor obtém o token do cabeçalho `Authorization: Bearer ...`, valida
-   assinatura e issuer com o JWKS do Neon Auth e usa o `sub` como identidade
-   autenticada. Ao acessar uma prefeitura, `x-active-municipality` pode indicar
-   o contexto municipal; o servidor confirma que o usuário é o prefeito em
-   exercício e só então resolve a conta de jogo municipal.
-5. O servidor consulta `neon_auth."user"` por `AUTH_DATABASE_URL` para obter
-   nomes e e-mails e verificar se o usuário corresponde ao e-mail configurado
-   em `MASTER_EMAIL`. Se `AUTH_DATABASE_URL` não estiver definida, usa
-   `DATABASE_URL`, preservando a configuração de banco único.
+4. O servidor hospeda os endpoints Better Auth em `/api/auth/*`. O schema de
+   usuários, sessões, contas Google e chaves JWT é aplicado no PostgreSQL do
+   jogo na inicialização. O servidor valida JWTs Bearer pela chave pública em
+   `/api/auth/jwks`, exige o issuer configurado em `BETTER_AUTH_URL` e usa o
+   `sub` como identidade autenticada.
+5. O servidor lê nomes, e-mails e IDs da tabela Better Auth `"user"` no mesmo
+   banco; a conta master continua determinada por `MASTER_EMAIL`. Ao acessar
+   uma prefeitura, `x-active-municipality` pode indicar o contexto municipal;
+   o servidor confirma que o usuário é o prefeito em exercício e só então
+   resolve a conta de jogo municipal.
 
-Na configuração híbrida local, `DATABASE_URL` aponta para o PostgreSQL Docker
-com os dados do jogo, enquanto `AUTH_DATABASE_URL` aponta para o PostgreSQL do
-Neon que contém `neon_auth."user"`. O login, a validação do JWT e as consultas
-de identidade continuam dependendo do Neon e da internet.
+O retorno OAuth do Google é `/api/auth/callback/google`; a URI precisa estar
+registrada no cliente OAuth. `BETTER_AUTH_SECRET` protege as sessões e as chaves
+privadas JWT salvas no banco. O servidor usa apenas o provedor Google e não
+habilita autenticação por e-mail/senha.
+
+O comando `npm run auth:import-neon-users` importa uma única vez os perfis da
+tabela antiga `neon_auth."user"` para `"user"`, preservando IDs e o estado de
+verificação do e-mail. Ele usa `AUTH_DATABASE_URL` somente como origem de
+migração. O primeiro acesso Google vincula o perfil antigo pelo mesmo e-mail
+quando o Google o confirma como verificado; senhas e sessões antigas não são
+migradas. Execute a importação antes de disponibilizar o login Google. Depois
+disso, o login e as consultas de identidade não dependem mais do Neon Auth.
 
 A aba Prefeitura é visível a todos, mas a permissão para criar ou renomear
 Assembleias é validada pelo servidor. O acesso às contas municipais e à
@@ -1736,10 +1745,12 @@ mapeamento e verificar todas as curvas.
 
 ## API HTTP
 
-As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
+As rotas do mundo, exceto health check e `/api/auth/*`, exigem JWT válido do
+Better Auth.
 
 | Rota | Acesso | Função |
 | --- | --- | --- |
+| `GET/POST /api/auth/*` | Público ou sessão | Fluxos Better Auth, login Google, restauração de sessão, logout, emissão de JWT e endpoint JWKS. |
 | `GET /api/health` | Público | Verifica conectividade com PostgreSQL e Redis. |
 | `GET /api/me` | Autenticado | Retorna se o usuário é master. |
 | `GET /api/performance-logs` | Autenticado | Retorna até 100 medições recentes de etapas globais, armazenadas no Redis por até sete dias. |
@@ -1774,8 +1785,8 @@ As rotas do mundo, exceto health check, exigem JWT válido do Neon Auth.
 | `POST /api/residential-buildings/:id/warehouse/suppliers` | Dono do armazém | Executa compras imediatas do armazém especificado pelo mesmo planejador das rodadas automáticas. |
 | `GET /api/residential-buildings/:id/production-history` | Autenticado | Retorna `{ days: [{ day, workPoints, produced, transported, efficiency }] }` dos últimos 30 dias (tabela `production_history`, gravada às 00:00 pelas etapas de produção, fazendas e transporte; `transported` conta só envios ao armazém). |
 | `GET /api/residential-buildings/:id/commerce-history` | Dono do comércio | Retorna os últimos 30 dias de dados financeiros e unidades perdidas por validade; não inclui diagnósticos detalhados da demanda. |
-| `GET /api/residential-buildings/:id/competition` | Autenticado | Para uma loja concluída, retorna lojas concluídas da mesma cidade que vendem o mesmo produto e estão a até 60 tiles, incluindo o nome do proprietário consultado em `neon_auth."user"` ou, para contas municipais, como `Prefeitura de <cidade>`, sem expor IDs. Oferta é o mínimo entre estoque e capacidade diária derivada de trabalhadores/Work Points; benefício médio é ponderado pelos empregados das residências. Também retorna a soma de `(benefício da residência - benefício médio)²` e a soma de `(benefício da residência - 1)²` sobre cada residência concluída no raio, uma vez cada. A demanda potencial distribui consumidores empregados entre lojas elegíveis pelo benefício associado × oferta efetiva, então aplica benefício associado × demanda base diária, preservando frações e sem limitar o resultado pela oferta da loja. O cálculo usa a fórmula compartilhada das compras e preços médios atuais/históricos da cidade. Com `?dynamicPricePreview=1`, somente o dono recebe a cotação do próximo preço dinâmico, baseada no custo estimado do produto; com `?availabilityPricePreview=1`, recebe a cotação por variância em torno de 1, sem exigir custo estimado. |
-| `GET /api/master/online-players` | Master | Lista `{ players: [{ id, name, email, connections }] }` a partir da presença no Redis (`userId|uuid`) e de `neon_auth."user"`. |
+| `GET /api/residential-buildings/:id/competition` | Autenticado | Para uma loja concluída, retorna lojas concluídas da mesma cidade que vendem o mesmo produto e estão a até 60 tiles, incluindo o nome do proprietário consultado na tabela Better Auth `"user"` ou, para contas municipais, como `Prefeitura de <cidade>`, sem expor IDs. Oferta é o mínimo entre estoque e capacidade diária derivada de trabalhadores/Work Points; benefício médio é ponderado pelos empregados das residências. Também retorna a soma de `(benefício da residência - benefício médio)²` e a soma de `(benefício da residência - 1)²` sobre cada residência concluída no raio, uma vez cada. A demanda potencial distribui consumidores empregados entre lojas elegíveis pelo benefício associado × oferta efetiva, então aplica benefício associado × demanda base diária, preservando frações e sem limitar o resultado pela oferta da loja. O cálculo usa a fórmula compartilhada das compras e preços médios atuais/históricos da cidade. Com `?dynamicPricePreview=1`, somente o dono recebe a cotação do próximo preço dinâmico, baseada no custo estimado do produto; com `?availabilityPricePreview=1`, recebe a cotação por variância em torno de 1, sem exigir custo estimado. |
+| `GET /api/master/online-players` | Master | Lista `{ players: [{ id, name, email, connections }] }` a partir da presença no Redis (`userId|uuid`) e da tabela Better Auth `"user"`. |
 | `POST /api/master/time-scale` | Master | `{ timeScale }` validado por `isValidTimeScale` (`src/types/worldClock.ts`: 15, 30, 60, 240); avança o relógio com a velocidade antiga, grava `world_state.time_scale` e republica o snapshot. |
 | `POST /api/master/grant-money` | Master | `{ amount }` (C$ 0,01 a C$ 1.000.000.000, com até duas casas decimais, `parseMasterGrant`) creditado na carteira do próprio Master; retorna `{ balance }`. |
 | `POST /api/master/reset` | Master | Exige `{ confirmReset: true }`; limpa os dados persistentes do mundo, reinicia o relógio, redefine as carteiras de todas as contas para C$ 75.000 e publica o novo estado. As contas/perfis de login permanecem. |
@@ -1838,7 +1849,7 @@ de sucesso.
   e o histórico transacional de inclusões/remoções para sincronizar clientes
   que retornam a uma cidade sem reenviar o snapshot inteiro.
 - `player_wallets` guarda o saldo (`balance`, NUMERIC(14,2), pode ficar negativo) por `user_id` (`sub`
-  do Neon Auth). A carteira é criada com `STARTING_BALANCE` (`src/types/wallet.ts`)
+  do Better Auth). A carteira é criada com `STARTING_BALANCE` (`src/types/wallet.ts`)
   na primeira chamada a `GET /api/wallet`; o saldo aparece na barra superior
   como `C$ …` e é reconsultado a cada 30 s. Débitos e créditos são aplicados no
   servidor e na mesma transação do processamento diário.
@@ -1854,7 +1865,7 @@ de sucesso.
   esses movimentos para a semana selecionada, lista os últimos pagamentos
   anuais recebidos por contribuinte e projeta o rateio do próximo ano com os
   patrimônios, carteiras e lucros atuais.
-- O reset do mundo preserva as contas e os perfis de login no Neon Auth, mas
+- O reset do mundo preserva as contas e os perfis de login Better Auth, mas
   limpa cidades, estradas, construções, contadores, históricos, cobranças
   tributárias e dados de classificação do jogo; redefine todas as carteiras para `RESET_BALANCE`
   (C$ 75.000) e o relógio para 1100-01-01 06:00 UTC, escala 1:15. O reset
@@ -1968,9 +1979,10 @@ de sucesso.
   marca quando começou o rastreamento de investimentos. Os registros financeiros
   são retidos por até 365 dias; períodos anteriores ao início dos históricos não
   são reconstruíveis.
-- A tabela `neon_auth."user"` é gerenciada pelo Neon Auth, não pelo esquema do
-  jogo. O servidor a consulta pelo `AUTH_DATABASE_URL`; ela não é copiada pelo
-  dump do schema `public`.
+- O schema Better Auth (`"user"`, `"session"`, `"account"`, `"verification"` e
+  `"jwks"`) reside no PostgreSQL do jogo e é atualizado por `getMigrations` na
+  inicialização. A tabela antiga `neon_auth."user"` só é lida pelo comando de
+  importação; não participa do runtime.
 
 ### Faixas dos impostos anuais
 
@@ -2103,13 +2115,13 @@ As estradas usam revisões por cidade e não fazem parte dessa publicação.
 em `world_state` registra a publicação por dia; o lock transacional da linha
 evita duplicatas entre instâncias e a marcação só é gravada após o Pub/Sub ter
 aceitado a mensagem.
-O nome do criador é obtido de `neon_auth."user"` e aparece no painel de detalhes.
+O nome do criador é obtido da tabela Better Auth `"user"` e aparece no painel de detalhes.
 Cada construção recebe um número sequencial por dono e tipo, mantido em
 `player_building_counters` e persistido em `all_buildings.building_number`.
 Na inicialização, instalações existentes recebem números por data de criação;
 demolições não reutilizam números. O cliente formata esses números em algarismos
 romanos (`getResidentialBuildingName`) no painel descritivo. O nome do criador é
-obtido de `neon_auth."user"` e aparece no painel de detalhes. A etiqueta de uma
+obtido da tabela Better Auth `"user"` e aparece no painel de detalhes. A etiqueta de uma
 obra do próprio jogador mostra a ETA calculada com os Work Points diários da
 equipe e o tempo restante até os próximos checkpoints de seis horas, convertidos
 pela velocidade atual do relógio global; a contagem é atualizada localmente a
@@ -2141,16 +2153,19 @@ Não documente valores, tokens ou URLs privadas aqui.
 | Variável | Uso |
 | --- | --- |
 | `DATABASE_URL` | Conexão do servidor com PostgreSQL/Neon. |
-| `AUTH_DATABASE_URL` | Conexão com o PostgreSQL que contém `neon_auth."user"`; por padrão usa `DATABASE_URL`. Na configuração híbrida, aponta para o Neon. |
+| `AUTH_DATABASE_URL` | Origem temporária do comando `auth:import-neon-users`; não é usada pelo servidor em runtime. |
 | `REDIS_URL` | Conexão com Redis/Render Key Value. |
-| `NEON_AUTH_BASE_URL` | Configuração de autenticação e issuer esperado. |
-| `NEON_AUTH_JWKS_URL` | Chaves usadas pelo servidor para validar JWTs. |
-| `VITE_NEON_AUTH_URL` | URL de Auth embutida no bundle Vite; o Vite também aceita `NEON_AUTH_BASE_URL`. |
-| `MASTER_EMAIL` | Identifica no servidor a conta master, que pode criar Assembleias e usar ferramentas administrativas. |
+| `BETTER_AUTH_URL` | Origem canônica pública do servidor e issuer dos JWTs (sem caminho). |
+| `BETTER_AUTH_SECRET` | Segredo estável do Better Auth, com pelo menos 32 caracteres. |
+| `BETTER_AUTH_TRUSTED_ORIGINS` | Origens adicionais permitidas, separadas por vírgula; inclui a origem Vite no desenvolvimento. |
+| `GOOGLE_CLIENT_ID` | ID do cliente OAuth Google. |
+| `GOOGLE_CLIENT_SECRET` | Segredo do cliente OAuth Google. |
+| `MASTER_EMAIL` | E-mail da conta Google importada que pode criar Assembleias e usar ferramentas administrativas. |
 | `PORT` | Porta HTTP/WebSocket fornecida pelo host; padrão local 3001. |
 
-`neon.ts` declara Neon Auth. `.env.local` e `.env.*` são ignorados pelo Git;
-preserve essa proteção.
+O cliente OAuth deve permitir a origem de `BETTER_AUTH_URL` e o callback
+`<BETTER_AUTH_URL>/api/auth/callback/google`. `.env.local` e `.env.*` são
+ignorados pelo Git; preserve essa proteção.
 
 ## Verificação após mudanças
 

@@ -28,7 +28,7 @@ Estas instruções se aplicam a todo o repositório, inclusive ao aplicativo em
 - O PostgreSQL é a fonte de verdade de cidades, estradas e relógio persistente.
   Mudanças de estado compartilhado devem ser validadas e gravadas no servidor,
   e depois publicadas para os demais clientes por Redis/WebSocket.
-- O servidor valida o JWT do Neon Auth e verifica permissões de master no
+- O servidor valida JWTs do Better Auth e verifica permissões de master no
   banco. Nunca confie em permissões ou validações exclusivamente da interface.
 - O servidor aplica `database/schema.sql` na inicialização. Ao alterar o
   esquema, considere também bancos já existentes: `CREATE TABLE IF NOT EXISTS`

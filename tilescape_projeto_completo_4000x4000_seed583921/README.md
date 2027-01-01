@@ -103,25 +103,22 @@ das vagas é multiplicado por cinco para moradores extraordinários.
 Para um guia passo a passo de execução no Docker, publicação do PC pelo
 Cloudflare Tunnel e migração segura dos dados, consulte
 [TUTORIAL_DOCKER_PC.txt](./TUTORIAL_DOCKER_PC.txt). O guia também explica a
-dependência atual do Neon Auth e por que a troca completa exige uma etapa
-separada de autenticação.
+configuração do login Google e a importação única dos perfis antigos.
 
 ## Publicar online com GitHub, Render e Neon
 
 Esta opção não exige instalar o Docker Desktop no computador. O GitHub guarda o
 código e aciona a publicação no Render; o Render executa o servidor do jogo; e
-o Neon hospeda o PostgreSQL e a autenticação dos jogadores. O jogo exige uma
-conta para abrir o mapa e conectar ao mundo.
+o PostgreSQL hospeda o estado do jogo. Better Auth no servidor usa o Google
+OAuth para autenticar jogadores; o jogo exige uma conta para abrir o mapa e
+conectar ao mundo.
 
 O jogo também usa **Redis** para controlar a presença dos jogadores e
 distribuir atualizações em tempo real. Portanto, além do banco Neon, crie um
 serviço compatível com Redis, por exemplo o **Key Value** do Render.
-Na tela de entrada, a opção **Esqueci minha senha** envia um link de redefinição
-para o e-mail informado. O link expira após 15 minutos; para concluir a
-redefinição, a autenticação por e-mail deve estar habilitada no Neon Auth.
-Novas contas precisam confirmar o e-mail com o código enviado pelo Neon Auth
-antes de entrar. Para uma conta já cadastrada e ainda não confirmada, use
-**Reenviar código de confirmação** na tela de entrada.
+Na tela de entrada, use **Continuar com Google**. O primeiro login Google com o
+mesmo e-mail verificado da conta antiga associa o perfil e preserva os dados do
+jogador; senhas e sessões anteriores não são migradas.
 
 ### 1. Enviar o projeto ao GitHub
 
@@ -131,39 +128,59 @@ como diretório raiz (`Root Directory`) no Render.
 
 Não envie senhas, URLs privadas de banco de dados ou arquivos `.env` ao GitHub.
 
-### 2. Criar o banco no Neon
+### 2. Configurar PostgreSQL e login Google
 
-O projeto Neon já está configurado para o projeto `gentle-tooth-49930425`, branch
-`production`, com PostgreSQL e Neon Auth. Para usar essa configuração:
+O jogo usa Better Auth hospedado junto ao servidor, com login somente pelo
+Google. Neon Auth não é necessário. `DATABASE_URL` aponta para o PostgreSQL do
+jogo; o servidor cria/atualiza as tabelas do jogo e de autenticação ao iniciar.
 
-1. Instale o CLI Neon, se necessário, e entre na conta:
+No Google Cloud Console, crie um cliente OAuth do tipo **Aplicativo da Web** e
+cadastre como URI de redirecionamento autorizada:
 
-   ```powershell
-   npm.cmd install --global neon@latest
-   neon.cmd login
-   ```
+```text
+<BETTER_AUTH_URL>/api/auth/callback/google
+```
 
-2. Na pasta do projeto, publique/aplique os serviços e gere as variáveis locais:
+Configure estas variáveis localmente em `.env.local` ou no ambiente privado do
+serviço:
 
-   ```powershell
-   neon.cmd deploy
-   ```
+| Nome | Uso |
+| --- | --- |
+| `DATABASE_URL` | Conexão do servidor com PostgreSQL. |
+| `BETTER_AUTH_URL` | Origem pública canônica do servidor, sem caminho; no desenvolvimento local pode ser `http://localhost:3001`. |
+| `BETTER_AUTH_SECRET` | Segredo estável com pelo menos 32 caracteres. |
+| `GOOGLE_CLIENT_ID` | ID do cliente OAuth Google. |
+| `GOOGLE_CLIENT_SECRET` | Segredo do cliente OAuth Google. |
+| `BETTER_AUTH_TRUSTED_ORIGINS` | Origens adicionais permitidas, separadas por vírgula; em desenvolvimento, inclua `http://localhost:3000`. |
+| `MASTER_EMAIL` | E-mail da conta Google que terá acesso master. |
+| `REDIS_URL` | Conexão com Redis/Render Key Value. |
 
-3. O comando cria/atualiza `.env.local` com `DATABASE_URL`,
-   `DATABASE_URL_UNPOOLED`, `NEON_AUTH_BASE_URL` e `NEON_AUTH_JWKS_URL`.
-   Mantenha esse arquivo privado; ele é ignorado pelo Git.
+Nunca coloque os segredos Google, `BETTER_AUTH_SECRET` ou URLs privadas no
+código, no GitHub ou no chat. No Vite local, o navegador acessa a API por proxy;
+`BETTER_AUTH_TRUSTED_ORIGINS` deve incluir a origem do navegador.
 
-O servidor Node usa `pg` com `DATABASE_URL` para os dados do jogo. Neon Auth
-usa `NEON_AUTH_BASE_URL` no cliente e `NEON_AUTH_JWKS_URL` para validar as
-sessões no servidor. As consultas de perfil e permissão leem
-`neon_auth."user"` pela variável opcional `AUTH_DATABASE_URL`; se ela não for
-definida, o servidor usa `DATABASE_URL`, como no deploy normal com Neon.
-Na configuração híbrida Docker, `DATABASE_URL` aponta para o PostgreSQL local e
-`AUTH_DATABASE_URL` continua apontando para o Neon. Assim, os dados do jogo
-ficam locais, mas login, perfis e permissões ainda dependem do Neon e da
-internet.
+#### Migração única dos perfis Neon Auth
 
-O servidor cria a tabela necessária (`world_state`) automaticamente ao iniciar.
+Antes de liberar o novo login aos jogadores, importe os perfis antigos para o
+banco do jogo. Configure temporariamente `AUTH_DATABASE_URL` para o PostgreSQL
+que contém `neon_auth."user"` e mantenha `DATABASE_URL` apontando para o destino.
+Com as variáveis Better Auth e Google já configuradas, execute uma vez:
+
+```powershell
+npm.cmd run auth:import-neon-users
+```
+
+O comando preserva IDs, nomes, e-mails e o estado de verificação, sem copiar
+senhas nem sessões. Depois da importação, o primeiro login Google vincula o
+perfil existente pelo mesmo e-mail quando o Google confirma o endereço como
+verificado. Verifique o resumo de contagens do comando; se a importação falhar
+por conflito, não permita novos cadastros e resolva o conflito antes de tentar
+novamente. `AUTH_DATABASE_URL` não é usada pelo servidor em runtime e pode ser
+removida do ambiente depois do corte.
+
+Para a cópia Docker do servidor, execute a importação com `docker compose run`
+antes de recriar/publicar o serviço `game`, para que nenhum jogador use uma
+conta nova antes dos perfis serem copiados.
 
 ### 3. Criar o Redis no Render
 
@@ -181,21 +198,23 @@ O servidor cria a tabela necessária (`world_state`) automaticamente ao iniciar.
    - **Build Command:** `npm install --include=dev && npm run build`
    - **Start Command:** `npm start`
 
-4. Em **Environment Variables**, adicione as variáveis de `.env.local`:
+4. Em **Environment Variables**, adicione as variáveis do servidor:
 
    | Nome | Valor |
    | --- | --- |
-   | `DATABASE_URL` | Connection string do Neon |
-   | `AUTH_DATABASE_URL` | Opcional; conexão PostgreSQL que contém `neon_auth."user"`. Se omitida, usa `DATABASE_URL`. |
-   | `NEON_AUTH_BASE_URL` | URL base do Neon Auth |
-   | `NEON_AUTH_JWKS_URL` | URL JWKS do Neon Auth |
-   | `MASTER_EMAIL` | E-mail da conta Neon Auth que terá acesso à Prefeitura |
+   | `DATABASE_URL` | Connection string do PostgreSQL |
+   | `BETTER_AUTH_URL` | Origem pública canônica, sem caminho |
+   | `BETTER_AUTH_SECRET` | Segredo estável com pelo menos 32 caracteres |
+   | `GOOGLE_CLIENT_ID` | ID do cliente OAuth Google |
+   | `GOOGLE_CLIENT_SECRET` | Segredo do cliente OAuth Google |
+   | `BETTER_AUTH_TRUSTED_ORIGINS` | Opcional; origens adicionais separadas por vírgula |
+   | `MASTER_EMAIL` | E-mail da conta Google que terá acesso master |
    | `REDIS_URL` | URL de conexão do Key Value |
 
    O Render fornece a variável `PORT` para o servidor; não é necessário
-   defini-la manualmente. Cadastre as URLs privadas somente nas configurações
-   do serviço, nunca no código ou no GitHub. `NEON_AUTH_BASE_URL` é pública e é
-   usada pelo Vite para configurar o cliente de autenticação.
+   defini-la manualmente. Cadastre as credenciais privadas somente nas
+   configurações do serviço, nunca no código ou no GitHub. Cadastre no Google
+   Cloud o callback `<BETTER_AUTH_URL>/api/auth/callback/google`.
 
 5. Publique o serviço. O Render fornecerá um endereço público; abra-o para
    acessar o jogo.
@@ -351,26 +370,14 @@ considerando renda, preço, cesta e distância; nas compras, ele recebe bônus d
 10% quando residência e loja pertencem ao mesmo jogador. **Ver** centraliza o
 mapa e abre os detalhes daquela loja.
 
-6. Adicione o domínio público do app à lista de domínios confiáveis do Neon Auth:
-
-   ```powershell
-   neon.cmd neon-auth domain add https://<dominio-do-servico>
-   ```
-
-   Faça isso para cada domínio de produção ou preview usado para abrir o jogo.
-   O `localhost` costuma ser permitido por padrão; se não for, habilite-o com
-   `neon.cmd neon-auth domain allow-localhost enable`.
-
-   A branch `production` já está configurada com o domínio
-   `https://the-business-planet.onrender.com` e verificação por código para
-   novos cadastros e contas não confirmadas. O provedor compartilhado do Neon
-   pode ter limites de envio; para produção, configure SMTP próprio em
-   **Neon Console → Settings → Better Auth → Custom SMTP provider**.
+6. No cliente OAuth do Google, registre
+   `<BETTER_AUTH_URL>/api/auth/callback/google` como URI de redirecionamento
+   autorizada. `BETTER_AUTH_URL` deve corresponder à origem pública do serviço.
 
 Para verificar a conexão com PostgreSQL e Redis, abra
 `https://<endereco-do-servico>/api/health`. A resposta esperada é
-`{"status":"ok"}`. O mapa e o WebSocket `/ws` exigem uma sessão Neon Auth
-válida; as rotas do mundo verificam os tokens no servidor.
+`{"status":"ok"}`. O mapa e o WebSocket `/ws` exigem uma sessão Google/Better
+Auth válida; as rotas do mundo verificam os tokens no servidor.
 O painel **Log** apresenta também, a partir da versão implantada, uma janela
 das últimas 24 horas com mensagens WebSocket por categoria (incluindo
 sincronizações de estradas), bytes de payload, conexões/reconexões, pico
@@ -435,9 +442,10 @@ suporte, as imagens do mapa e dos produtos podem não aparecer.
 ## Executar localmente (opcional)
 
 O fluxo `npm run dev` usa as variáveis de `.env.local`; nele, `DATABASE_URL`
-pode apontar para o Neon. O Docker Compose na raiz do repositório inicia
-PostgreSQL e Redis locais. Para executar o jogo híbrido dentro do Docker, com
-`DATABASE_URL` local e `AUTH_DATABASE_URL` no Neon, siga
+pode apontar para Neon ou PostgreSQL local. O Docker Compose na raiz do
+repositório inicia PostgreSQL e Redis locais. `AUTH_DATABASE_URL` só é
+necessária temporariamente para importar os perfis Neon Auth antigos; não é
+uma dependência de runtime. Para executar o jogo dentro do Docker, siga
 [TUTORIAL_DOCKER_PC.txt](./TUTORIAL_DOCKER_PC.txt). Se preferir, instale o
 Docker Desktop para Windows em
 [docker.com/products/docker-desktop](https://www.docker.com/products/docker-desktop/)
@@ -474,7 +482,7 @@ O mapa tem uma barra inferior com as categorias Construções Artesanais,
 Comerciais, Fazendas, Residências, Recursos, Indústrias e Prefeitura. As seis
 categorias de construções estão disponíveis para todos os jogadores autenticados;
 a categoria Prefeitura também aparece para todos. Nela, todos podem construir
-estradas; somente a conta Neon Auth configurada em `MASTER_EMAIL` pode criar ou
+estradas; somente a conta Google configurada em `MASTER_EMAIL` pode criar ou
 renomear Assembleias. O prefeito eleito pode administrar a cidade durante o
 mandato. Cadastre o mesmo e-mail nas variáveis locais e no Render; crie essa
 conta pelo formulário do jogo para ativar a permissão. O

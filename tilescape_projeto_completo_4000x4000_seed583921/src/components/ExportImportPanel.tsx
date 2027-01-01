@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { isCurrencyAmount } from '../types/currency';
+import { isCurrencyAmount, roundCurrency } from '../types/currency';
+import {
+  getMarketOfferTransportWorkPoints,
+  type MarketStorageStock,
+} from '../types/exportImportMarket';
 import type { ResidentialBuilding } from '../types/residence';
 import { PRODUCTS } from '../types/product';
 import { MAX_WAREHOUSE_PRICE } from '../types/warehouse';
@@ -19,6 +23,8 @@ export interface ExportImportOffer {
 export interface ExportImportMarketData {
   offers: ExportImportOffer[];
   availableStock: { productId: string; quantity: number }[];
+  stockSources: { productId: string; sources: MarketStorageStock[] }[];
+  estimatedUnitCosts: { productId: string; unitCost: number | null }[];
   workPoints: { available: number; generated: number; spent: number };
 }
 
@@ -34,7 +40,7 @@ interface ExportImportPanelProps {
   message: string;
   onFilterChange: (productId: string) => void;
   onCreateOffer: (offer: { productId: string; quantity: number; unitPrice: number }) => void;
-  onCancelOffer: (offerId: string) => void;
+  onCancelOffer: (sellerCenterId: string, offerId: string) => void;
   onBuyOffer: (offerId: string, quantity: number) => void;
   onClose: () => void;
 }
@@ -62,6 +68,14 @@ export default function ExportImportPanel({
     () => new Map((data?.availableStock ?? []).map((item) => [item.productId, item.quantity])),
     [data?.availableStock],
   );
+  const stockSourcesByProduct = useMemo(
+    () => new Map((data?.stockSources ?? []).map((item) => [item.productId, item.sources])),
+    [data?.stockSources],
+  );
+  const estimatedUnitCosts = useMemo(
+    () => new Map((data?.estimatedUnitCosts ?? []).map((item) => [item.productId, item.unitCost])),
+    [data?.estimatedUnitCosts],
+  );
   const [newProductId, setNewProductId] = useState('');
   const [quantity, setQuantity] = useState('1');
   const [unitPrice, setUnitPrice] = useState('1');
@@ -70,6 +84,24 @@ export default function ExportImportPanel({
   const selectedQuantity = Number(quantity);
   const parsedPrice = Number(unitPrice);
   const selectedAvailable = availableByProduct.get(newProductId) ?? 0;
+  const hasValidSelectedQuantity =
+    Number.isSafeInteger(selectedQuantity) &&
+    selectedQuantity > 0 &&
+    selectedQuantity <= selectedAvailable;
+  const estimatedTransportWorkPoints =
+    newProductId && hasValidSelectedQuantity
+      ? getMarketOfferTransportWorkPoints(
+          newProductId,
+          selectedQuantity,
+          stockSourcesByProduct.get(newProductId) ?? [],
+          building,
+        )
+      : null;
+  const estimatedUnitCost = estimatedUnitCosts.get(newProductId) ?? null;
+  const estimatedTotalProductCost =
+    estimatedUnitCost !== null && hasValidSelectedQuantity
+      ? roundCurrency(estimatedUnitCost * selectedQuantity)
+      : null;
   const canCreate =
     isOwner &&
     Number.isSafeInteger(selectedQuantity) &&
@@ -83,8 +115,7 @@ export default function ExportImportPanel({
     return !term || product.name.toLocaleLowerCase('pt-BR').includes(term);
   });
   const chosenProduct = PRODUCTS.find((product) => product.id === newProductId);
-  const ownOffers = (data?.offers ?? []).filter((offer) => offer.isOwnOffer);
-  const publicOffers = (data?.offers ?? []).filter((offer) => !offer.isOwnOffer);
+  const marketOffers = data?.offers ?? [];
 
   useEffect(() => {
     setPurchaseQuantities({});
@@ -168,10 +199,27 @@ export default function ExportImportPanel({
             {isBusy ? 'Processando…' : 'Publicar oferta'}
           </button>
           {chosenProduct && (
-            <small>
-              O estoque é reservado nos depósitos da cidade, começando pelos mais próximos deste Centro.
-              Produtos perecíveis continuam se deteriorando e podem reduzir a quantidade da oferta.
-            </small>
+            <>
+              <small>
+                Custo unitário estimado do produto:{' '}
+                {estimatedUnitCost === null
+                  ? 'indisponível'
+                  : `C$ ${money.format(estimatedUnitCost)} / unidade`}
+                {estimatedTotalProductCost !== null &&
+                  ` · Total estimado: C$ ${money.format(estimatedTotalProductCost)}`}
+              </small>
+              <small>
+                Transporte estimado para a quantidade atual:{' '}
+                {estimatedTransportWorkPoints === null
+                  ? 'indisponível para essa quantidade'
+                  : `${number.format(estimatedTransportWorkPoints)} Work Points`}
+                . O custo é pago pelo vendedor conforme as compras forem realizadas, não ao publicar.
+              </small>
+              <small>
+                O estoque é reservado nos depósitos da cidade, começando pelos mais próximos deste Centro.
+                Produtos perecíveis continuam se deteriorando e podem reduzir a quantidade da oferta.
+              </small>
+            </>
           )}
         </form>
       )}
@@ -198,46 +246,25 @@ export default function ExportImportPanel({
       </div>
       {isLoading && <p role="status">Carregando ofertas…</p>}
 
-      {isOwner && (
-        <section className="market-offer-section">
-          <h2>Minhas ofertas</h2>
-          {ownOffers.length === 0 ? <p>Você não tem ofertas abertas.</p> : (
-            <div className="market-offer-list">
-              {ownOffers.map((offer) => {
-                const product = PRODUCTS.find((item) => item.id === offer.productId);
-                return (
-                  <article className="market-offer-card" key={offer.id}>
-                    <strong>{product?.name ?? offer.productId}</strong>
-                    <span>{number.format(offer.remainingQuantity)} disponíveis · C$ {money.format(offer.unitPrice)} / unidade</span>
-                    <button
-                      type="button"
-                      className="accounting-view-button"
-                      disabled={isBusy}
-                      onClick={() => onCancelOffer(offer.id)}
-                    >
-                      Cancelar oferta
-                    </button>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      )}
-
       <section className="market-offer-section">
         <h2>Ofertas do mercado</h2>
-        {publicOffers.length === 0 && !isLoading ? (
+        {marketOffers.length === 0 && !isLoading ? (
           <p>Nenhuma oferta disponível para este filtro.</p>
         ) : (
           <div className="market-offer-list">
-            {publicOffers.map((offer) => {
+            {marketOffers.map((offer) => {
               const product = PRODUCTS.find((item) => item.id === offer.productId);
               const buyQuantity = Number(purchaseQuantities[offer.id] ?? '1');
               const importFee = offer.importTariffPercent;
               return (
                 <article className="market-offer-card" key={offer.id}>
                   <strong>{product?.name ?? offer.productId}</strong>
+                  {offer.isOwnOffer && (
+                    <>
+                      <span>Sua oferta</span>
+                      <small>O vendedor não pode comprar a própria oferta.</small>
+                    </>
+                  )}
                   <span>
                     {number.format(offer.remainingQuantity)} disponíveis · C$ {money.format(offer.unitPrice)} / unidade
                   </span>
@@ -245,7 +272,17 @@ export default function ExportImportPanel({
                   {importFee > 0 && (
                     <small>Tarifa de importação vigente: {number.format(importFee)}% (entre cidades).</small>
                   )}
-                  {isOwner && (
+                  {offer.isOwnOffer && (
+                    <button
+                      type="button"
+                      className="accounting-view-button"
+                      disabled={isBusy}
+                      onClick={() => onCancelOffer(offer.sellerCenterId, offer.id)}
+                    >
+                      Cancelar oferta
+                    </button>
+                  )}
+                  {isOwner && !offer.isOwnOffer && (
                     <div className="market-buy-controls">
                       <label>
                         Quantidade

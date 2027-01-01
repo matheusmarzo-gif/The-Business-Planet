@@ -20267,6 +20267,8 @@ async function start() {
           offerParams,
         );
         let availableStock: { productId: string; quantity: number }[] = [];
+        let stockSources: { productId: string; sources: MarketStorageStock[] }[] = [];
+        let estimatedUnitCosts: { productId: string; unitCost: number | null }[] = [];
         let workPoints = { available: 0, generated: 0, spent: 0 };
         if (isOwner) {
           const { rows: warehouseStocks } = await client.query<{
@@ -20327,11 +20329,25 @@ async function start() {
             [actorId, center.city_id],
           );
           const totals = new Map<string, number>();
+          const sourcesByProduct = new Map<string, MarketStorageStock[]>();
           for (const stock of [...warehouseStocks, ...galpaoStocks]) {
             if (!canStoreProduct(stock.building_type, stock.product_id)) continue;
             totals.set(stock.product_id, (totals.get(stock.product_id) ?? 0) + stock.quantity);
+            const sources = sourcesByProduct.get(stock.product_id) ?? [];
+            sources.push({
+              buildingId: stock.building_id,
+              type: stock.building_type,
+              x: stock.tile_x,
+              y: stock.tile_y,
+              availableQuantity: stock.quantity,
+            });
+            sourcesByProduct.set(stock.product_id, sources);
           }
           availableStock = [...totals].map(([productId, quantity]) => ({ productId, quantity }));
+          stockSources = [...sourcesByProduct].map(([productId, sources]) => ({
+            productId,
+            sources,
+          }));
 
           const { rows: worldRows } = await client.query<{ day: string }>(
             `SELECT to_char(world_time AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day
@@ -20352,6 +20368,35 @@ async function start() {
             getDailyWorkPoints(center.work_hours_per_day, RESIDENCE_STATS.health, technique);
           const spent = Number(workforceRows[0]?.spent ?? 0);
           workPoints = { available: Math.max(0, generated - spent), generated, spent };
+
+          const [productCostRows, marketPriceRows] = await Promise.all([
+            client.query<{ product_id: string; unit_cost: string }>(
+              `SELECT product_id, unit_cost::text
+               FROM player_product_costs
+               WHERE user_id = $1`,
+              [actorId],
+            ),
+            client.query<{ product_id: string; average_price: number }>(
+              `SELECT settings.product_id, AVG(settings.price)::float8 AS average_price
+               FROM warehouse_product_settings settings
+               JOIN all_buildings building ON building.id = settings.building_id
+               WHERE settings.mode = 'sell'
+                 AND settings.price > 0
+                 AND building.city_id = $1
+               GROUP BY settings.product_id`,
+              [center.city_id],
+            ),
+          ]);
+          const productCosts = new Map(
+            productCostRows.rows.map((row) => [row.product_id, Number(row.unit_cost)]),
+          );
+          const marketPrices = new Map(
+            marketPriceRows.rows.map((row) => [row.product_id, Number(row.average_price)]),
+          );
+          estimatedUnitCosts = PRODUCTS.map((product) => ({
+            productId: product.id,
+            unitCost: getEstimatedInventoryUnitCost(product.id, productCosts, marketPrices),
+          }));
         }
         const offers = offerRows.map((offer) => {
           const productTariff = tariffs[offer.product_id] ?? {
@@ -20372,7 +20417,7 @@ async function start() {
           };
         });
         await client.query('COMMIT');
-        response.json({ offers, availableStock, workPoints });
+        response.json({ offers, availableStock, stockSources, estimatedUnitCosts, workPoints });
       } catch (error: unknown) {
         await client.query('ROLLBACK').catch((rollbackError: unknown) => {
           console.error('Não foi possível reverter a consulta do mercado:', rollbackError);

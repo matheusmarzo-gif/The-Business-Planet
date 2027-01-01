@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  getMarketOfferTransportWorkPoints,
   getMarketTradeAmounts,
   getMarketTransportWorkPoints,
   getReservedMarketSpoilage,
@@ -50,6 +51,34 @@ test('market transportation charges a full extra leg for each 60-tile fraction',
   assert.equal(getMarketTransportWorkPoints('wood', 1, 60), oneUnitDemand);
   assert.equal(getMarketTransportWorkPoints('wood', 1, 61), oneUnitDemand * 2);
   assert.equal(getMarketTransportWorkPoints('wood', 1, 0), 0);
+});
+
+test('offer transport estimate follows the nearest-stock reservation plan', () => {
+  const stocks = [
+    { buildingId: 'far', type: 'warehouse' as const, x: 61, y: 0, availableQuantity: 5 },
+    { buildingId: 'near', type: 'warehouse' as const, x: 30, y: 0, availableQuantity: 2 },
+  ];
+  const estimated = getMarketOfferTransportWorkPoints(
+    'wood',
+    3,
+    stocks,
+    { type: 'export_import_center', x: 0, y: 0 },
+  );
+
+  assert.equal(
+    estimated,
+    getMarketTransportWorkPoints('wood', 2, 30) +
+      getMarketTransportWorkPoints('wood', 1, 61),
+  );
+  assert.equal(
+    getMarketOfferTransportWorkPoints(
+      'wood',
+      8,
+      stocks,
+      { type: 'export_import_center', x: 0, y: 0 },
+    ),
+    null,
+  );
 });
 
 test('cross-city tariffs are charged to the buyer and deducted from the seller', () => {

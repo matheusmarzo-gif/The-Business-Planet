@@ -3033,14 +3033,14 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     }
   };
 
-  const cancelExportImportOffer = async (offerId: string) => {
+  const cancelExportImportOffer = async (sellerCenterId: string, offerId: string) => {
     if (!selectedResidenceKey) return;
     setExportImportBusy(true);
     setExportImportError('');
     setExportImportMessage('');
     try {
       await cityRequest(
-        `/api/residential-buildings/${selectedResidenceKey}/export-import/offers/${offerId}`,
+        `/api/residential-buildings/${sellerCenterId}/export-import/offers/${offerId}`,
         { method: 'DELETE' },
       );
       setExportImportMessage('Oferta cancelada e estoque liberado.');
@@ -5178,7 +5178,9 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
               message={exportImportMessage}
               onFilterChange={setExportImportProductId}
               onCreateOffer={(offer) => void createExportImportOffer(offer)}
-              onCancelOffer={(offerId) => void cancelExportImportOffer(offerId)}
+              onCancelOffer={(sellerCenterId, offerId) =>
+                void cancelExportImportOffer(sellerCenterId, offerId)
+              }
               onBuyOffer={(offerId, quantity) => void buyExportImportOffer(offerId, quantity)}
               onClose={() => setIsExportImportOpen(false)}
             />

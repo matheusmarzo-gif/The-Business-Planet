@@ -1986,6 +1986,10 @@ de sucesso.
   Centro comprador e Centro comprador→depósito. Cada trecho custa a demanda
   normal da carga multiplicada por `teto(distância em tiles / 60)`. A entrega
   exige capacidade para toda a compra em um depósito elegível mais próximo.
+  A consulta do mercado também retorna, ao vendedor, a quantidade disponível por
+  depósito e o custo unitário estimado do produto, permitindo exibir antes da
+  publicação uma estimativa de transporte baseada no plano de reserva por
+  proximidade; essa estimativa não é debitada até ocorrer a venda.
   Tarifas só incidem entre cidades: exportação é descontada do vendedor,
   importação é acrescida ao pagamento do comprador, e ambas são creditadas às
   tesourarias municipais. O Work Point diário de cada Centro deriva dos

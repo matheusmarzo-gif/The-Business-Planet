@@ -116,6 +116,29 @@ export function getMarketTransportWorkPoints(
   return getTransportDemand(productId, quantity) * Math.ceil(distance / LINK_RADIUS);
 }
 
+export function getMarketOfferTransportWorkPoints(
+  productId: string,
+  quantity: number,
+  stocks: readonly MarketStorageStock[],
+  center: Pick<MarketStorageStock, 'type' | 'x' | 'y'>,
+): number | null {
+  const reservations = planMarketStockReservation(stocks, quantity, center);
+  if (!reservations) return null;
+
+  const stocksById = new Map(stocks.map((stock) => [stock.buildingId, stock]));
+  return reservations.reduce((total, reservation) => {
+    const stock = stocksById.get(reservation.buildingId);
+    if (!stock) {
+      throw new Error(`O depósito ${reservation.buildingId} não existe na estimativa de transporte.`);
+    }
+    return total + getMarketTransportWorkPoints(
+      productId,
+      reservation.quantity,
+      getBuildingDistance(stock, center),
+    );
+  }, 0);
+}
+
 export function getMarketTradeAmounts(input: {
   quantity: number;
   unitPrice: number;

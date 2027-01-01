@@ -1003,6 +1003,13 @@ e silos e pode ser cancelada para liberar o que ainda não foi vendido. As
 ofertas abertas ficam visíveis a todos os Centros do jogo e aceitam compras
 parciais.
 
+O formulário mostra o custo unitário estimado do produto (e o total para a
+quantidade escolhida) e estima os Work Points de transporte usando os depósitos
+mais próximos que reservariam o estoque. Esse custo de transporte é debitado do
+vendedor conforme as compras acontecem, não no momento da publicação. As ofertas
+do próprio jogador também aparecem em **Ofertas do mercado** e podem ser
+canceladas por ali; o servidor não permite que o vendedor compre a própria oferta.
+
 Uma compra só é concluída se houver um depósito do comprador com capacidade
 para receber toda a quantidade; o produto segue para o depósito elegível mais
 próximo. O vendedor paga em Work Points o transporte de cada depósito de origem

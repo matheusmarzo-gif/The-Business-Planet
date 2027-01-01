@@ -327,6 +327,7 @@ import {
 import {
   canMarketOfferBePurchased,
   DEFAULT_IMPORT_EXPORT_TARIFF_PERCENT,
+  getAutomaticMarketOrderWorkPointsShare,
   getMarketBuyerCashCost,
   getMarketTradeAmounts,
   getMarketTransportWorkPoints,
@@ -13068,6 +13069,41 @@ async function runDynamicShopPricing(): Promise<boolean> {
 let marketOfferExpirationRetryAfter = 0;
 const automaticMarketOrderRetryAfter = new Map<string, number>();
 
+async function getAutomaticMarketOrderCounts(
+  client: PoolClient,
+  centerIds: readonly string[],
+  day: string,
+): Promise<Map<string, { active: number; pending: number }>> {
+  const { rows } = await client.query<{
+    center_id: string;
+    active_order_count: number;
+    pending_order_count: number;
+  }>(
+    `SELECT center.id AS center_id,
+            COUNT(automatic_order.id)::int AS active_order_count,
+            COUNT(automatic_order.id) FILTER (
+              WHERE automatic_order.last_attempt_day IS NULL
+                 OR automatic_order.last_attempt_day < $2::date
+            )::int AS pending_order_count
+     FROM unnest($1::uuid[]) AS center(id)
+     LEFT JOIN export_import_automatic_orders automatic_order
+       ON automatic_order.status = 'open'
+      AND automatic_order.remaining_quantity > 0
+      AND automatic_order.started_day <= $2::date
+      AND automatic_order.expires_day > $2::date
+      AND (
+        automatic_order.seller_center_id = center.id
+        OR automatic_order.buyer_center_id = center.id
+      )
+     GROUP BY center.id`,
+    [centerIds, day],
+  );
+  return new Map(rows.map((row) => [
+    row.center_id,
+    { active: row.active_order_count, pending: row.pending_order_count },
+  ]));
+}
+
 async function loadMarketSellableStocks(
   client: PoolClient,
   ownerId: string,
@@ -13584,6 +13620,20 @@ async function attemptAutomaticMarketOrder(orderId: string, day: string) {
     const sellerBudget = budgets.get(seller.id);
     const buyerBudget = budgets.get(buyer.id);
     if (!sellerBudget || !buyerBudget) throw new Error('O orçamento dos Centros não foi carregado.');
+    const automaticOrderCounts = await getAutomaticMarketOrderCounts(client, centerIds, day);
+    const sellerPendingOrders = automaticOrderCounts.get(seller.id)?.pending ?? 0;
+    const buyerPendingOrders = automaticOrderCounts.get(buyer.id)?.pending ?? 0;
+    if (sellerPendingOrders === 0 || buyerPendingOrders === 0) {
+      throw new Error(`A ordem automática ${orderId} não foi incluída na divisão de Work Points.`);
+    }
+    const sellerWorkPointsShare = getAutomaticMarketOrderWorkPointsShare(
+      sellerBudget.available,
+      sellerPendingOrders,
+    );
+    const buyerWorkPointsShare = getAutomaticMarketOrderWorkPointsShare(
+      buyerBudget.available,
+      buyerPendingOrders,
+    );
     const centerDistance = getBuildingDistance(
       { type: 'export_import_center', x: seller.tile_x, y: seller.tile_y },
       { type: 'export_import_center', x: buyer.tile_x, y: buyer.tile_y },
@@ -13632,8 +13682,8 @@ async function attemptAutomaticMarketOrder(orderId: string, day: string) {
         getMarketTransportWorkPoints(order.product_id, quantity, centerDistance) +
         getMarketTransportWorkPoints(order.product_id, quantity, destination.distance);
       if (
-        sellerBudget.spent + sellerWorkPoints > sellerBudget.generated + 1e-8 ||
-        buyerBudget.spent + buyerWorkPoints > buyerBudget.generated + 1e-8
+        sellerWorkPoints > sellerWorkPointsShare + 1e-8 ||
+        buyerWorkPoints > buyerWorkPointsShare + 1e-8
       ) return false;
       if (
         order.order_type === 'buy_offer' &&
@@ -22713,6 +22763,12 @@ async function start() {
              WHERE center.id = ANY($1::uuid[])`,
             [centerIds, day],
           );
+          const automaticOrderCounts = await getAutomaticMarketOrderCounts(
+            client,
+            centerIds,
+            day,
+          );
+          const newOrderCount = previewOnly ? 1 : 0;
           const workPointBudget = new Map(
             workforceRows.map((workforce) => {
               const generated =
@@ -22723,7 +22779,20 @@ async function start() {
                   averageTechniques.get(workforce.center_id) ?? 10,
                 );
               const spent = Number(workforce.spent);
-              return [workforce.center_id, { generated, spent }];
+              const orderCounts = automaticOrderCounts.get(workforce.center_id);
+              const pendingOrderCount = (orderCounts?.pending ?? 0) + newOrderCount;
+              const activeOrderCount = (orderCounts?.active ?? 0) + newOrderCount;
+              const available = Math.max(0, generated - spent);
+              return [workforce.center_id, {
+                generated,
+                spent,
+                available: pendingOrderCount > 0
+                  ? getAutomaticMarketOrderWorkPointsShare(available, pendingOrderCount)
+                  : available,
+                dailyGenerated: activeOrderCount > 0
+                  ? getAutomaticMarketOrderWorkPointsShare(generated, activeOrderCount)
+                  : generated,
+              }];
             }),
           );
           const sellerBudget = workPointBudget.get(seller.id);
@@ -22731,14 +22800,8 @@ async function start() {
           if (!sellerBudget || !buyerBudget) {
             throw new Error('O saldo de Work Points de um dos Centros não foi carregado.');
           }
-          const sellerWorkPointsAvailable = Math.max(
-            0,
-            sellerBudget.generated - sellerBudget.spent,
-          );
-          const buyerWorkPointsAvailable = Math.max(
-            0,
-            buyerBudget.generated - buyerBudget.spent,
-          );
+          const sellerWorkPointsAvailable = sellerBudget.available;
+          const buyerWorkPointsAvailable = buyerBudget.available;
           const hasSufficientWorkPoints =
             sellerBudget.spent + sellerTransportWorkPoints <= sellerBudget.generated + 1e-8 &&
             buyerBudget.spent + buyerTransportWorkPoints <= buyerBudget.generated + 1e-8;
@@ -22758,8 +22821,8 @@ async function start() {
               buyerTransportWorkPoints,
               sellerWorkPointsAvailable,
               buyerWorkPointsAvailable,
-              sellerWorkPointsDailyGenerated: sellerBudget.generated,
-              buyerWorkPointsDailyGenerated: buyerBudget.generated,
+              sellerWorkPointsDailyGenerated: sellerBudget.dailyGenerated,
+              buyerWorkPointsDailyGenerated: buyerBudget.dailyGenerated,
               destinationName,
             });
             return;

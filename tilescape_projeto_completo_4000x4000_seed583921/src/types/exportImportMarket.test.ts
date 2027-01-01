@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   canMarketOfferBePurchased,
   getAutomaticMarketOrderEstimatedDays,
+  getAutomaticMarketOrderWorkPointsShare,
   getMarketBuyerCashCost,
   getMarketOfferTransportWorkPoints,
   getMarketTradeAmounts,
@@ -14,6 +15,15 @@ import {
   parseImportExportTariffs,
   planMarketStockReservation,
 } from './exportImportMarket';
+
+test('divides each center Work Point budget evenly among pending automatic orders', () => {
+  assert.equal(getAutomaticMarketOrderWorkPointsShare(90, 3), 30);
+  assert.equal(getAutomaticMarketOrderWorkPointsShare(15, 2), 7.5);
+  assert.throws(
+    () => getAutomaticMarketOrderWorkPointsShare(90, 0),
+    RangeError,
+  );
+});
 
 test('estimates automatic market order days from remaining Work Points at both centers', () => {
   assert.equal(

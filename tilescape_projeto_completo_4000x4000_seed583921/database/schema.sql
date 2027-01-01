@@ -752,6 +752,12 @@ CREATE INDEX IF NOT EXISTS export_import_automatic_orders_open_by_day
 CREATE INDEX IF NOT EXISTS export_import_automatic_orders_by_initiating_center
   ON export_import_automatic_orders (initiating_center_id, created_at)
   WHERE status = 'open';
+CREATE INDEX IF NOT EXISTS export_import_automatic_orders_by_seller_center
+  ON export_import_automatic_orders (seller_center_id, last_attempt_day)
+  WHERE status = 'open' AND remaining_quantity > 0;
+CREATE INDEX IF NOT EXISTS export_import_automatic_orders_by_buyer_center
+  ON export_import_automatic_orders (buyer_center_id, last_attempt_day)
+  WHERE status = 'open' AND remaining_quantity > 0;
 
 CREATE TABLE IF NOT EXISTS building_footprint_catalog (
   building_type TEXT PRIMARY KEY,

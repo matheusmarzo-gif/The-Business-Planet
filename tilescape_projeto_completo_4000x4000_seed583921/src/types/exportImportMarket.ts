@@ -8,6 +8,21 @@ export const DEFAULT_IMPORT_EXPORT_TARIFF_PERCENT = 10;
 export const MAX_OPEN_MARKET_BUY_OFFERS_PER_CENTER = 4;
 export const MAX_AUTOMATIC_MARKET_ORDER_DAYS = 120;
 
+export function getAutomaticMarketOrderWorkPointsShare(
+  availableWorkPoints: number,
+  orderCount: number,
+): number {
+  if (
+    !Number.isFinite(availableWorkPoints) ||
+    availableWorkPoints < 0 ||
+    !Number.isSafeInteger(orderCount) ||
+    orderCount <= 0
+  ) {
+    throw new RangeError('O orçamento e a quantidade de ordens automáticas são inválidos.');
+  }
+  return availableWorkPoints / orderCount;
+}
+
 export interface ProductImportExportTariff {
   exportPercent: number;
   importPercent: number;

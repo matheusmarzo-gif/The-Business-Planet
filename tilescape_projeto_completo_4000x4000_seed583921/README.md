@@ -1020,10 +1020,12 @@ por unidade já com impostos e limite de Work Points do comprador por unidade.
 O dinheiro e o estoque não são reservados ao publicar. Ao aceitar uma oferta
 de venda, ou ao atender uma oferta de compra escolhendo quantidade e preço por
 unidade, o jogo mostra uma confirmação com a estimativa de dias. Confirmada a
-operação, ela tenta executar imediatamente a maior parcela possível com os
-Work Points disponíveis nos Centros comprador e vendedor. O saldo da quantidade
-é tentado novamente no início de cada dia do jogo, usando os Work Points
-disponíveis naquele dia; os produtos ainda não adquiridos não ficam reservados
+operação, ela tenta executar imediatamente a maior parcela possível dentro da
+divisão igual dos Work Points disponíveis nos Centros comprador e vendedor.
+Cada Centro reparte seu saldo entre as ordens automáticas que ainda aguardam
+tentativa naquele dia; se uma ordem não puder usar sua parcela, o saldo fica
+disponível para as próximas. O saldo da quantidade é tentado novamente no início
+de cada dia do jogo; os produtos ainda não adquiridos não ficam reservados
 para aquela ordem. Cada parcela revalida tarifas, preço máximo, estoque,
 dinheiro, transporte e capacidade de armazenamento. A ordem pode ser cancelada
 pelo jogador e é encerrada se a oferta se esgotar ou vencer, ou ao completar

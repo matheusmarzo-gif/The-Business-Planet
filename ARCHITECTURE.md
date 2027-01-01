@@ -1833,9 +1833,9 @@ Better Auth.
 | `DELETE /api/residential-buildings/:id/export-import/offers/:offerId` | Dono do Centro vendedor | Cancela uma oferta aberta e libera as reservas restantes. |
 | `POST /api/residential-buildings/:id/export-import/buy-offers` | Dono do Centro concluído e ativo | Publica uma ordem sem reservar dinheiro nem estoque; recebe produto, quantidade desejada, máximo por unidade já com impostos e limite de Work Points do comprador por unidade. Cada Centro pode manter até quatro ordens abertas, com atendimento parcial, e cada ordem vence dez anos de jogo após a publicação. |
 | `DELETE /api/residential-buildings/:id/export-import/buy-offers/:offerId` | Dono do Centro comprador | Cancela uma ordem de compra aberta. |
-| `POST /api/residential-buildings/:id/export-import/offers/:offerId/buy` | Dono de Centro comprador concluído e ativo | Inicia uma ordem automática para a quantidade escolhida, sem reservar unidades para o comprador. Tenta executar imediatamente o máximo possível com os Work Points disponíveis nos dois Centros e repete no início de cada dia do jogo até completar, a oferta se esgotar ou vencer o prazo máximo de 120 dias. |
-| `POST /api/residential-buildings/:id/export-import/buy-offers/:offerId/quote` | Autenticado | Estima preço, tarifas, transporte e Work Points dos dois Centros para a quantidade e preço por unidade informados. |
-| `POST /api/residential-buildings/:id/export-import/buy-offers/:offerId/fulfill` | Dono de Centro vendedor concluído e ativo | Inicia uma ordem automática de venda para a quantidade e o preço escolhidos. Tenta executar imediatamente o máximo possível e repete diariamente, debitando Work Points dos dois Centros e respeitando limite de preço, Work Points máximos por unidade, estoque disponível e capacidade de armazenamento, por até 120 dias. |
+| `POST /api/residential-buildings/:id/export-import/offers/:offerId/buy` | Dono de Centro comprador concluído e ativo | Inicia uma ordem automática para a quantidade escolhida, sem reservar unidades para o comprador. Cada Centro divide seus Work Points disponíveis igualmente entre as ordens automáticas que ainda aguardam tentativa naquele dia; a ordem usa a parcela disponível de ambos os Centros. |
+| `POST /api/residential-buildings/:id/export-import/buy-offers/:offerId/quote` | Autenticado | Estima preço, tarifas, transporte e a parcela de Work Points dos dois Centros para a quantidade e preço por unidade informados, considerando as demais ordens automáticas. |
+| `POST /api/residential-buildings/:id/export-import/buy-offers/:offerId/fulfill` | Dono de Centro vendedor concluído e ativo | Inicia uma ordem automática de venda para a quantidade e o preço escolhidos. Usa a parcela de Work Points igualmente dividida de cada Centro e repete diariamente, respeitando limite de preço, Work Points máximos por unidade, estoque disponível e capacidade de armazenamento, por até 120 dias. |
 | `DELETE /api/residential-buildings/:id/export-import/automatic-orders/:orderId` | Dono do Centro que iniciou a ordem | Cancela uma ordem automática ainda aberta. |
 | `PUT /api/residential-buildings/:id/warehouse/automation` | Dono de armazém/silo concluído | Salva `{ collectorActive, supplierActive, equalizationActive }`; as três opções estão disponíveis em ambos os tipos. |
 | `PUT /api/residential-buildings/:id/galpao-automation` | Dono de Galpão concluído | Atualiza `collectActive` e/ou `equalizationActive`; o último habilita a equalização entre Galpões. |
@@ -1992,7 +1992,10 @@ de sucesso.
   automáticas parciais. `export_import_automatic_orders` registra a quantidade e
   o preço aceitos, os dois Centros, o dia da última tentativa e um prazo de até
   120 dias do jogo. A ordem tenta liquidar imediatamente e depois uma vez no
-  início de cada dia; cada parcela recalcula Work Points, estoque, espaço,
+  início de cada dia. Cada Centro divide seu Work Points disponível igualmente
+  entre as ordens automáticas que ainda aguardam tentativa naquele dia; ordens
+  que não conseguem usar sua parcela liberam o saldo para as próximas. Cada
+  parcela recalcula Work Points, estoque, espaço,
   tarifas e saldo, sem reservar previamente o restante da quantidade anunciada.
   Ordens pendentes são canceladas quando a oferta se esgota ou vence, quando o
   jogador as cancela ou quando atingem 120 dias. O preço máximo da ordem de

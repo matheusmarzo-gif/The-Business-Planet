@@ -133,6 +133,7 @@ import {
 import {
   calculateDailyRentRevenue,
   calculateEstimatedShopNetRevenue,
+  calculateMunicipalFinanceNet,
   getAccountingStockLossByProduct,
   estimateConstructionMaterialValue,
   estimateInventoryValue,
@@ -2081,26 +2082,44 @@ async function getMunicipalAccountingSummary(
   );
   const financeRow = financeRows[0];
   if (!financeRow) throw new Error(`O histórico financeiro da cidade ${cityId} não foi calculado.`);
+  const { rows: tariffRows } = await client.query<{
+    record_count: number;
+    export_tariff_income: string;
+    import_tariff_income: string;
+  }>(
+    `SELECT COUNT(*) FILTER (
+              WHERE (seller_city_id = $1 AND export_tariff > 0)
+                 OR (buyer_city_id = $1 AND import_tariff > 0)
+            )::int AS record_count,
+            COALESCE(SUM(export_tariff) FILTER (WHERE seller_city_id = $1), 0)::text
+              AS export_tariff_income,
+            COALESCE(SUM(import_tariff) FILTER (WHERE buyer_city_id = $1), 0)::text
+              AS import_tariff_income
+     FROM export_import_trades
+     WHERE game_day BETWEEN $2::date AND $3::date
+       AND ((seller_city_id = $1 AND export_tariff > 0)
+         OR (buyer_city_id = $1 AND import_tariff > 0))`,
+    [cityId, startDay, endDay],
+  );
+  const tariffRow = tariffRows[0];
+  if (!tariffRow) throw new Error(`As tarifas da cidade ${cityId} não foram calculadas.`);
   const lawFinance = {
     startDay,
     endDay,
-    hasHistory: financeRow.record_count > 0,
+    hasHistory: financeRow.record_count > 0 || tariffRow.record_count > 0,
     salaryTaxIncome: Number(financeRow.salary_tax_income),
+    exportTariffIncome: Number(tariffRow.export_tariff_income),
+    importTariffIncome: Number(tariffRow.import_tariff_income),
     productionIncentiveExpense: Number(financeRow.production_incentive_expense),
     foodRestrictionExpense: Number(financeRow.food_restriction_expense),
     incomeSupplementExpense: Number(financeRow.income_supplement_expense),
     studyIncentiveExpense: Number(financeRow.study_incentive_expense),
     subsidizedBooksExpense: Number(financeRow.subsidized_books_expense),
     lawProposalExpense: Number(financeRow.law_proposal_expense),
-    net: roundCurrency(
-      Number(financeRow.salary_tax_income) -
-        Number(financeRow.production_incentive_expense) -
-        Number(financeRow.food_restriction_expense) -
-        Number(financeRow.income_supplement_expense) -
-        Number(financeRow.study_incentive_expense) -
-        Number(financeRow.subsidized_books_expense) -
-        Number(financeRow.law_proposal_expense),
-    ),
+  };
+  const lawFinanceWithNet = {
+    ...lawFinance,
+    net: calculateMunicipalFinanceNet(lawFinance),
   };
 
   const { rows: receiptRows } = await client.query<{
@@ -2227,7 +2246,7 @@ async function getMunicipalAccountingSummary(
   return {
     cityId,
     cityName,
-    lawFinance,
+    lawFinance: lawFinanceWithNet,
     latestTaxReceipts,
     nextYearTaxForecast,
   };
@@ -21749,16 +21768,19 @@ async function start() {
           await client.query(
             `INSERT INTO export_import_trades
                (id, offer_id, buy_offer_id, seller_center_id, buyer_center_id,
-                destination_building_id, product_id, quantity, unit_price,
+                seller_city_id, buyer_city_id, destination_building_id,
+                product_id, quantity, unit_price,
                 export_tariff, import_tariff, seller_transport_work_points,
-                buyer_transport_work_points)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+                buyer_transport_work_points, game_day)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
             [
               randomUUID(),
               fulfillingBuyOffer ? null : offerId,
               fulfillingBuyOffer ? offerId : null,
               seller.id,
               buyer.id,
+              seller.city_id,
+              buyer.city_id,
               destination.id,
               productId,
               quantity,
@@ -21767,6 +21789,7 @@ async function start() {
               amounts.importTariff,
               sellerTransportWorkPoints,
               buyerTransportWorkPoints,
+              day,
             ],
           );
           await client.query('COMMIT');

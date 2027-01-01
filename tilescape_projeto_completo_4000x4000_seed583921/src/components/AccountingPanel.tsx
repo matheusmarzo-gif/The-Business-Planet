@@ -1219,9 +1219,9 @@ export default function AccountingPanel({
                 {municipality && (
                   <section
                     className="accounting-property-section"
-                    aria-label="Ganhos e perdas das leis municipais"
+                    aria-label="Receitas e despesas municipais"
                   >
-                    <h2>Ganhos e perdas das leis</h2>
+                    <h2>Receitas e despesas municipais</h2>
                     <p className="accounting-history-note">
                       Semana do jogo: {formatDay(municipality.lawFinance.startDay)} a{' '}
                       {formatDay(municipality.lawFinance.endDay)}. Valores efetivamente
@@ -1231,6 +1231,14 @@ export default function AccountingPanel({
                       <article>
                         <span>Imposto sobre salários recebido</span>
                         <strong>{formatMoney(municipality.lawFinance.salaryTaxIncome)}</strong>
+                      </article>
+                      <article>
+                        <span>Tarifas de exportação recebidas</span>
+                        <strong>{formatMoney(municipality.lawFinance.exportTariffIncome)}</strong>
+                      </article>
+                      <article>
+                        <span>Tarifas de importação recebidas</span>
+                        <strong>{formatMoney(municipality.lawFinance.importTariffIncome)}</strong>
                       </article>
                       <article>
                         <span>Incentivos à produção pagos</span>
@@ -1271,13 +1279,14 @@ export default function AccountingPanel({
                         >
                           {formatMoney(municipality.lawFinance.net)}
                         </strong>
-                        <small>Imposto recebido menos os custos das leis</small>
+                        <small>Receitas de impostos e tarifas menos os custos das leis</small>
                       </article>
                     </div>
                     {!municipality.lawFinance.hasHistory && (
                       <p className="accounting-history-note">
                         Não há movimentações registradas neste período. O histórico começa com
-                        esta atualização; períodos anteriores não são reconstruídos.
+                        esta atualização; tarifas de negociações anteriores não têm atribuição
+                        segura de cidade e dia do jogo e não são reconstruídas.
                       </p>
                     )}
                   </section>

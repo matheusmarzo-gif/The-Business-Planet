@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  calculateMunicipalFinanceNet,
   calculateDailyRentRevenue,
   calculateEstimatedShopNetRevenue,
   estimateConstructionMaterialValue,
@@ -23,6 +24,23 @@ import {
   type AccountingSchool,
   type AccountingShop,
 } from './accounting.js';
+
+test('includes export and import tariff income in the municipal net balance', () => {
+  assert.equal(
+    calculateMunicipalFinanceNet({
+      salaryTaxIncome: 100,
+      exportTariffIncome: 25,
+      importTariffIncome: 15,
+      productionIncentiveExpense: 20,
+      foodRestrictionExpense: 5,
+      incomeSupplementExpense: 10,
+      studyIncentiveExpense: 4,
+      subsidizedBooksExpense: 3,
+      lawProposalExpense: 8,
+    }),
+    90,
+  );
+});
 
 test('calculates farm Work Points needed from active crop days', () => {
   assert.equal(getAccountingFarmWorkPointsNeeded(5000, 6, 12, 100), 30000);

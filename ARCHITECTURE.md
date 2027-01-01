@@ -1924,8 +1924,13 @@ de sucesso.
   sobre salários, os custos dos incentivos, da Restrição Alimentar, da
   Complementação de Renda e do Incentivo ao Estudo, além da apresentação de
   propostas. No Contábil municipal, `GET /api/accounting` agrega
-  esses movimentos para a semana selecionada, lista os últimos pagamentos
-  anuais recebidos por contribuinte e projeta o rateio do próximo ano com os
+  esses movimentos e as tarifas de exportação/importação registradas em
+  `export_import_trades` para a semana selecionada. As tarifas são atribuídas
+  às cidades do vendedor e do comprador e ao dia do jogo gravados na negociação.
+  O histórico tarifário anterior à adição desses campos não é reconstruído,
+  pois não é possível inferir com segurança cidade e dia do jogo pelo horário
+  real da transação. O resumo também lista os últimos pagamentos anuais
+  recebidos por contribuinte e projeta o rateio do próximo ano com os
   patrimônios, carteiras e lucros atuais.
 - O reset do mundo preserva as contas e os perfis de login Better Auth, mas
   limpa cidades, estradas, construções, contadores, históricos, cobranças
@@ -1993,7 +1998,8 @@ de sucesso.
   cancelada com liberação das demais reservas. A API impede mover ou demolir
   depósitos com reservas e mover Centros com ofertas abertas. `export_import_trades`
   guarda a referência opcional à oferta de venda ou de compra, valores, tarifas
-  e custos de Work Points por trecho, preservando o
+  e custos de Work Points por trecho, além do dia de jogo e das cidades do
+  vendedor e comprador no momento da negociação, preservando o
   histórico mesmo quando construções relacionadas são removidas. O transporte
   do vendedor é depósito→Centro vendedor; o do comprador é Centro vendedor→
   Centro comprador e Centro comprador→depósito. Cada trecho custa a demanda

@@ -1872,9 +1872,14 @@ previsão da próxima virada, calculada com carteira e tiles atuais e o lucro
 acumulado no ano corrente; ela pode mudar até a apuração. A conta Master também
 paga esses impostos quando possui carteira ou tiles tributáveis. Para a conta
 da prefeitura, **Contábil → Resumo** mostra os impostos anuais recebidos por
-contribuinte, a previsão de arrecadação do próximo ano e o balanço semanal das
-leis municipais. O histórico financeiro das leis começa a ser acumulado após
-a implantação do registro e não inclui períodos anteriores. Cada jogador pode
+contribuinte, a previsão de arrecadação do próximo ano, o balanço semanal das
+leis municipais e as receitas semanais das tarifas de exportação e importação.
+Cada tarifa é atribuída à cidade correspondente e à semana do jogo em que a
+negociação ocorreu. O histórico tarifário anterior à implantação desses campos
+não é reconstruído, pois o registro antigo não permite determinar com segurança
+a cidade e o dia do jogo da negociação. O histórico financeiro das leis começa
+a ser acumulado após a implantação do registro e não inclui períodos anteriores.
+Cada jogador pode
 ocupar no máximo 15.000 tiles por cidade e 850.000 no mundo,
 somando construções e estradas próprias. A aba **Lojas comerciais**
 lista todas as lojas do jogador e soma salários pagos, receita e unidades vendidas

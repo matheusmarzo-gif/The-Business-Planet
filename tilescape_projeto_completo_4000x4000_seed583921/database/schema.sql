@@ -688,6 +688,8 @@ CREATE TABLE IF NOT EXISTS export_import_trades (
   buy_offer_id UUID REFERENCES export_import_buy_offers (id) ON DELETE SET NULL,
   seller_center_id UUID REFERENCES all_buildings (id) ON DELETE SET NULL,
   buyer_center_id UUID REFERENCES all_buildings (id) ON DELETE SET NULL,
+  seller_city_id UUID REFERENCES city_assemblies (id) ON DELETE SET NULL,
+  buyer_city_id UUID REFERENCES city_assemblies (id) ON DELETE SET NULL,
   destination_building_id UUID REFERENCES all_buildings (id) ON DELETE SET NULL,
   product_id TEXT NOT NULL,
   quantity INTEGER NOT NULL CHECK (quantity > 0),
@@ -696,16 +698,28 @@ CREATE TABLE IF NOT EXISTS export_import_trades (
   import_tariff NUMERIC(12, 2) NOT NULL DEFAULT 0 CHECK (import_tariff >= 0),
   seller_transport_work_points NUMERIC(20, 4) NOT NULL CHECK (seller_transport_work_points >= 0),
   buyer_transport_work_points NUMERIC(20, 4) NOT NULL CHECK (buyer_transport_work_points >= 0),
+  game_day DATE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );
 ALTER TABLE export_import_trades
   ADD COLUMN IF NOT EXISTS buy_offer_id UUID
-    REFERENCES export_import_buy_offers (id) ON DELETE SET NULL;
+    REFERENCES export_import_buy_offers (id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS seller_city_id UUID
+    REFERENCES city_assemblies (id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS buyer_city_id UUID
+    REFERENCES city_assemblies (id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS game_day DATE;
 
 CREATE INDEX IF NOT EXISTS export_import_trades_by_offer
   ON export_import_trades (offer_id, created_at);
 CREATE INDEX IF NOT EXISTS export_import_trades_by_buy_offer
   ON export_import_trades (buy_offer_id, created_at);
+CREATE INDEX IF NOT EXISTS export_import_trades_by_seller_city_day
+  ON export_import_trades (seller_city_id, game_day)
+  WHERE export_tariff > 0;
+CREATE INDEX IF NOT EXISTS export_import_trades_by_buyer_city_day
+  ON export_import_trades (buyer_city_id, game_day)
+  WHERE import_tariff > 0;
 
 CREATE TABLE IF NOT EXISTS building_footprint_catalog (
   building_type TEXT PRIMARY KEY,

@@ -381,6 +381,8 @@ export interface AccountingMunicipalLawFinance {
   endDay: string;
   hasHistory: boolean;
   salaryTaxIncome: number;
+  exportTariffIncome: number;
+  importTariffIncome: number;
   productionIncentiveExpense: number;
   foodRestrictionExpense: number;
   incomeSupplementExpense: number;
@@ -388,6 +390,33 @@ export interface AccountingMunicipalLawFinance {
   subsidizedBooksExpense: number;
   lawProposalExpense: number;
   net: number;
+}
+
+export function calculateMunicipalFinanceNet(
+  finance: Pick<
+    AccountingMunicipalLawFinance,
+    | 'salaryTaxIncome'
+    | 'exportTariffIncome'
+    | 'importTariffIncome'
+    | 'productionIncentiveExpense'
+    | 'foodRestrictionExpense'
+    | 'incomeSupplementExpense'
+    | 'studyIncentiveExpense'
+    | 'subsidizedBooksExpense'
+    | 'lawProposalExpense'
+  >,
+): number {
+  return roundCurrency(
+    finance.salaryTaxIncome +
+      finance.exportTariffIncome +
+      finance.importTariffIncome -
+      finance.productionIncentiveExpense -
+      finance.foodRestrictionExpense -
+      finance.incomeSupplementExpense -
+      finance.studyIncentiveExpense -
+      finance.subsidizedBooksExpense -
+      finance.lawProposalExpense,
+  );
 }
 
 export interface AccountingMunicipalTaxPayer {

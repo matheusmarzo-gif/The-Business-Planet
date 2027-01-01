@@ -385,6 +385,7 @@ export interface AccountingMunicipalLawFinance {
   foodRestrictionExpense: number;
   incomeSupplementExpense: number;
   studyIncentiveExpense: number;
+  subsidizedBooksExpense: number;
   lawProposalExpense: number;
   net: number;
 }

@@ -9,7 +9,10 @@ import {
   getMunicipalFoodRestrictionDailyCost,
   getMunicipalIncomeSupplement,
   getMunicipalIncomeSupplementEstimate,
+  getMunicipalLocalFestivalActivationCost,
+  getMunicipalLocalFestivalDaysRemaining,
   getMunicipalLawProposalCost,
+  getMunicipalSubsidizedBooksDailyCost,
   getMunicipalStudyIncentiveDailyCost,
   getMunicipalStudyIncentiveHouseholdIncome,
   getMunicipalStudyPromotionRate,
@@ -17,6 +20,8 @@ import {
   isMunicipalIncentiveEnabled,
   isMunicipalSalaryTaxEnabled,
   expireMunicipalTerritorialLaws,
+  expireMunicipalLaws,
+  isMunicipalLocalFestivalActiveOnDay,
   parseMunicipalLaws,
   prepareMunicipalLawPromulgation,
 } from './municipalLaws.js';
@@ -39,6 +44,12 @@ test('defaults all municipal laws to inactive and uses base demand as food minim
   assert.equal(laws.territorialTaxExtra.active, false);
   assert.equal(laws.studyIncentive.active, false);
   assert.equal(laws.studyIncentive.level, 'low');
+  assert.equal(laws.subsidizedChildrenBooks, false);
+  assert.deepEqual(laws.localFestival, {
+    active: false,
+    startsAtDay: null,
+    endsAtDay: null,
+  });
   assert.equal(laws.foodRestriction.maximumConsumptionPerPerson.rice, 0.5);
 });
 
@@ -61,9 +72,13 @@ test('accepts territorial laws and keeps old law JSON compatible', () => {
   const oldLawJson = JSON.parse(JSON.stringify(laws));
   delete oldLawJson.territorialExemption;
   delete oldLawJson.territorialTaxExtra;
+  delete oldLawJson.subsidizedChildrenBooks;
+  delete oldLawJson.localFestival;
   const parsedOld = parseMunicipalLaws(oldLawJson, baseDemand);
   assert.equal(parsedOld?.territorialExemption.active, false);
   assert.equal(parsedOld?.territorialTaxExtra.active, false);
+  assert.equal(parsedOld?.subsidizedChildrenBooks, false);
+  assert.equal(parsedOld?.localFestival.active, false);
 });
 
 test('calculates study incentive costs and dependent promotion rates for each level', () => {
@@ -73,6 +88,39 @@ test('calculates study incentive costs and dependent promotion rates for each le
   assert.equal(getMunicipalStudyIncentiveDailyCost(20, 10, 'low'), 100);
   assert.equal(getMunicipalStudyIncentiveDailyCost(20, 10, 'medium'), 400);
   assert.equal(getMunicipalStudyIncentiveDailyCost(20, 10, 'high'), 2_400);
+});
+
+test('calculates subsidized books and local festival costs from the requested formulas', () => {
+  assert.equal(getMunicipalSubsidizedBooksDailyCost(20, 12), 240);
+  assert.equal(getMunicipalLocalFestivalActivationCost(20), 4_320_000);
+  assert.throws(() => getMunicipalSubsidizedBooksDailyCost(20, -1), RangeError);
+});
+
+test('starts a 60-day festival on promulgation and expires it on the exclusive end date', () => {
+  const current = createDefaultMunicipalLaws(baseDemand);
+  const proposed = {
+    ...current,
+    localFestival: { active: true, startsAtDay: null, endsAtDay: null },
+  };
+  const promulgated = prepareMunicipalLawPromulgation(
+    current,
+    proposed,
+    1100,
+    '1100-01-01',
+  );
+
+  assert.equal(promulgated.localFestival.startsAtDay, '1100-01-01');
+  assert.equal(promulgated.localFestival.endsAtDay, '1100-03-02');
+  assert.equal(getMunicipalLocalFestivalDaysRemaining('1100-01-01', '1100-03-02'), 60);
+  assert.equal(isMunicipalLocalFestivalActiveOnDay(promulgated.localFestival, '1100-01-01'), true);
+  assert.equal(isMunicipalLocalFestivalActiveOnDay(promulgated.localFestival, '1100-03-01'), true);
+  assert.equal(isMunicipalLocalFestivalActiveOnDay(promulgated.localFestival, '1100-03-02'), false);
+  assert.equal(expireMunicipalLaws(promulgated, 1100, '1100-03-01').localFestival.active, true);
+  assert.deepEqual(expireMunicipalLaws(promulgated, 1100, '1100-03-02').localFestival, {
+    active: false,
+    startsAtDay: null,
+    endsAtDay: null,
+  });
 });
 
 test('adds study benefits and counts only enrolled dependents as consumers', () => {
@@ -217,10 +265,14 @@ test('describes the changed municipal laws for voting', () => {
   proposed.territorialExemption.threshold = 500;
   proposed.territorialExemption.refundRate = 0.25;
   proposed.industryIncentive = true;
+  proposed.subsidizedChildrenBooks = true;
+  proposed.localFestival.active = true;
 
   const description = describeMunicipalLawChanges(current, proposed);
   assert.ok(description.some((change) => change.includes('Isenção Territorial')));
   assert.ok(description.some((change) => change.includes('Incentivo à Indústria')));
+  assert.ok(description.some((change) => change.includes('Livros Infantis Subsidiados')));
+  assert.ok(description.some((change) => change.includes('Festa Local da Cidade')));
 });
 
 test('applies territorial exemption and extra taxation around the same threshold', () => {

@@ -51,3 +51,13 @@ export function allocateImmigrants(
   }
   return additions;
 }
+
+export function allocateFestivalImmigrants(
+  buildings: ImmigrationCandidate[],
+  jobVacancies: number,
+): Map<string, number> {
+  if (!Number.isSafeInteger(jobVacancies) || jobVacancies < 0) {
+    throw new RangeError('A quantidade de vagas de emprego é inválida.');
+  }
+  return jobVacancies > 0 ? allocateImmigrants(buildings, 1) : new Map();
+}

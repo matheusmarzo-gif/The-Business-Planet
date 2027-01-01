@@ -260,15 +260,18 @@ export function getPredictedSchoolGain(
   teacherQualification: number,
   studentQualification: number,
   classSize: number,
+  additionalCycleGain = 0,
 ): number {
   assertNonNegativeFinite(teacherQualification, 'A qualificação do professor');
   assertNonNegativeFinite(studentQualification, 'A qualificação do aluno');
+  assertNonNegativeFinite(additionalCycleGain, 'O bônus escolar adicional');
   const rule = SCHOOL_RULES[type];
   const teacherContribution = Math.min(rule.pMax, getTeacherBase(rule, teacherQualification));
   return rule.cycleCoefficient *
     teacherContribution *
     getStudentBonus(rule, studentQualification) *
-    getSchoolRoomInfluence(classSize);
+    getSchoolRoomInfluence(classSize) +
+    additionalCycleGain;
 }
 
 export function getExpectedFinalSchoolQualification(
@@ -276,9 +279,16 @@ export function getExpectedFinalSchoolQualification(
   teacherQualification: number,
   studentQualification: number,
   classSize: number,
+  additionalCycleGain = 0,
 ): number {
   return studentQualification +
-    getPredictedSchoolGain(type, teacherQualification, studentQualification, classSize);
+    getPredictedSchoolGain(
+      type,
+      teacherQualification,
+      studentQualification,
+      classSize,
+      additionalCycleGain,
+    );
 }
 
 export function getProjectedFinalSchoolQualification(
@@ -289,6 +299,7 @@ export function getProjectedFinalSchoolQualification(
   elapsedDays: number,
   qaAcquired: number,
   cycleStartedAt: string,
+  additionalCycleGain = 0,
 ): number {
   if (!Number.isInteger(elapsedDays) || elapsedDays < 0) {
     throw new RangeError('Os dias decorridos precisam ser um inteiro não negativo.');
@@ -304,6 +315,7 @@ export function getProjectedFinalSchoolQualification(
     teacherQualification,
     studentQualification,
     classSize,
+    additionalCycleGain,
   ) * (remainingDays / gainCycleDays);
   return studentQualification + qaAcquired + remainingGain;
 }

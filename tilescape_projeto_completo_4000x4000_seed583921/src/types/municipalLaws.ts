@@ -26,7 +26,10 @@ export interface MunicipalLawEstimateData {
   averageNetDailySalary: number;
   population: number;
   studyingPopulation: number;
+  schoolIStudentCount: number;
   studyIncentiveDailyCost: number;
+  subsidizedBooksDailyCost: number;
+  localFestivalActivationCost: number;
   proposalPromulgationCost: number;
   foodRestrictionDailyCost: number;
   territorialExemptionRefundExpense: number;
@@ -45,6 +48,9 @@ export const MUNICIPAL_TERRITORIAL_EXEMPTION_MAX_REFUND_RATE = 1;
 export const MUNICIPAL_TERRITORIAL_EXTRA_MAX_RATE = 3;
 export const MUNICIPAL_TERRITORIAL_LAW_DURATION_YEARS = 4;
 export const MUNICIPAL_LAW_PROPOSAL_COST_MULTIPLIER = 100;
+export const MUNICIPAL_LOCAL_FESTIVAL_DURATION_DAYS = 60;
+export const MUNICIPAL_LOCAL_FESTIVAL_COOLDOWN_YEARS = 1;
+export const MUNICIPAL_SUBSIDIZED_BOOKS_QA_PER_CYCLE = 1;
 export const MUNICIPAL_DEPENDENT_PROMOTION_RATE = 0.09;
 
 export type MunicipalStudyIncentiveLevel = 'low' | 'medium' | 'high';
@@ -101,6 +107,12 @@ export interface MunicipalLaws {
     active: boolean;
     level: MunicipalStudyIncentiveLevel;
   };
+  subsidizedChildrenBooks: boolean;
+  localFestival: {
+    active: boolean;
+    startsAtDay: string | null;
+    endsAtDay: string | null;
+  };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -113,6 +125,19 @@ function isValidNonNegativeAmount(value: unknown, maximum: number): value is num
     value >= 0 &&
     value <= maximum &&
     Number.isSafeInteger(Math.round(value * 100));
+}
+
+function isValidGameDay(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function addGameDays(day: string, days: number): string {
+  if (!isValidGameDay(day)) throw new RangeError('A data da lei municipal é inválida.');
+  const date = new Date(`${day}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
 }
 
 export function createDefaultMunicipalLaws(
@@ -154,6 +179,8 @@ export function createDefaultMunicipalLaws(
       expiresAtYear: null,
     },
     studyIncentive: { active: false, level: 'low' },
+    subsidizedChildrenBooks: false,
+    localFestival: { active: false, startsAtDay: null, endsAtDay: null },
   };
 }
 
@@ -178,6 +205,11 @@ export function parseMunicipalLaws(
     ? defaults.studyIncentive
     : isRecord(value.studyIncentive)
       ? value.studyIncentive
+      : null;
+  const localFestival = value.localFestival === undefined
+    ? defaults.localFestival
+    : isRecord(value.localFestival)
+      ? value.localFestival
       : null;
   if (
     !isRecord(incomeSupplement) ||
@@ -223,7 +255,24 @@ export function parseMunicipalLaws(
         territorialTaxExtra.expiresAtYear < 1100)) ||
     !studyIncentive ||
     typeof studyIncentive.active !== 'boolean' ||
-    !['low', 'medium', 'high'].includes(String(studyIncentive.level))
+    !['low', 'medium', 'high'].includes(String(studyIncentive.level)) ||
+    (value.subsidizedChildrenBooks !== undefined &&
+      typeof value.subsidizedChildrenBooks !== 'boolean') ||
+    !localFestival ||
+    typeof localFestival.active !== 'boolean' ||
+    (localFestival.startsAtDay !== undefined &&
+      localFestival.startsAtDay !== null &&
+      !isValidGameDay(localFestival.startsAtDay)) ||
+    (localFestival.endsAtDay !== undefined &&
+      localFestival.endsAtDay !== null &&
+      !isValidGameDay(localFestival.endsAtDay)) ||
+    ((localFestival.startsAtDay ?? null) === null) !==
+      ((localFestival.endsAtDay ?? null) === null) ||
+    (localFestival.startsAtDay !== undefined &&
+      localFestival.startsAtDay !== null &&
+      localFestival.endsAtDay !== undefined &&
+      localFestival.endsAtDay !== null &&
+      localFestival.endsAtDay <= localFestival.startsAtDay)
   ) {
     return null;
   }
@@ -283,6 +332,16 @@ export function parseMunicipalLaws(
     studyIncentive: {
       active: studyIncentive.active,
       level: studyIncentive.level as MunicipalStudyIncentiveLevel,
+    },
+    subsidizedChildrenBooks: value.subsidizedChildrenBooks === true,
+    localFestival: {
+      active: localFestival.active,
+      startsAtDay: isValidGameDay(localFestival.startsAtDay)
+        ? localFestival.startsAtDay
+        : null,
+      endsAtDay: isValidGameDay(localFestival.endsAtDay)
+        ? localFestival.endsAtDay
+        : null,
     },
   };
 }
@@ -370,6 +429,58 @@ export function getMunicipalLawProposalCost(
   return roundCurrency(cost);
 }
 
+export function getMunicipalSubsidizedBooksDailyCost(
+  averageNetDailySalary: number,
+  schoolIStudentCount: number,
+): number {
+  if (
+    !Number.isFinite(averageNetDailySalary) ||
+    averageNetDailySalary < 0 ||
+    !Number.isSafeInteger(schoolIStudentCount) ||
+    schoolIStudentCount < 0
+  ) {
+    throw new RangeError('Os valores do custo dos Livros Infantis Subsidiados são inválidos.');
+  }
+  return roundCurrency(averageNetDailySalary * schoolIStudentCount);
+}
+
+export function getMunicipalLocalFestivalActivationCost(
+  averageNetDailySalary: number,
+): number {
+  if (!Number.isFinite(averageNetDailySalary) || averageNetDailySalary < 0) {
+    throw new RangeError('O salário médio da Festa Local da Cidade é inválido.');
+  }
+  return roundCurrency(
+    averageNetDailySalary * MUNICIPAL_LOCAL_FESTIVAL_DURATION_DAYS * 3600,
+  );
+}
+
+export function getMunicipalLocalFestivalDaysRemaining(
+  currentDay: string,
+  endsAtDay: string | null,
+): number {
+  if (!isValidGameDay(currentDay) || (endsAtDay !== null && !isValidGameDay(endsAtDay))) {
+    throw new RangeError('O período da Festa Local da Cidade é inválido.');
+  }
+  if (endsAtDay === null || endsAtDay <= currentDay) return 0;
+  return Math.ceil(
+    (Date.parse(`${endsAtDay}T00:00:00Z`) - Date.parse(`${currentDay}T00:00:00Z`)) /
+      86_400_000,
+  );
+}
+
+export function isMunicipalLocalFestivalActiveOnDay(
+  festival: MunicipalLaws['localFestival'],
+  day: string,
+): boolean {
+  if (!isValidGameDay(day)) throw new RangeError('O dia da Festa Local da Cidade é inválido.');
+  return festival.active &&
+    festival.startsAtDay !== null &&
+    festival.endsAtDay !== null &&
+    day >= festival.startsAtDay &&
+    day < festival.endsAtDay;
+}
+
 function sameTerritorialExemptionSettings(
   first: MunicipalLaws['territorialExemption'],
   second: MunicipalLaws['territorialExemption'],
@@ -390,10 +501,12 @@ export function prepareMunicipalLawPromulgation(
   current: MunicipalLaws,
   proposed: MunicipalLaws,
   year: number,
+  day: string = `${year}-01-01`,
 ): MunicipalLaws {
   if (!Number.isSafeInteger(year) || year < 1100) {
     throw new RangeError('O ano de promulgação é inválido.');
   }
+  if (!isValidGameDay(day)) throw new RangeError('O dia de promulgação é inválido.');
   const next = structuredClone(proposed);
   if (next.territorialExemption.active) {
     next.territorialExemption.expiresAtYear =
@@ -410,6 +523,37 @@ export function prepareMunicipalLawPromulgation(
         : year + MUNICIPAL_TERRITORIAL_LAW_DURATION_YEARS;
   } else {
     next.territorialTaxExtra.expiresAtYear = null;
+  }
+  if (next.localFestival.active) {
+    if (current.localFestival.active) {
+      next.localFestival.startsAtDay = current.localFestival.startsAtDay;
+      next.localFestival.endsAtDay = current.localFestival.endsAtDay;
+    } else {
+      next.localFestival.startsAtDay = day;
+      next.localFestival.endsAtDay = addGameDays(
+        day,
+        MUNICIPAL_LOCAL_FESTIVAL_DURATION_DAYS,
+      );
+    }
+  } else {
+    next.localFestival.startsAtDay = null;
+    next.localFestival.endsAtDay = null;
+  }
+  return next;
+}
+
+export function expireMunicipalLaws(
+  laws: MunicipalLaws,
+  year: number,
+  day: string,
+): MunicipalLaws {
+  if (!isValidGameDay(day)) throw new RangeError('O dia de vigência das leis é inválido.');
+  const next = expireMunicipalTerritorialLaws(laws, year);
+  if (next.localFestival.active && next.localFestival.endsAtDay !== null &&
+      next.localFestival.endsAtDay <= day) {
+    next.localFestival.active = false;
+    next.localFestival.startsAtDay = null;
+    next.localFestival.endsAtDay = null;
   }
   return next;
 }
@@ -539,6 +683,20 @@ export function describeMunicipalLawChanges(
       proposed.studyIncentive.active
         ? `Ativar Incentivo ao Estudo: nível ${proposed.studyIncentive.level}`
         : 'Desativar Incentivo ao Estudo',
+    );
+  }
+  if (current.subsidizedChildrenBooks !== proposed.subsidizedChildrenBooks) {
+    changes.push(
+      proposed.subsidizedChildrenBooks
+        ? 'Ativar Livros Infantis Subsidiados: +1 QA por aluno no ciclo da Escola I'
+        : 'Desativar Livros Infantis Subsidiados',
+    );
+  }
+  if (current.localFestival.active !== proposed.localFestival.active) {
+    changes.push(
+      proposed.localFestival.active
+        ? `Ativar Festa Local da Cidade: até 1 imigrante por dia durante ${MUNICIPAL_LOCAL_FESTIVAL_DURATION_DAYS} dias`
+        : 'Desativar Festa Local da Cidade',
     );
   }
   return changes;

@@ -35,6 +35,25 @@ test('school cycle gains apply level caps, student bonuses, and coefficients', (
   assert.ok(Math.abs(getPredictedSchoolGain('school_iv', 500, 10.8, 80) - 16.2) < 1e-12);
 });
 
+test('subsidized books add one School I QA across the full cycle and remaining projection', () => {
+  const baseGain = getPredictedSchoolGain('school_i', 500, 10, 80);
+  assert.equal(getPredictedSchoolGain('school_i', 500, 10, 80, 1), baseGain + 1);
+  assert.equal(getPredictedSchoolGain('school_ii', 500, 10, 80, 0),
+    getPredictedSchoolGain('school_ii', 500, 10, 80));
+
+  const projection = getProjectedFinalSchoolQualification(
+    'school_i',
+    500,
+    10,
+    80,
+    0,
+    0,
+    '1100-01-01',
+    1,
+  );
+  assert.equal(projection, 10 + baseGain + 1);
+});
+
 test('expected class qualification uses that class teacher and its average student QA', () => {
   const classSize = 40;
   const studentQualification = 12;

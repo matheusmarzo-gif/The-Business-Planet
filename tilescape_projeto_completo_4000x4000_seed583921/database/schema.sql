@@ -94,6 +94,8 @@ CREATE TABLE IF NOT EXISTS municipal_law_finance_history (
     CHECK (income_supplement_expense >= 0),
   study_incentive_expense NUMERIC(20, 2) NOT NULL DEFAULT 0
     CHECK (study_incentive_expense >= 0),
+  subsidized_books_expense NUMERIC(20, 2) NOT NULL DEFAULT 0
+    CHECK (subsidized_books_expense >= 0),
   law_proposal_expense NUMERIC(20, 2) NOT NULL DEFAULT 0
     CHECK (law_proposal_expense >= 0),
   PRIMARY KEY (city_id, day)
@@ -102,6 +104,9 @@ CREATE TABLE IF NOT EXISTS municipal_law_finance_history (
 ALTER TABLE municipal_law_finance_history
   ADD COLUMN IF NOT EXISTS study_incentive_expense NUMERIC(20, 2) NOT NULL DEFAULT 0
     CHECK (study_incentive_expense >= 0);
+ALTER TABLE municipal_law_finance_history
+  ADD COLUMN IF NOT EXISTS subsidized_books_expense NUMERIC(20, 2) NOT NULL DEFAULT 0
+    CHECK (subsidized_books_expense >= 0);
 ALTER TABLE municipal_law_finance_history
   ADD COLUMN IF NOT EXISTS law_proposal_expense NUMERIC(20, 2) NOT NULL DEFAULT 0
     CHECK (law_proposal_expense >= 0);
@@ -141,6 +146,8 @@ CREATE TABLE IF NOT EXISTS municipal_law_proposals (
   proposed_laws JSONB NOT NULL,
   start_year INTEGER NOT NULL CHECK (start_year >= 1100),
   end_year INTEGER NOT NULL CHECK (end_year > start_year),
+  local_festival_activation BOOLEAN NOT NULL DEFAULT false,
+  proposal_cost NUMERIC(20, 2) NOT NULL DEFAULT 0 CHECK (proposal_cost >= 0),
   status TEXT NOT NULL DEFAULT 'voting'
     CHECK (status IN ('voting', 'approved', 'rejected')),
   approved BOOLEAN,
@@ -148,6 +155,12 @@ CREATE TABLE IF NOT EXISTS municipal_law_proposals (
   created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
   resolved_at TIMESTAMPTZ
 );
+
+ALTER TABLE municipal_law_proposals
+  ADD COLUMN IF NOT EXISTS local_festival_activation BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE municipal_law_proposals
+  ADD COLUMN IF NOT EXISTS proposal_cost NUMERIC(20, 2) NOT NULL DEFAULT 0
+    CHECK (proposal_cost >= 0);
 
 CREATE UNIQUE INDEX IF NOT EXISTS municipal_law_one_active_idx
   ON municipal_law_proposals (city_id)

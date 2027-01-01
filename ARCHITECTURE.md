@@ -184,6 +184,18 @@ simulação é
 `(renda dos empregados + benefícios dos dependentes estudantes) / (empregados + dependentes estudantes)`;
 com a lei desligada, permanecem a renda média e a contagem atuais, somente dos
 empregados. O cálculo usa os grupos populacionais e moradores extraordinários.
+**Livros Infantis Subsidiados** acrescenta 1 QA ao ganho total previsto por
+ciclo de cada aluno da Escola I. O processamento escolar distribui esse ponto
+proporcionalmente pelos dias em que a lei esteve ativa; a despesa diária é
+`Sm × alunos matriculados em ciclos ativos da Escola I`, debitada da prefeitura
+e registrada separadamente no Contábil.
+**Festa Local da Cidade** tenta adicionar um residente ativo por dia durante
+60 dias corridos, mesmo quando não há vaga. A chegada só é efetivada se houver
+residência concluída com espaço e vaga de emprego na cidade; a imigração
+convencional também reduz as vagas disponíveis consideradas pela festa. O prazo
+é persistido no JSON das leis e expira por data. Cada proposta de ativação é
+marcada em `municipal_law_proposals`; uma nova votação só pode começar um ano
+após o início da votação anterior, inclusive se ela foi rejeitada.
 Mudanças nas leis municipais não são aplicadas diretamente: são persistidas em
 `municipal_law_proposals` como uma proposta completa da configuração. Uma única
 proposta pode ficar com `status = 'voting'` por cidade. Ela recebe o voto inicial
@@ -200,12 +212,13 @@ prefeito em exercício ou a conta Master pode apresentar propostas de alteraçã
 A tesouraria paga `P × Cb × 100` ao enviar cada proposta, aprovada ou não; `P`
 é a população atual da cidade e `Cb` é o salário líquido médio diário usado
 pelas leis municipais. O custo é debitado na mesma transação que grava a
-proposta.
+proposta. Ao ativar a Festa Local, soma-se `Sm × 60 × 3.600` ao custo.
 A descrição da proposta compara as leis vigentes com `proposed_laws` e é
 publicada junto das cidades em `lawProposalSummary`; o mapa mundial renderiza
 a tag verde/dourada abaixo da etiqueta da Prefeitura enquanto houver proposta.
 Os movimentos financeiros das leis (imposto salarial, incentivos, Restrição
-Alimentar, Complementação de Renda e Incentivo ao Estudo) são persistidos por
+Alimentar, Complementação de Renda, Incentivo ao Estudo e Livros Infantis
+Subsidiados) são persistidos por
 cidade e dia em `municipal_law_finance_history`; a despesa de apresentação de
 propostas também é registrada no dia do envio. As colunas novas são adicionadas
 com `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` para bancos existentes. O Contábil
@@ -763,8 +776,13 @@ das cidades legíveis em tamanho fixo na tela.
   transferências da conta municipal, limites de consumo e modificadores de
   bem-estar. A apresentação de proposta debita `P × Cb × 100` e registra a
   despesa no histórico financeiro; o Incentivo ao Estudo cobra diariamente e
-  reduz apenas a promoção de dependentes matriculados. A rotina anual também
-  encerra as leis territoriais cujo prazo de quatro anos terminou.
+  reduz apenas a promoção de dependentes matriculados. Livros Infantis
+  Subsidiados cobra `Sm × alunos da Escola I` e acrescenta 1 QA ao ganho do ciclo
+  (rateado pelos dias ativos). A Festa Local soma `Sm × 60 × 3.600` ao custo de
+  ativação, atrai no máximo um imigrante por dia durante 60 dias se houver vaga
+  de moradia e emprego, e respeita intervalo anual entre propostas de ativação.
+  O prazo do festival expira por data; a rotina anual também encerra as leis
+  territoriais cujo prazo de quatro anos terminou.
 - `x-active-municipality` só é aceito quando o JWT pertence ao prefeito cujo
   mandato está em vigor para aquela cidade. Nas rotas de economia, o servidor
   mantém separadas a identidade humana autenticada e a conta efetiva: saldo,

@@ -1253,6 +1253,11 @@ export default function AccountingPanel({
                         <small>Custo municipal diário</small>
                       </article>
                       <article>
+                        <span>Livros Infantis Subsidiados</span>
+                        <strong>{formatMoney(municipality.lawFinance.subsidizedBooksExpense)}</strong>
+                        <small>Custo municipal diário</small>
+                      </article>
+                      <article>
                         <span>Promulgação de propostas</span>
                         <strong>{formatMoney(municipality.lawFinance.lawProposalExpense)}</strong>
                         <small>Custos pagos ao apresentar propostas</small>

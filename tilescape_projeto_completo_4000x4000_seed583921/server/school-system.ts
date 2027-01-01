@@ -18,6 +18,7 @@ import {
   type SchoolEducationLevel,
   type SchoolType,
 } from '../src/types/schools.js';
+import { MUNICIPAL_SUBSIDIZED_BOOKS_QA_PER_CYCLE } from '../src/types/municipalLaws.js';
 
 export interface SchoolSystemResidence {
   id: string;
@@ -968,6 +969,7 @@ async function updateSchoolClassProgress(
   cohorts: readonly StudentCohort[],
   classProgressByKey: ReadonlyMap<string, SchoolClassProgress>,
   completedClassKeys: ReadonlySet<string>,
+  subsidizedChildrenBooksCityIds: ReadonlySet<string>,
 ): Promise<void> {
   const classTotals = new Map<string, { students: number; qualificationTotal: number }>();
   for (const cohort of cohorts) {
@@ -1000,6 +1002,9 @@ async function updateSchoolClassProgress(
             teacher.qualification,
             totals.qualificationTotal / totals.students,
             school.classSize,
+            school.type === 'school_i' && subsidizedChildrenBooksCityIds.has(school.cityId)
+              ? MUNICIPAL_SUBSIDIZED_BOOKS_QA_PER_CYCLE
+              : 0,
           )
         : 0;
       return {
@@ -1060,6 +1065,7 @@ export async function runSchoolSystem(
     averagePrices: ReadonlyMap<string, number>;
     shops: readonly Pick<SalesShop, 'cityId' | 'productId' | 'price'>[];
     history: readonly CityProductSale[];
+    subsidizedChildrenBooksCityIds?: ReadonlySet<string>;
   },
 ): Promise<SchoolSystemResult> {
   const { day, residences, demandByProduct, averagePrices, shops, history } = input;
@@ -1171,6 +1177,7 @@ export async function runSchoolSystem(
     balancedCohorts,
     classProgressByKey,
     completedClassKeys,
+    input.subsidizedChildrenBooksCityIds ?? new Set(),
   );
   const revenueByOwner = new Map<string, number>();
   for (const school of schools) {

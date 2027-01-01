@@ -178,16 +178,23 @@ import {
   createZeroMunicipalCategoryAmounts,
   describeMunicipalLawChanges,
   getMunicipalFoodRestrictionDailyCost,
+  getMunicipalLocalFestivalActivationCost,
+  getMunicipalLocalFestivalDaysRemaining,
   getMunicipalIncomeSupplement,
   getMunicipalLawProposalCost,
   getMunicipalStudyIncentiveDailyCost,
   getMunicipalStudyIncentiveHouseholdIncome,
   getMunicipalStudyPromotionRate,
+  getMunicipalSubsidizedBooksDailyCost,
   getMunicipalWorkplaceCategory,
+  isMunicipalLocalFestivalActiveOnDay,
   isMunicipalIncentiveEnabled,
   isMunicipalSalaryTaxEnabled,
+  expireMunicipalLaws,
   expireMunicipalTerritorialLaws,
   prepareMunicipalLawPromulgation,
+  MUNICIPAL_LOCAL_FESTIVAL_COOLDOWN_YEARS,
+  MUNICIPAL_SUBSIDIZED_BOOKS_QA_PER_CYCLE,
   MUNICIPAL_BUSINESS_INCENTIVE_RATE,
   MUNICIPAL_SALARY_TAX_RATE,
   parseMunicipalLaws,
@@ -339,6 +346,7 @@ import {
 import { GAME_RULES } from '../src/generated/gameConfig.js';
 import { planDailySpoilage, PRODUCTS, type ProductDefinition } from '../src/types/product.js';
 import {
+  allocateFestivalImmigrants,
   allocateImmigrants,
   getPersonalImmigrantArrivals,
   getCityPopulation,
@@ -2036,6 +2044,7 @@ async function getMunicipalAccountingSummary(
     food_restriction_expense: string;
     income_supplement_expense: string;
     study_incentive_expense: string;
+    subsidized_books_expense: string;
     law_proposal_expense: string;
   }>(
     `SELECT COUNT(*)::int AS record_count,
@@ -2045,6 +2054,7 @@ async function getMunicipalAccountingSummary(
             COALESCE(SUM(food_restriction_expense), 0)::text AS food_restriction_expense,
             COALESCE(SUM(income_supplement_expense), 0)::text AS income_supplement_expense,
             COALESCE(SUM(study_incentive_expense), 0)::text AS study_incentive_expense,
+            COALESCE(SUM(subsidized_books_expense), 0)::text AS subsidized_books_expense,
             COALESCE(SUM(law_proposal_expense), 0)::text AS law_proposal_expense
      FROM municipal_law_finance_history
      WHERE city_id = $1 AND day BETWEEN $2::date AND $3::date`,
@@ -2061,6 +2071,7 @@ async function getMunicipalAccountingSummary(
     foodRestrictionExpense: Number(financeRow.food_restriction_expense),
     incomeSupplementExpense: Number(financeRow.income_supplement_expense),
     studyIncentiveExpense: Number(financeRow.study_incentive_expense),
+    subsidizedBooksExpense: Number(financeRow.subsidized_books_expense),
     lawProposalExpense: Number(financeRow.law_proposal_expense),
     net: roundCurrency(
       Number(financeRow.salary_tax_income) -
@@ -2068,6 +2079,7 @@ async function getMunicipalAccountingSummary(
         Number(financeRow.food_restriction_expense) -
         Number(financeRow.income_supplement_expense) -
         Number(financeRow.study_incentive_expense) -
+        Number(financeRow.subsidized_books_expense) -
         Number(financeRow.law_proposal_expense),
     ),
   };
@@ -2262,19 +2274,26 @@ async function advanceMunicipalLawProposalsThroughCurrentYear(): Promise<void> {
   try {
     await client.query('BEGIN');
     await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
-    const { rows: worldRows } = await client.query<{ current_year: number }>(
-      `SELECT EXTRACT(YEAR FROM world_time AT TIME ZONE 'UTC')::int AS current_year
+    const { rows: worldRows } = await client.query<{
+      current_year: number;
+      current_day: string;
+    }>(
+      `SELECT EXTRACT(YEAR FROM world_time AT TIME ZONE 'UTC')::int AS current_year,
+              to_char(world_time AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS current_day
        FROM world_state WHERE id = 1 FOR UPDATE`,
     );
     const currentYear = worldRows[0]?.current_year;
+    const currentDay = worldRows[0]?.current_day;
     if (currentYear === undefined) throw new Error('O relógio global não está inicializado.');
+    if (currentDay === undefined) throw new Error('O dia do relógio global não está inicializado.');
     const { rows: proposals } = await client.query<{
       id: string;
       city_id: string;
       proposed_laws: unknown;
       end_year: number;
+      local_festival_activation: boolean;
     }>(
-      `SELECT id, city_id, proposed_laws, end_year
+      `SELECT id, city_id, proposed_laws, end_year, local_festival_activation
        FROM municipal_law_proposals
        WHERE status = 'voting' AND end_year <= $1
        FOR UPDATE`,
@@ -2311,10 +2330,22 @@ async function advanceMunicipalLawProposalsThroughCurrentYear(): Promise<void> {
         if (!currentLaws) {
           throw new Error(`As leis municipais de ${proposal.city_id} são inválidas.`);
         }
-        const laws = prepareMunicipalLawPromulgation(
+        const effectiveCurrentLaws = expireMunicipalLaws(
           currentLaws,
+          currentYear,
+          currentDay,
+        );
+        if (
+          !proposal.local_festival_activation &&
+          !effectiveCurrentLaws.localFestival.active
+        ) {
+          proposedLaws.localFestival = effectiveCurrentLaws.localFestival;
+        }
+        const laws = prepareMunicipalLawPromulgation(
+          effectiveCurrentLaws,
           proposedLaws,
           currentYear,
+          currentDay,
         );
         await client.query(
           `UPDATE city_assemblies
@@ -5051,6 +5082,31 @@ async function runDailyImmigration(): Promise<boolean> {
       return false;
     }
 
+    const currentYear = Number(state.day.slice(0, 4));
+    const { rows: municipalLawRows } = await client.query<{
+      id: string;
+      municipal_laws: unknown;
+    }>('SELECT id, municipal_laws FROM city_assemblies FOR UPDATE');
+    const municipalLawsByCityId = new Map<string, MunicipalLaws>();
+    let changed = false;
+    for (const city of municipalLawRows) {
+      const laws = parseMunicipalLaws(city.municipal_laws, demandBasicByProduct);
+      if (!laws) throw new Error(`As leis municipais de ${city.id} são inválidas.`);
+      municipalLawsByCityId.set(city.id, laws);
+    }
+    const expireStoredLaws = async (): Promise<void> => {
+      for (const [cityId, laws] of municipalLawsByCityId) {
+        const updatedLaws = expireMunicipalLaws(laws, currentYear, state.day);
+        if (JSON.stringify(laws) === JSON.stringify(updatedLaws)) continue;
+        await client.query(
+          'UPDATE city_assemblies SET municipal_laws = $1::jsonb WHERE id = $2',
+          [JSON.stringify(updatedLaws), cityId],
+        );
+        municipalLawsByCityId.set(cityId, updatedLaws);
+        changed = true;
+      }
+    };
+
     const currentDay = Date.parse(`${state.day}T00:00:00Z`);
     const lastDay = state.last_day ? Date.parse(`${state.last_day}T00:00:00Z`) : currentDay;
     const missedDays = Math.min(30, Math.round((currentDay - lastDay) / 86_400_000));
@@ -5067,8 +5123,9 @@ async function runDailyImmigration(): Promise<boolean> {
       if (!state.last_day) {
         await client.query('UPDATE world_state SET last_immigration_day = $1 WHERE id = 1', [state.day]);
       }
+      await expireStoredLaws();
       await client.query('COMMIT');
-      return founderCities.length > 0;
+      return changed || founderCities.length > 0;
     }
 
     const immigrationCounts = emptyPerformanceCounts();
@@ -5115,7 +5172,41 @@ async function runDailyImmigration(): Promise<boolean> {
     );
     const personalImmigrantsByOwner = new Map<string, number>();
     const buildingsById = new Map(immigrationBuildings.map((building) => [building.id, building]));
-    let changed = false;
+    const jobVacanciesByCityId = new Map<string, number>();
+    const { rows: vacancyRows } = await client.query<{
+      city_id: string;
+      building_type: ResidenceType;
+      status: ResidentialBuilding['status'];
+      desired_workers: number;
+      active: boolean;
+      school_cycle_active: boolean;
+      employed: number;
+    }>(
+      `SELECT workplace.city_id, workplace.building_type, workplace.status,
+              workplace.desired_workers, workplace.active, workplace.school_cycle_active,
+              COALESCE(SUM(assignment.count), 0)::int AS employed
+       FROM all_buildings workplace
+       LEFT JOIN job_assignments assignment ON assignment.workplace_id = workplace.id
+       WHERE workplace.status = 'completed'
+       GROUP BY workplace.id`,
+    );
+    for (const workplace of vacancyRows) {
+      if (!workplace.active ||
+          (isSchoolType(workplace.building_type) && !workplace.school_cycle_active)) continue;
+      const vacancies = Math.max(
+        0,
+        Math.min(
+          workplace.desired_workers,
+          getMaxDesiredWorkers(workplace.building_type, workplace.status),
+        ) - workplace.employed,
+      );
+      if (vacancies > 0) {
+        jobVacanciesByCityId.set(
+          workplace.city_id,
+          (jobVacanciesByCityId.get(workplace.city_id) ?? 0) + vacancies,
+        );
+      }
+    }
     const affectedCities = new Set<string>();
     const applyAdditions = async (
       additions: ReadonlyMap<string, number>,
@@ -5130,6 +5221,10 @@ async function runDailyImmigration(): Promise<boolean> {
         totalAdded += added;
         changed = true;
         affectedCities.add(home.cityId);
+        jobVacanciesByCityId.set(
+          home.cityId,
+          Math.max(0, (jobVacanciesByCityId.get(home.cityId) ?? 0) - added),
+        );
         await addNewResidentsToResidence(client, home.id, added, 'active');
         await client.query('UPDATE all_buildings SET occupants = $2 WHERE id = $1', [
           home.id,
@@ -5140,10 +5235,23 @@ async function runDailyImmigration(): Promise<boolean> {
     };
 
     for (let day = 0; day < missedDays; day += 1) {
-      for (const homes of byCity.values()) {
-        if (getCityPopulation(homes) >= IMMIGRATION_POPULATION_LIMIT) continue;
-        const additions = allocateImmigrants(homes);
-        await applyAdditions(additions);
+      const immigrationDay = new Date(
+        currentDay - (missedDays - day - 1) * 86_400_000,
+      ).toISOString().slice(0, 10);
+      for (const [cityId, homes] of byCity) {
+        if (getCityPopulation(homes) < IMMIGRATION_POPULATION_LIMIT) {
+          const additions = allocateImmigrants(homes);
+          await applyAdditions(additions);
+        }
+        const festival = municipalLawsByCityId.get(cityId)?.localFestival;
+        const remainingVacancies = jobVacanciesByCityId.get(cityId) ?? 0;
+        if (
+          festival &&
+          remainingVacancies > 0 &&
+          isMunicipalLocalFestivalActiveOnDay(festival, immigrationDay)
+        ) {
+          await applyAdditions(allocateFestivalImmigrants(homes, remainingVacancies));
+        }
       }
 
       const personalHomesByOwner = new Map<string, (ResidentialBuilding & { ownerId: string })[]>();
@@ -5204,6 +5312,7 @@ async function runDailyImmigration(): Promise<boolean> {
       );
       changed = true;
     }
+    await expireStoredLaws();
     await client.query('UPDATE world_state SET last_immigration_day = $1 WHERE id = 1', [state.day]);
     await client.query('COMMIT');
     return changed;
@@ -8467,19 +8576,29 @@ async function runDailyEmployment(): Promise<boolean> {
           (populationByCity.get(home.city_id) ?? 0) + home.occupants,
         );
       }
-      const studyIncentiveCityIds = [...municipalLawsByCityId]
-        .filter(([, laws]) => laws.studyIncentive.active)
+      const educationLawCityIds = [...municipalLawsByCityId]
+        .filter(([, laws]) =>
+          laws.studyIncentive.active || laws.subsidizedChildrenBooks,
+        )
         .map(([cityId]) => cityId);
       const studyingPopulationByCityId = new Map<string, number>();
+      const schoolIStudentsByCityId = new Map<string, number>();
       const studyingDependentsByResidenceId = new Map<string, number>();
-      if (studyIncentiveCityIds.length > 0) {
+      if (educationLawCityIds.length > 0) {
         const { rows: studyingPopulationRows } = await client.query<{
           city_id: string;
           residence_id: string;
           students: number;
+          school_i_students: number;
         }>(
           `SELECT home.city_id, progress.residence_id,
-                  COALESCE(SUM(progress.students), 0)::int AS students
+                  COALESCE(SUM(progress.students), 0)::int AS students,
+                  COALESCE(
+                    SUM(progress.students) FILTER (
+                      WHERE school.building_type = 'school_i' AND school.status = 'completed'
+                    ),
+                    0
+                  )::int AS school_i_students
            FROM school_student_progress progress
            JOIN all_buildings home ON home.id = progress.residence_id
            JOIN all_buildings school
@@ -8488,12 +8607,16 @@ async function runDailyEmployment(): Promise<boolean> {
            WHERE home.status = 'completed'
              AND home.city_id = ANY($1::uuid[])
            GROUP BY home.city_id, progress.residence_id`,
-          [studyIncentiveCityIds],
+          [educationLawCityIds],
         );
         for (const row of studyingPopulationRows) {
           studyingPopulationByCityId.set(
             row.city_id,
             (studyingPopulationByCityId.get(row.city_id) ?? 0) + row.students,
+          );
+          schoolIStudentsByCityId.set(
+            row.city_id,
+            (schoolIStudentsByCityId.get(row.city_id) ?? 0) + row.school_i_students,
           );
           studyingDependentsByResidenceId.set(row.residence_id, row.students);
         }
@@ -8503,6 +8626,8 @@ async function runDailyEmployment(): Promise<boolean> {
       const restrictionCostsByCity = new Map<string, number>();
       const studyIncentiveCostsByMunicipalAccount = new Map<string, number>();
       const studyIncentiveCostsByCity = new Map<string, number>();
+      const subsidizedBooksCostsByMunicipalAccount = new Map<string, number>();
+      const subsidizedBooksCostsByCity = new Map<string, number>();
       const maximumConsumptionPerPersonByCity =
         new Map<string, ReadonlyMap<string, number>>();
       for (const [cityId, laws] of municipalLawsByCityId) {
@@ -8524,25 +8649,40 @@ async function runDailyEmployment(): Promise<boolean> {
             new Map(Object.entries(laws.foodRestriction.maximumConsumptionPerPerson)),
           );
         }
-        if (!laws.studyIncentive.active) continue;
-        if (!accountId) {
-          throw new Error(`A conta municipal da cidade ${cityId} não foi encontrada.`);
-        }
-        const studyIncentiveCost = getMunicipalStudyIncentiveDailyCost(
-          cityAverageIncomeById.get(cityId) ?? 0,
-          studyingPopulationByCityId.get(cityId) ?? 0,
-          laws.studyIncentive.level,
-        );
-        if (studyIncentiveCost > 0) {
-          studyIncentiveCostsByMunicipalAccount.set(accountId, studyIncentiveCost);
-          studyIncentiveCostsByCity.set(cityId, studyIncentiveCost);
+        if (laws.studyIncentive.active || laws.subsidizedChildrenBooks) {
+          if (!accountId) {
+            throw new Error(`A conta municipal da cidade ${cityId} não foi encontrada.`);
+          }
+          if (laws.studyIncentive.active) {
+            const studyIncentiveCost = getMunicipalStudyIncentiveDailyCost(
+              cityAverageIncomeById.get(cityId) ?? 0,
+              studyingPopulationByCityId.get(cityId) ?? 0,
+              laws.studyIncentive.level,
+            );
+            if (studyIncentiveCost > 0) {
+              studyIncentiveCostsByMunicipalAccount.set(accountId, studyIncentiveCost);
+              studyIncentiveCostsByCity.set(cityId, studyIncentiveCost);
+            }
+          }
+          if (laws.subsidizedChildrenBooks) {
+            const booksCost = getMunicipalSubsidizedBooksDailyCost(
+              cityAverageIncomeById.get(cityId) ?? 0,
+              schoolIStudentsByCityId.get(cityId) ?? 0,
+            );
+            if (booksCost > 0) {
+              subsidizedBooksCostsByMunicipalAccount.set(accountId, booksCost);
+              subsidizedBooksCostsByCity.set(cityId, booksCost);
+            }
+          }
         }
       }
       await applyWalletBatch(client, restrictionCostsByMunicipalAccount, 'debit');
       await applyWalletBatch(client, studyIncentiveCostsByMunicipalAccount, 'debit');
+      await applyWalletBatch(client, subsidizedBooksCostsByMunicipalAccount, 'debit');
       if (
         restrictionCostsByMunicipalAccount.size > 0 ||
-        studyIncentiveCostsByMunicipalAccount.size > 0
+        studyIncentiveCostsByMunicipalAccount.size > 0 ||
+        subsidizedBooksCostsByMunicipalAccount.size > 0
       ) changed = true;
 
       const supplementRequestsByCity = new Map<
@@ -8636,27 +8776,33 @@ async function runDailyEmployment(): Promise<boolean> {
       const salesLawFinanceCityIds = [...new Set([
         ...restrictionCostsByCity.keys(),
         ...studyIncentiveCostsByCity.keys(),
+        ...subsidizedBooksCostsByCity.keys(),
         ...supplementExpenseByCity.keys(),
       ])];
       if (salesLawFinanceCityIds.length > 0) {
         await client.query(
           `INSERT INTO municipal_law_finance_history
              (city_id, day, food_restriction_expense, income_supplement_expense,
-              study_incentive_expense)
-           SELECT changes.city_id, $5::date, changes.food_restriction_expense,
-                  changes.income_supplement_expense, changes.study_incentive_expense
-           FROM UNNEST($1::uuid[], $2::numeric[], $3::numeric[], $4::numeric[])
+              study_incentive_expense, subsidized_books_expense)
+           SELECT changes.city_id, $6::date, changes.food_restriction_expense,
+                  changes.income_supplement_expense, changes.study_incentive_expense,
+                  changes.subsidized_books_expense
+           FROM UNNEST(
+             $1::uuid[], $2::numeric[], $3::numeric[], $4::numeric[], $5::numeric[]
+           )
              AS changes(city_id, food_restriction_expense, income_supplement_expense,
-                        study_incentive_expense)
+                        study_incentive_expense, subsidized_books_expense)
            ON CONFLICT (city_id, day) DO UPDATE
            SET food_restriction_expense = EXCLUDED.food_restriction_expense,
                income_supplement_expense = EXCLUDED.income_supplement_expense,
-               study_incentive_expense = EXCLUDED.study_incentive_expense`,
+               study_incentive_expense = EXCLUDED.study_incentive_expense,
+               subsidized_books_expense = EXCLUDED.subsidized_books_expense`,
           [
             salesLawFinanceCityIds,
             salesLawFinanceCityIds.map((cityId) => restrictionCostsByCity.get(cityId) ?? 0),
             salesLawFinanceCityIds.map((cityId) => supplementExpenseByCity.get(cityId) ?? 0),
             salesLawFinanceCityIds.map((cityId) => studyIncentiveCostsByCity.get(cityId) ?? 0),
+            salesLawFinanceCityIds.map((cityId) => subsidizedBooksCostsByCity.get(cityId) ?? 0),
             state.day,
           ],
         );
@@ -9113,6 +9259,11 @@ async function runDailyEmployment(): Promise<boolean> {
           averagePrices,
           shops,
           history: monthlySales,
+          subsidizedChildrenBooksCityIds: new Set(
+            [...municipalLawsByCityId]
+              .filter(([, laws]) => laws.subsidizedChildrenBooks)
+              .map(([cityId]) => cityId),
+          ),
         });
         await applyWalletBatch(client, schoolResult.revenueByOwner, 'credit');
         if (schoolResult.changed) changed = true;
@@ -15839,8 +15990,17 @@ async function start() {
       const category = getMunicipalWorkplaceCategory(workplaceDefinition.kind);
       if (category) grossDailySalaryByCategory[category] += salary;
     }
-    const { rows: studyingRows } = await client.query<{ studying_population: number }>(
-      `SELECT COALESCE(SUM(progress.students), 0)::int AS studying_population
+    const { rows: studyingRows } = await client.query<{
+      studying_population: number;
+      school_i_student_count: number;
+    }>(
+      `SELECT COALESCE(SUM(progress.students), 0)::int AS studying_population,
+              COALESCE(
+                SUM(progress.students) FILTER (
+                  WHERE school.building_type = 'school_i' AND school.status = 'completed'
+                ),
+                0
+              )::int AS school_i_student_count
        FROM school_student_progress progress
        JOIN all_buildings home ON home.id = progress.residence_id
        JOIN all_buildings school
@@ -15850,6 +16010,7 @@ async function start() {
       [cityId],
     );
     const studyingPopulation = studyingRows[0]?.studying_population ?? 0;
+    const schoolIStudentCount = studyingRows[0]?.school_i_student_count ?? 0;
     const averageNetDailySalary = employedResidents > 0
       ? employedIncome / employedResidents
       : 0;
@@ -15909,6 +16070,7 @@ async function start() {
       averageNetDailySalary,
       population,
       studyingPopulation,
+      schoolIStudentCount,
       studyIncentiveDailyCost: laws.studyIncentive.active
         ? getMunicipalStudyIncentiveDailyCost(
             averageNetDailySalary,
@@ -15916,6 +16078,15 @@ async function start() {
             laws.studyIncentive.level,
           )
         : 0,
+      subsidizedBooksDailyCost: laws.subsidizedChildrenBooks
+          ? getMunicipalSubsidizedBooksDailyCost(
+              averageNetDailySalary,
+              schoolIStudentCount,
+            )
+          : 0,
+      localFestivalActivationCost: getMunicipalLocalFestivalActivationCost(
+          averageNetDailySalary,
+      ),
       proposalPromulgationCost: getMunicipalLawProposalCost(
         population,
         averageNetDailySalary,
@@ -15968,23 +16139,30 @@ async function start() {
             );
             return accountRows[0]?.mayor_user_id === actorId;
           })());
-      const laws = parseMunicipalLaws(city.municipal_laws, demandBasicByProduct);
-      if (!laws) {
+      const parsedLaws = parseMunicipalLaws(city.municipal_laws, demandBasicByProduct);
+      if (!parsedLaws) {
         throw new Error(`As leis municipais de ${request.params.id} estão inválidas no banco de dados.`);
       }
       const estimateClient = await pool.connect();
       try {
+        const { rows: worldYearRows } = await estimateClient.query<{
+          current_year: number;
+          current_day: string;
+        }>(
+          `SELECT EXTRACT(YEAR FROM world_time AT TIME ZONE 'UTC')::int AS current_year,
+                  to_char(world_time AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS current_day
+           FROM world_state WHERE id = 1`,
+        );
+        const currentYear = worldYearRows[0]?.current_year;
+        const currentDay = worldYearRows[0]?.current_day;
+        if (currentYear === undefined) throw new Error('O relógio global não está inicializado.');
+        if (currentDay === undefined) throw new Error('O dia do relógio global não está inicializado.');
+        const laws = expireMunicipalLaws(parsedLaws, currentYear, currentDay);
         const estimates = await getMunicipalLawEstimateData(
           estimateClient,
           request.params.id,
           laws,
         );
-        const { rows: worldYearRows } = await estimateClient.query<{ current_year: number }>(
-          `SELECT EXTRACT(YEAR FROM world_time AT TIME ZONE 'UTC')::int AS current_year
-           FROM world_state WHERE id = 1`,
-        );
-        const currentYear = worldYearRows[0]?.current_year;
-        if (currentYear === undefined) throw new Error('O relógio global não está inicializado.');
         let lawProposal: {
           id: string;
           startYear: number;
@@ -15995,6 +16173,7 @@ async function start() {
           canVote: boolean;
           hasVoted: boolean;
           currentVote: 'favor' | 'oppose' | null;
+          proposalCost: number;
         } | null = null;
         let canVoteForLaw = false;
         if (actorId) {
@@ -16003,8 +16182,9 @@ async function start() {
             start_year: number;
             end_year: number;
             proposed_laws: unknown;
+            proposal_cost: string;
           }>(
-            `SELECT id, start_year, end_year, proposed_laws
+            `SELECT id, start_year, end_year, proposed_laws, proposal_cost::text
              FROM municipal_law_proposals
              WHERE city_id = $1 AND status = 'voting'
              LIMIT 1`,
@@ -16053,9 +16233,18 @@ async function start() {
               canVote: canVoteForLaw && currentVote === null,
               hasVoted: currentVote !== null,
               currentVote,
+              proposalCost: Number(proposal.proposal_cost),
             };
           }
         }
+        const { rows: festivalCooldownRows } = await estimateClient.query<{
+          next_proposal_year: number | null;
+        }>(
+          `SELECT (MAX(start_year) + $2)::int AS next_proposal_year
+           FROM municipal_law_proposals
+           WHERE city_id = $1 AND local_festival_activation = true`,
+          [request.params.id, MUNICIPAL_LOCAL_FESTIVAL_COOLDOWN_YEARS],
+        );
         response.json({
           laws,
           canEdit,
@@ -16068,6 +16257,8 @@ async function start() {
           treasuryBalance: Number(city.treasury_balance),
           estimates,
           currentYear,
+          currentDay,
+          festivalNextProposalYear: festivalCooldownRows[0]?.next_proposal_year ?? null,
           lawProposal,
         });
       } finally {
@@ -16109,13 +16300,8 @@ async function start() {
           response.status(404).json({ error: 'city_not_found' });
           return;
         }
-        const currentLaws = parseMunicipalLaws(cityRows[0].municipal_laws, demandBasicByProduct);
+        let currentLaws = parseMunicipalLaws(cityRows[0].municipal_laws, demandBasicByProduct);
         if (!currentLaws) throw new Error(`As leis municipais atuais de ${request.params.id} são inválidas.`);
-        if (JSON.stringify(currentLaws) === JSON.stringify(laws)) {
-          await client.query('ROLLBACK');
-          response.status(409).json({ error: 'law_change_required' });
-          return;
-        }
         const { rows: activeProposals } = await client.query<{ id: string }>(
           `SELECT id FROM municipal_law_proposals
            WHERE city_id = $1 AND status = 'voting'
@@ -16139,6 +16325,57 @@ async function start() {
         const currentDay = worldRows[0]?.current_day;
         if (currentYear === undefined) throw new Error('O relógio global não está inicializado.');
         if (currentDay === undefined) throw new Error('O dia do relógio global não está inicializado.');
+        const effectiveCurrentLaws = expireMunicipalLaws(
+          currentLaws,
+          currentYear,
+          currentDay,
+        );
+        if (JSON.stringify(currentLaws) !== JSON.stringify(effectiveCurrentLaws)) {
+          await client.query(
+            'UPDATE city_assemblies SET municipal_laws = $1::jsonb WHERE id = $2',
+            [JSON.stringify(effectiveCurrentLaws), request.params.id],
+          );
+          currentLaws = effectiveCurrentLaws;
+        }
+        if (JSON.stringify(currentLaws) === JSON.stringify(laws)) {
+          await client.query('COMMIT');
+          response.status(409).json({ error: 'law_change_required' });
+          return;
+        }
+        const festivalActivation =
+          laws.localFestival.active && !currentLaws.localFestival.active;
+        if (
+          currentLaws.localFestival.active &&
+          (!laws.localFestival.active ||
+            laws.localFestival.startsAtDay !== currentLaws.localFestival.startsAtDay ||
+            laws.localFestival.endsAtDay !== currentLaws.localFestival.endsAtDay)
+        ) {
+          await client.query('ROLLBACK');
+          response.status(409).json({ error: 'local_festival_cannot_be_changed_while_active' });
+          return;
+        }
+        if (festivalActivation) {
+          const { rows: previousFestivalRows } = await client.query<{
+            last_proposal_year: number | null;
+          }>(
+            `SELECT MAX(start_year)::int AS last_proposal_year
+             FROM municipal_law_proposals
+             WHERE city_id = $1 AND local_festival_activation = true`,
+            [request.params.id],
+          );
+          const lastProposalYear = previousFestivalRows[0]?.last_proposal_year;
+          const nextProposalYear = lastProposalYear === null || lastProposalYear === undefined
+            ? null
+            : lastProposalYear + MUNICIPAL_LOCAL_FESTIVAL_COOLDOWN_YEARS;
+          if (nextProposalYear !== null && currentYear < nextProposalYear) {
+            await client.query('ROLLBACK');
+            response.status(409).json({
+              error: 'local_festival_voting_cooldown',
+              nextProposalYear,
+            });
+            return;
+          }
+        }
         const { rows: accountRows } = await client.query<{ mayor_user_id: string }>(
           'SELECT mayor_user_id FROM municipality_accounts WHERE city_id = $1',
           [request.params.id],
@@ -16148,9 +16385,18 @@ async function start() {
         const proposalId = randomUUID();
         await client.query(
           `INSERT INTO municipal_law_proposals
-             (id, city_id, proposed_laws, start_year, end_year, status)
-           VALUES ($1, $2, $3::jsonb, $4, $5, 'voting')`,
-          [proposalId, request.params.id, JSON.stringify(laws), currentYear, currentYear + 1],
+             (id, city_id, proposed_laws, start_year, end_year,
+              local_festival_activation, proposal_cost, status)
+           VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, 'voting')`,
+          [
+            proposalId,
+            request.params.id,
+            JSON.stringify(laws),
+            currentYear,
+            currentYear + 1,
+            festivalActivation,
+            0,
+          ],
         );
         await client.query(
           `INSERT INTO municipal_law_votes
@@ -16180,7 +16426,14 @@ async function start() {
           request.params.id,
           currentLaws,
         );
-        const proposalCost = estimates.proposalPromulgationCost;
+        const proposalCost = roundCurrency(
+          estimates.proposalPromulgationCost +
+            (festivalActivation ? estimates.localFestivalActivationCost : 0),
+        );
+        await client.query(
+          'UPDATE municipal_law_proposals SET proposal_cost = $2 WHERE id = $1',
+          [proposalId, proposalCost],
+        );
         await applyWalletBatch(
           client,
           new Map([[treasury.account_id, proposalCost]]),
@@ -16217,6 +16470,14 @@ async function start() {
         const actorVote = actorId
           ? proposalVoteRows.find((vote) => vote.voter_user_id === actorId)
           : undefined;
+        const { rows: festivalCooldownRows } = await client.query<{
+          next_proposal_year: number | null;
+        }>(
+          `SELECT (MAX(start_year) + $2)::int AS next_proposal_year
+           FROM municipal_law_proposals
+           WHERE city_id = $1 AND local_festival_activation = true`,
+          [request.params.id, MUNICIPAL_LOCAL_FESTIVAL_COOLDOWN_YEARS],
+        );
         await client.query('COMMIT');
         response.json({
           laws: currentLaws,
@@ -16230,6 +16491,8 @@ async function start() {
           canEdit: true,
           estimates,
           currentYear,
+          currentDay,
+          festivalNextProposalYear: festivalCooldownRows[0]?.next_proposal_year ?? null,
           lawProposal: {
             id: proposalId,
             startYear: currentYear,
@@ -16240,6 +16503,7 @@ async function start() {
             canVote: false,
             hasVoted: Boolean(actorVote),
             currentVote: actorVote?.position ?? null,
+            proposalCost,
           },
         });
         void publishCities().catch((publishError: unknown) => {
@@ -20941,8 +21205,12 @@ async function start() {
       const { rows: buildingRows } = await pool.query<{
         building_type: ResidenceType;
         school_class_size: number;
+        municipal_laws: unknown;
       }>(
-        'SELECT building_type, school_class_size FROM all_buildings WHERE id = $1',
+        `SELECT school.building_type, school.school_class_size, city.municipal_laws
+         FROM all_buildings school
+         JOIN city_assemblies city ON city.id = school.city_id
+         WHERE school.id = $1`,
         [request.params.id],
       );
       const building = buildingRows[0];
@@ -20955,6 +21223,17 @@ async function start() {
         return;
       }
       const schoolType: SchoolType = building.building_type;
+      const municipalLaws = parseMunicipalLaws(
+        building.municipal_laws,
+        demandBasicByProduct,
+      );
+      if (!municipalLaws) {
+        throw new Error(`As leis municipais da escola ${request.params.id} são inválidas.`);
+      }
+      const subsidizedBooksBonus = schoolType === 'school_i' &&
+          municipalLaws.subsidizedChildrenBooks
+        ? MUNICIPAL_SUBSIDIZED_BOOKS_QA_PER_CYCLE
+        : 0;
       const { rows } = await pool.query<{
         class_index: number;
         teacher_qualification: number | null;
@@ -21076,6 +21355,7 @@ async function start() {
                   row.elapsed_days,
                   progress.qaAcquired,
                   row.cycle_started_at,
+                  subsidizedBooksBonus,
                 ),
           };
         }),

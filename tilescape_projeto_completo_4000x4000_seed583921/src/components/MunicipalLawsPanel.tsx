@@ -9,6 +9,8 @@ import {
   MUNICIPAL_BUSINESS_INCENTIVE_RATE,
   MUNICIPAL_SALARY_TAX_RATE,
   getMunicipalStudyIncentiveDailyCost,
+  getMunicipalSubsidizedBooksDailyCost,
+  getMunicipalLocalFestivalDaysRemaining,
   type MunicipalFoodProductId,
   type MunicipalLawEstimateData,
   type MunicipalLaws,
@@ -42,6 +44,8 @@ export interface MunicipalLawsPanelData {
   baseDemandByProduct: Record<MunicipalFoodProductId, number>;
   treasuryBalance: number;
   currentYear: number;
+  currentDay: string;
+  festivalNextProposalYear: number | null;
   estimates: MunicipalLawEstimateData;
   lawProposal: {
     id: string;
@@ -53,6 +57,7 @@ export interface MunicipalLawsPanelData {
     canVote: boolean;
     hasVoted: boolean;
     currentVote: 'favor' | 'oppose' | null;
+    proposalCost: number;
   } | null;
 }
 
@@ -117,7 +122,7 @@ export default function MunicipalLawsPanel({
       setData(saved);
       setLaws(saved.laws);
       setNotice(saved.lawProposal
-        ? `Mudança apresentada à Assembleia para votação por 1 ano. C$ ${amountFormatter.format(saved.estimates.proposalPromulgationCost)} foram debitados da prefeitura, mesmo que a proposta seja rejeitada.`
+        ? `Mudança apresentada à Assembleia para votação por 1 ano. C$ ${amountFormatter.format(saved.lawProposal.proposalCost)} foram debitados da prefeitura, mesmo que a proposta seja rejeitada.`
         : 'Nenhuma mudança precisa ser submetida.');
     } catch (saveError) {
       setError(
@@ -203,6 +208,28 @@ export default function MunicipalLawsPanel({
         laws.studyIncentive.level,
       )
     : 0;
+  const subsidizedBooksDailyCost = laws && data && laws.subsidizedChildrenBooks
+      ? getMunicipalSubsidizedBooksDailyCost(
+          data.estimates.averageNetDailySalary,
+          data.estimates.schoolIStudentCount,
+        )
+      : 0;
+  const localFestivalActivation = laws && data &&
+      laws.localFestival.active && !data.laws.localFestival.active;
+  const estimatedProposalCost = data
+      ? data.estimates.proposalPromulgationCost +
+        (localFestivalActivation ? data.estimates.localFestivalActivationCost : 0)
+      : 0;
+  const localFestivalCooldownActive = data?.festivalNextProposalYear !== null &&
+      data?.festivalNextProposalYear !== undefined &&
+      data.currentYear < data.festivalNextProposalYear &&
+      !data.laws.localFestival.active;
+  const localFestivalDaysRemaining = data
+      ? getMunicipalLocalFestivalDaysRemaining(
+          data.currentDay,
+          data.laws.localFestival.endsAtDay,
+        )
+      : 0;
   const territorialLawCountdown = (
     expiresAtYear: number | null,
     active: boolean,
@@ -518,6 +545,76 @@ export default function MunicipalLawsPanel({
             </fieldset>
 
             <fieldset className="municipal-law-card">
+              <legend>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={laws.localFestival.active}
+                    disabled={
+                      !data.canEdit ||
+                      data.laws.localFestival.active ||
+                      localFestivalCooldownActive
+                    }
+                    onChange={(event) => setLaws({
+                      ...laws,
+                      localFestival: {
+                        ...laws.localFestival,
+                        active: event.target.checked,
+                      },
+                    })}
+                  />
+                  Festa Local da Cidade
+                  {data.laws.localFestival.active && (
+                    <small className="municipal-law-duration">
+                      {localFestivalDaysRemaining} dias restantes
+                    </small>
+                  )}
+                </label>
+              </legend>
+              <p>
+                Tenta atrair 1 imigrante por dia durante 60 dias corridos. Os dias contam mesmo
+                sem vagas; cada chegada exige uma residência com espaço e ao menos uma vaga de
+                emprego na cidade. A lei pode ser proposta novamente um ano após o início da
+                votação anterior.
+              </p>
+              <small className="municipal-law-estimate">
+                Custo único da ativação: Sm × 60 × 3.600 = C$ {amountFormatter.format(
+                  data.estimates.localFestivalActivationCost,
+                )}. Este valor soma-se ao custo geral da proposta.
+                {localFestivalCooldownActive && data.festivalNextProposalYear !== null &&
+                  ` Disponível para nova votação a partir do ano ${data.festivalNextProposalYear}.`}
+              </small>
+            </fieldset>
+
+            <fieldset className="municipal-law-card">
+              <legend>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={laws.subsidizedChildrenBooks}
+                    disabled={!data.canEdit}
+                    onChange={(event) => setLaws({
+                      ...laws,
+                      subsidizedChildrenBooks: event.target.checked,
+                    })}
+                  />
+                  Livros Infantis Subsidiados
+                </label>
+              </legend>
+              <p>
+                Aumenta em 1 ponto o ganho total de QA de cada aluno da Escola I ao longo do ciclo
+                escolar. O efeito é proporcional aos dias em que a lei estiver ativa.
+              </p>
+              <small className="municipal-law-estimate">
+                Sm = C$ {amountFormatter.format(data.estimates.averageNetDailySalary)} de salário
+                líquido médio diário; alunos na Escola I: {data.estimates.schoolIStudentCount}.
+                Custo diário estimado (Sm × alunos): C$ {amountFormatter.format(
+                  subsidizedBooksDailyCost,
+                )}.
+              </small>
+            </fieldset>
+
+            <fieldset className="municipal-law-card">
               <legend>Incentivo ao Estudo</legend>
               <p>
                 Reduz a chance anual de dependentes que estudam se tornarem ativos.
@@ -644,9 +741,10 @@ export default function MunicipalLawsPanel({
 
             <div className="municipal-laws-actions">
               <p className="municipal-law-proposal-cost">
-                Custo ao apresentar qualquer proposta: C$ {amountFormatter.format(
-                  data.estimates.proposalPromulgationCost,
-                )} (P × Cb × 100). A prefeitura paga no envio, mesmo se a proposta for rejeitada.
+                Custo ao apresentar esta proposta: C$ {amountFormatter.format(
+                  estimatedProposalCost,
+                )}. Inclui P × Cb × 100 e, ao ativar a Festa Local, o custo único
+                Sm × 60 × 3.600. A prefeitura paga no envio, mesmo se a proposta for rejeitada.
               </p>
               <button
                 className="auth-submit"

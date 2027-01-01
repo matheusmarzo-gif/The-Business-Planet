@@ -682,6 +682,17 @@ diário:
   A renda média para o consumo divide a renda dos empregados mais esses
   benefícios pelo total de empregados e dependentes matriculados. Com a lei
   desligada, permanece a contagem atual, apenas de empregados.
+- **Festa Local da Cidade** tenta atrair um imigrante ativo por dia durante
+  60 dias corridos. Um dia sem vaga ainda conta; para cada chegada, a cidade
+  precisa ter uma residência concluída com espaço e ao menos uma vaga de emprego
+  disponível. A cidade pode propor a festa novamente um ano após o início da
+  votação anterior. O custo único adicional é `Sm × 60 × 3.600`, pago ao
+  apresentar a proposta mesmo se ela for rejeitada.
+- **Livros Infantis Subsidiados** acrescenta 1 ponto de QA por aluno da Escola I
+  ao ganho total do ciclo escolar. Se a lei ficar ativa por apenas parte do
+  ciclo, o bônus é proporcional aos dias ativos. A prefeitura paga diariamente
+  `Sm × número de alunos matriculados em ciclos ativos da Escola I`.
+  `Sm` é o salário líquido médio diário usado pelas leis municipais.
 
 Toda alteração de lei, inclusive ativar, desativar ou mudar um fator de uma lei
 existente, é apresentada à Assembleia como uma proposta. Apenas uma proposta
@@ -708,8 +719,10 @@ de uma residência, passe o cursor sobre o bem-estar para ver os pontos de cada
 cesta e os efeitos das leis no último processamento diário.
 Apresentar qualquer proposta custa `P × Cb × 100`, debitado da tesouraria
 municipal no envio, mesmo que a Assembleia a rejeite. `P` é a população da cidade
-e `Cb` é o mesmo salário líquido médio diário. Os custos do Incentivo ao Estudo
-e das propostas também aparecem nas despesas municipais do Contábil.
+e `Cb` é o mesmo salário líquido médio diário. Ao propor a Festa Local, soma-se
+ao custo geral a taxa única `Sm × 60 × 3.600`. Os custos do Incentivo ao Estudo,
+dos Livros Infantis Subsidiados e das propostas aparecem nas despesas municipais
+do Contábil.
 
 Use **Demolir** na barra inferior para abrir o painel à direita. Ele mostra um
 ícone por tipo de construção que você possui e a quantidade daquele tipo.

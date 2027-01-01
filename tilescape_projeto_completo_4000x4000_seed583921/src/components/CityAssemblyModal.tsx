@@ -235,7 +235,18 @@ export default function CityAssemblyModal({
             <div><dt>BEM-ESTAR</dt><dd>{money.format(city?.wellbeing ?? 0)}</dd></div>
             <div><dt>ECONOMIA</dt><dd>{city?.economy ?? 0}</dd></div>
             <div><dt>PESSOAS EMPREGADAS</dt><dd>{city?.employed ?? 0}</dd></div>
-            <div><dt>OFERTAS DE EMPREGO</dt><dd>{city?.jobOffers ?? 0}</dd></div>
+            <div>
+              <dt>OFERTAS DE EMPREGO</dt>
+              <dd
+                title={
+                  city?.jobOffers === 0 && city.activeUnemployed !== undefined
+                    ? `${number.format(city.activeUnemployed)} pessoas ativas desempregadas`
+                    : undefined
+                }
+              >
+                {city?.jobOffers ?? 0}
+              </dd>
+            </div>
             <div>
               <dt>TRABALHADORES TEMPORÁRIOS DISPONÍVEIS</dt>
               <dd>{city?.temporaryWorkersAvailable ?? 0}</dd>

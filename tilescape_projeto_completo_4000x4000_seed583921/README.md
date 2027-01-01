@@ -79,6 +79,13 @@ restantes do armazém vinculado. Se um Galpão estiver desativado, outro Galpão
 com a equalização ativa pode retirar todo o estoque dele, inclusive o mínimo
 configurado; nesse caso, o armazém vinculado ao Galpão que recebe paga o
 transporte.
+Enquanto um Galpão estiver desativado, o armazém ligado tenta receber seu
+estoque livre diariamente, pagando o transporte com seus Work Points restantes.
+A transferência respeita o espaço físico disponível do armazém; o restante fica
+no Galpão para tentativas posteriores, assim como unidades reservadas por
+ofertas abertas. A tentativa só ocorre se o armazém ligado estiver ativo e
+precede a equalização entre Galpões; o estoque livre que não couber ainda pode
+ser coletado por outro Galpão com a equalização ativa.
 No painel **Produtos e estoque** do armazém vinculado, as quantidades incluem o
 estoque dos Galpões ligados; ao passar o cursor sobre uma quantidade, o tooltip
 mostra a parcela guardada em cada lugar. O indicador de espaço ocupado, tanto
@@ -590,6 +597,11 @@ de emprego ainda abertas e salário médio diário dos empregados. O botão **Co
 abre o consumo médio por pessoa no último dia e nos últimos 30 dias, com as
 quantidades consumidas e desejadas por produto e o preço médio pago. Passe o
 mouse sobre o ícone de um produto para ver seu consumo base diário por morador.
+A contagem de pessoas empregadas inclui moradores das Chácaras, Casas Rurais,
+Carvoarias Rurais e Ferramentarias Rurais ativas e concluídas. Quando as vagas
+de emprego forem zero, passe o cursor sobre o número para consultar quantas
+pessoas ativas estão desempregadas. Esses trabalhadores residentes não alteram
+o salário médio nem a folha salarial usada no cálculo da economia municipal.
 A economia é `INTEIRO(100 × gastos residenciais com produtos nos últimos 30 dias /
 (30 × salário médio diário × pessoas empregadas))`; sem massa salarial, vale
 zero. O rótulo da cidade mantém tamanho legível mesmo ao mudar o zoom.

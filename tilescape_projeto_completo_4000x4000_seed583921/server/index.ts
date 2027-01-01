@@ -24,6 +24,7 @@ import {
   type CityZoneType,
   type CityPlacementError,
   calculateCityEconomy,
+  getActiveUnemployedCount,
   getCityAtPosition,
   getCityZonePlacementError,
   getCityPlacementError,
@@ -212,6 +213,7 @@ import {
   getAverageIncomes,
   getDailyWorkPoints,
   getEmploymentSummary,
+  getFixedResidentEmployeeCount,
   getSecondStageEmploymentWellbeingPenalty,
   getFixedResidentWorkplaceIds,
   getInitialDesiredWorkers,
@@ -305,6 +307,7 @@ import {
   isWithinLinkRadius,
   parseWarehouseLink,
   planTransfersDetailed,
+  planInactiveGalpaoEvacuation,
   planWarehouseExtensionCollection,
   planWarehouseExtensionSupply,
   planConstructionMaterialRefunds,
@@ -4465,6 +4468,7 @@ async function getCities(): Promise<CityAssembly[]> {
     { rows },
     { rows: workplaceRows },
     { rows: residenceRows },
+    { rows: residentEmploymentRows },
     { rows: consumptionSpendingRows },
   ] = await Promise.all([
     pool.query<{
@@ -4531,11 +4535,55 @@ async function getCities(): Promise<CityAssembly[]> {
       status: ResidentialBuilding['status'];
       occupants: number;
       wellbeing: number;
+      active: boolean;
     }>(
-      `SELECT city_id, building_type, status, occupants, wellbeing
+      `SELECT city_id, building_type, status, occupants, wellbeing, active
        FROM all_buildings
        WHERE building_type = ANY($1::text[]) AND status = 'completed'`,
       [CITY_RESIDENCE_TYPES],
+    ),
+    pool.query<{
+      city_id: string;
+      active_population: number;
+      employed_residents: number;
+    }>(
+      `WITH active_residents AS (
+         SELECT residence_id, SUM(people)::int AS people
+         FROM (
+           SELECT residence_id, people
+           FROM resident_population_groups
+           WHERE status = 'active'
+           UNION ALL
+           SELECT residence_id, COUNT(*)::int AS people
+           FROM extraordinary_residents
+           WHERE status = 'active'
+           GROUP BY residence_id
+         ) residents
+         GROUP BY residence_id
+       ),
+       employed_residents AS (
+         SELECT assignment.residence_id, SUM(assignment.count)::int AS people
+         FROM job_assignments assignment
+         JOIN all_buildings workplace ON workplace.id = assignment.workplace_id
+         WHERE assignment.residence_id IS NOT NULL
+           AND workplace.active = TRUE
+           AND NOT (
+             workplace.status = 'completed'
+             AND workplace.building_type = ANY($1::text[])
+           )
+         GROUP BY assignment.residence_id
+       )
+       SELECT home.city_id,
+              COALESCE(SUM(active_residents.people), 0)::int AS active_population,
+              COALESCE(SUM(employed_residents.people), 0)::int AS employed_residents
+       FROM all_buildings home
+       LEFT JOIN active_residents ON active_residents.residence_id = home.id
+       LEFT JOIN employed_residents ON employed_residents.residence_id = home.id
+       WHERE home.city_id IS NOT NULL
+         AND home.status = 'completed'
+         AND home.building_type = ANY($2::text[])
+       GROUP BY home.city_id`,
+      [FIXED_PRODUCTION_RESIDENCE_TYPES, CITY_RESIDENCE_TYPES],
     ),
     pool.query<{ city_id: string; monthly_spending: number }>(
       `SELECT building.city_id, COALESCE(SUM(consumption.spent), 0)::float8 AS monthly_spending
@@ -4557,6 +4605,29 @@ async function getCities(): Promise<CityAssembly[]> {
     }
   })();
   const wellbeingByCity = getCityWellbeingById(residenceRows);
+  const fixedResidentEmployeesByCity = new Map<string, number>();
+  for (const residence of residenceRows) {
+    const employees = getFixedResidentEmployeeCount([{
+      type: residence.building_type,
+      status: residence.status,
+      active: residence.active,
+      occupants: residence.occupants,
+    }]);
+    fixedResidentEmployeesByCity.set(
+      residence.city_id,
+      (fixedResidentEmployeesByCity.get(residence.city_id) ?? 0) + employees,
+    );
+  }
+  const activeUnemployedByCity = new Map(
+    residentEmploymentRows.map((summary) => [
+      summary.city_id,
+      getActiveUnemployedCount(
+        summary.active_population,
+        summary.employed_residents +
+          (fixedResidentEmployeesByCity.get(summary.city_id) ?? 0),
+      ),
+    ]),
+  );
   const workplacesByCity = new Map<string, EmploymentSummaryWorkplace[]>();
   const monthlySpendingByCity = new Map(
     consumptionSpendingRows.map((row) => [row.city_id, row.monthly_spending]),
@@ -4602,6 +4673,8 @@ async function getCities(): Promise<CityAssembly[]> {
       populationChangeLastMonth: row.population_change_last_month,
       wellbeing: wellbeingByCity.get(row.id) ?? 0,
       temporaryWorkersAvailable: temporaryWorkerPool.available,
+      employed: employment.employed + (fixedResidentEmployeesByCity.get(row.id) ?? 0),
+      activeUnemployed: activeUnemployedByCity.get(row.id) ?? 0,
       economy: calculateCityEconomy(
         monthlySpendingByCity.get(row.id) ?? 0,
         employment.averageWage,
@@ -10009,8 +10082,10 @@ async function runDailyEmployment(): Promise<boolean> {
             building_id: string;
             product_id: string;
             quantity: number;
+            physical_quantity: number;
           }>(
             `SELECT stock.building_id, stock.product_id,
+                    stock.quantity AS physical_quantity,
                     GREATEST(stock.quantity - COALESCE(reserved.quantity, 0), 0)::int AS quantity
              FROM building_input_stock stock
              LEFT JOIN LATERAL (
@@ -10025,13 +10100,25 @@ async function runDailyEmployment(): Promise<boolean> {
              WHERE stock.building_id = ANY($1::uuid[])`,
             [equalizationGalpaoRows.map((galpao) => galpao.id)],
           )
-        : { rows: [] as { building_id: string; product_id: string; quantity: number }[] };
+        : {
+            rows: [] as {
+              building_id: string;
+              product_id: string;
+              quantity: number;
+              physical_quantity: number;
+            }[],
+          };
       const galpaoInventoryById = new Map<string, Map<string, number>>();
+      const galpaoPhysicalInventoryById = new Map<string, Map<string, number>>();
       for (const galpao of equalizationGalpaoRows) {
         galpaoInventoryById.set(galpao.id, new Map());
+        galpaoPhysicalInventoryById.set(galpao.id, new Map());
       }
       for (const stock of galpaoInventoryRows) {
         galpaoInventoryById.get(stock.building_id)?.set(stock.product_id, stock.quantity);
+        galpaoPhysicalInventoryById
+          .get(stock.building_id)
+          ?.set(stock.product_id, stock.physical_quantity);
       }
       const activeGalpaoRows = galpaoRows.filter((galpao) => galpao.galpao_collect_active);
       const workplaceById = new Map(workplaces.map((workplace) => [workplace.id, workplace]));
@@ -10056,6 +10143,7 @@ async function runDailyEmployment(): Promise<boolean> {
         warehouse_id: string;
         product_id: string;
         quantity: number;
+        physical_quantity: number;
         minimum_stock: number;
         maximum_stock: number | null;
         has_stock_row: boolean;
@@ -10156,6 +10244,7 @@ async function runDailyEmployment(): Promise<boolean> {
             `SELECT COALESCE(stock.building_id, settings.building_id) AS warehouse_id,
                     COALESCE(stock.product_id, settings.product_id) AS product_id,
                     GREATEST(COALESCE(stock.quantity, 0) - COALESCE(reserved.quantity, 0), 0)::int AS quantity,
+                    COALESCE(stock.quantity, 0)::int AS physical_quantity,
                     COALESCE(settings.minimum_stock, 0) AS minimum_stock,
                     settings.maximum_stock,
                     stock.building_id IS NOT NULL AS has_stock_row
@@ -10263,6 +10352,7 @@ async function runDailyEmployment(): Promise<boolean> {
       }
       const inventoryByWarehouse = new Map<string, {
         stock: Map<string, number>;
+        physicalStock: Map<string, number>;
         minimumStock: Map<string, number>;
         maximumStock: Map<string, number | null>;
         existingStockProducts: Set<string>;
@@ -10270,6 +10360,7 @@ async function runDailyEmployment(): Promise<boolean> {
       for (const warehouse of allWarehouseRows) {
         inventoryByWarehouse.set(warehouse.id, {
           stock: new Map(),
+          physicalStock: new Map(),
           minimumStock: new Map(),
           maximumStock: new Map(),
           existingStockProducts: new Set(),
@@ -10279,6 +10370,7 @@ async function runDailyEmployment(): Promise<boolean> {
         const inventory = inventoryByWarehouse.get(row.warehouse_id);
         if (!inventory) continue;
         inventory.stock.set(row.product_id, row.quantity);
+        inventory.physicalStock.set(row.product_id, row.physical_quantity);
         inventory.minimumStock.set(row.product_id, row.minimum_stock);
         inventory.maximumStock.set(row.product_id, row.maximum_stock);
         if (row.has_stock_row) inventory.existingStockProducts.add(row.product_id);
@@ -10541,6 +10633,101 @@ async function runDailyEmployment(): Promise<boolean> {
         warehouseStockDeltas.set(warehouseId, stockDeltas);
       };
 
+      const recordInactiveGalpaoEvacuation = (
+        warehouseId: string,
+        galpaoId: string,
+        plan: ReturnType<typeof planInactiveGalpaoEvacuation>,
+        workingStock: Map<string, number>,
+      ) => {
+        const inventory = inventoryByWarehouse.get(warehouseId);
+        const availableGalpaoStock = galpaoInventoryById.get(galpaoId);
+        const physicalGalpaoStock = galpaoPhysicalInventoryById.get(galpaoId);
+        if (!inventory || !availableGalpaoStock || !physicalGalpaoStock) {
+          throw new Error(`Não foi possível carregar os estoques do Galpão ${galpaoId}.`);
+        }
+        const warehouseBalances = new Map(inventory.physicalStock);
+        for (const [productId, delta] of warehouseStockDeltas.get(warehouseId) ?? []) {
+          warehouseBalances.set(
+            productId,
+            (warehouseBalances.get(productId) ?? 0) + delta,
+          );
+        }
+        const galpaoBalances = new Map(physicalGalpaoStock);
+        for (const attempt of plan.attempts) {
+          const sourceStockBefore = galpaoBalances.get(attempt.productId) ?? 0;
+          const destinationStockBefore = warehouseBalances.get(attempt.productId) ?? 0;
+          const sourceStockAfter = sourceStockBefore - attempt.moved;
+          const destinationStockAfter = destinationStockBefore + attempt.moved;
+          galpaoBalances.set(attempt.productId, sourceStockAfter);
+          warehouseBalances.set(attempt.productId, destinationStockAfter);
+          transportLogRows.push({
+            warehouseId,
+            buildingId: galpaoId,
+            buildingType: 'galpao',
+            productId: attempt.productId,
+            direction: attempt.direction,
+            wanted: attempt.wanted,
+            moved: attempt.moved,
+            workPoints: getTransportDemand(attempt.productId, attempt.moved),
+            phase: 'inactive_galpao_to_warehouse',
+            sourceId: galpaoId,
+            sourceType: 'galpao',
+            destinationId: warehouseId,
+            destinationType: 'warehouse',
+            sourceStockBefore,
+            sourceStockAfter,
+            destinationStockBefore,
+            destinationStockAfter,
+            reason: attempt.reason,
+            errorDetail: null,
+          });
+        }
+
+        const stockDeltas =
+          warehouseStockDeltas.get(warehouseId) ?? new Map<string, number>();
+        for (const transfer of plan.transfers) {
+          if (transfer.direction !== 'out') {
+            throw new Error('A desativação do Galpão gerou uma transferência inválida.');
+          }
+          const available = availableGalpaoStock.get(transfer.productId) ?? 0;
+          if (available < transfer.quantity) {
+            throw new Error(`Estoque livre insuficiente no Galpão ${galpaoId}.`);
+          }
+          applyWarehouseStockDelta(
+            warehouseId,
+            transfer.productId,
+            transfer.quantity,
+            workingStock,
+            stockDeltas,
+          );
+          const changes = buildingChanges.get(galpaoId) ?? {
+            stock: 0,
+            tools: 0,
+            wood: 0,
+            iron: 0,
+            charcoal: 0,
+            sugarcane: 0,
+            inputStocks: new Map<string, number>(),
+          };
+          changes.inputStocks.set(
+            transfer.productId,
+            (changes.inputStocks.get(transfer.productId) ?? 0) - transfer.quantity,
+          );
+          buildingChanges.set(galpaoId, changes);
+          availableGalpaoStock.set(transfer.productId, available - transfer.quantity);
+          physicalGalpaoStock.set(
+            transfer.productId,
+            (physicalGalpaoStock.get(transfer.productId) ?? 0) - transfer.quantity,
+          );
+          transportDemandByWarehouse.set(
+            warehouseId,
+            (transportDemandByWarehouse.get(warehouseId) ?? 0) +
+              getTransportDemand(transfer.productId, transfer.quantity),
+          );
+        }
+        warehouseStockDeltas.set(warehouseId, stockDeltas);
+      };
+
       const recordTransportFailure = (warehouseId: string, transportError: unknown) => {
         const errorInfo =
           transportError && typeof transportError === 'object'
@@ -10640,6 +10827,57 @@ async function runDailyEmployment(): Promise<boolean> {
           workingStock.set(productId, (workingStock.get(productId) ?? 0) + delta);
         }
         workingStockByWarehouse.set(warehouseId, workingStock);
+      }
+
+      for (const galpao of equalizationGalpaoRows) {
+        if (galpao.active || !galpao.warehouse_id || !galpao.warehouse_active) continue;
+        const warehouse = warehouseById.get(galpao.warehouse_id);
+        const inventory = inventoryByWarehouse.get(galpao.warehouse_id);
+        const workingStock = workingStockByWarehouse.get(galpao.warehouse_id);
+        const availableGalpaoStock = galpaoInventoryById.get(galpao.id);
+        if (!warehouse || !inventory || !workingStock || !availableGalpaoStock) {
+          recordTransportFailure(
+            galpao.warehouse_id,
+            new Error(`Não foi possível carregar o vínculo do Galpão ${galpao.id}.`),
+          );
+          continue;
+        }
+        try {
+          const physicalStock = new Map(inventory.physicalStock);
+          for (const [productId, delta] of warehouseStockDeltas.get(warehouse.id) ?? []) {
+            physicalStock.set(productId, (physicalStock.get(productId) ?? 0) + delta);
+          }
+          const remainingWorkPoints = Math.max(
+            0,
+            (workPointsByWarehouse.get(warehouse.id) ?? 0) -
+              (transportDemandByWarehouse.get(warehouse.id) ?? 0),
+          );
+          const plan = planInactiveGalpaoEvacuation(
+            {
+              stock: physicalStock,
+              minimumStock: inventory.minimumStock,
+              maximumStock: inventory.maximumStock,
+              capacityM3: RESIDENCES[warehouse.building_type].storageCapacityM3 ?? 0,
+              workPoints: remainingWorkPoints,
+              allowedProductIds:
+                RESIDENCES[warehouse.building_type].allowedStorageProductIds,
+            },
+            {
+              buildingId: galpao.id,
+              type: 'galpao',
+              stock: 0,
+              inputStocks: Object.fromEntries(availableGalpaoStock),
+            },
+          );
+          recordInactiveGalpaoEvacuation(
+            warehouse.id,
+            galpao.id,
+            plan,
+            workingStock,
+          );
+        } catch (transportError) {
+          recordTransportFailure(galpao.warehouse_id, transportError);
+        }
       }
 
       const runWarehouseAutomation = (

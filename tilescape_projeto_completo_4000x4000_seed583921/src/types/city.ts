@@ -53,6 +53,7 @@ export interface CityAssembly {
   temporaryWorkersAvailable?: number;
   employed?: number;
   jobOffers?: number;
+  activeUnemployed?: number;
   averageWage?: number;
   zones: CityZone[];
   lawProposalSummary?: string[];
@@ -111,6 +112,21 @@ export function calculateCityEconomy(
     throw new RangeError('O índice de economia da cidade excede o intervalo seguro.');
   }
   return economy;
+}
+
+export function getActiveUnemployedCount(
+  activePopulation: number,
+  employedResidents: number,
+): number {
+  if (
+    !Number.isSafeInteger(activePopulation) ||
+    activePopulation < 0 ||
+    !Number.isSafeInteger(employedResidents) ||
+    employedResidents < 0
+  ) {
+    throw new RangeError('Os valores usados para calcular o desemprego ativo são inválidos.');
+  }
+  return Math.max(0, activePopulation - employedResidents);
 }
 
 export function parseCityMinimumWage(value: unknown): number | null {

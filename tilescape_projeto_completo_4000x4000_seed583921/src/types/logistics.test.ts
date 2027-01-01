@@ -14,6 +14,7 @@ import {
   planWarehouseStockWithdrawal,
   planTransfersDetailed,
   planWarehouseExtensionCollection,
+  planInactiveGalpaoEvacuation,
   planWarehouseExtensionSupply,
   planWarehouseEqualization,
   planWarehouseTrades,
@@ -58,6 +59,47 @@ test('Galpão supply audit route ends at the supplied production building', () =
     getTransferEndpoints('warehouse', 'factory', 'in', 'galpao'),
     { sourceId: 'galpao', destinationId: 'factory' },
   );
+});
+
+test('inactive Galpão evacuation respects warehouse capacity and Work Points', () => {
+  const wood = PRODUCTS.find((product) => product.id === 'wood');
+  assert.ok(wood);
+  const unitDemand = getTransportDemand('wood', 1);
+  const galpao = {
+    buildingId: 'galpao',
+    type: 'galpao' as const,
+    stock: 0,
+    inputStocks: { wood: 10 },
+  };
+  const warehouse: WarehouseLogistics = {
+    stock: new Map(),
+    minimumStock: new Map(),
+    maximumStock: new Map(),
+    capacityM3: wood.volumeM3,
+    workPoints: unitDemand * 10,
+    allowedProductIds: ['wood'],
+  };
+
+  assert.deepEqual(planInactiveGalpaoEvacuation(warehouse, galpao), {
+    transfers: [{ buildingId: 'galpao', productId: 'wood', quantity: 1, direction: 'out' }],
+    attempts: [{
+      buildingId: 'galpao',
+      productId: 'wood',
+      direction: 'out',
+      wanted: 10,
+      moved: 1,
+      reason: 'no_space',
+    }],
+  });
+
+  const workPointLimited = planInactiveGalpaoEvacuation(
+    { ...warehouse, capacityM3: wood.volumeM3 * 10, workPoints: unitDemand * 2 },
+    galpao,
+  );
+  assert.deepEqual(workPointLimited.transfers, [
+    { buildingId: 'galpao', productId: 'wood', quantity: 2, direction: 'out' },
+  ]);
+  assert.equal(workPointLimited.attempts[0]?.reason, 'no_work_points');
 });
 
 test('warehouse collection handles selectable and fixed rural residence products', () => {

@@ -1045,6 +1045,89 @@ export function planWarehouseExtensionSupply(
   );
 }
 
+export function planInactiveGalpaoEvacuation(
+  warehouse: WarehouseLogistics,
+  galpao: LogisticsLink,
+): { transfers: Transfer[]; attempts: TransferAttempt[] } {
+  if (galpao.type !== 'galpao') {
+    throw new RangeError('A transferência exige um Galpão como origem.');
+  }
+  if (
+    !Number.isFinite(warehouse.capacityM3) ||
+    warehouse.capacityM3 < 0 ||
+    !Number.isFinite(warehouse.workPoints) ||
+    warehouse.workPoints < 0
+  ) {
+    throw new RangeError('A capacidade ou os Work Points do armazém são inválidos.');
+  }
+
+  const productsById = new Map(PRODUCTS.map((product) => [product.id, product]));
+  let usedM3 = 0;
+  for (const [productId, quantity] of warehouse.stock) {
+    const product = productsById.get(productId);
+    if (
+      !product ||
+      !Number.isSafeInteger(quantity) ||
+      quantity < 0
+    ) {
+      throw new RangeError(`O estoque de ${productId} no armazém é inválido.`);
+    }
+    usedM3 += quantity * product.volumeM3;
+  }
+
+  const allowedProductIds = (RESIDENCES.galpao.allowedStorageProductIds ?? [])
+    .filter((productId) =>
+      warehouse.allowedProductIds === undefined ||
+      warehouse.allowedProductIds.includes(productId),
+    );
+  let freeM3 = Math.max(0, warehouse.capacityM3 - usedM3);
+  let remainingWorkPoints = warehouse.workPoints;
+  const transfers: Transfer[] = [];
+  const attempts: TransferAttempt[] = [];
+
+  for (const productId of allowedProductIds) {
+    const available = galpao.inputStocks?.[productId] ?? 0;
+    if (!Number.isSafeInteger(available) || available < 0) {
+      throw new RangeError(`O estoque de ${productId} no Galpão é inválido.`);
+    }
+    if (available === 0) continue;
+
+    const product = productsById.get(productId);
+    if (!product || product.volumeM3 <= 0) {
+      throw new RangeError(`O produto ${productId} não pode ser armazenado.`);
+    }
+    const unitDemand = getTransportDemand(productId, 1);
+    const capacityLimit = Math.floor(freeM3 / product.volumeM3 + 1e-9);
+    const workPointLimit = Math.floor(remainingWorkPoints / unitDemand + 1e-9);
+    const quantity = Math.min(available, capacityLimit, workPointLimit);
+    const reason: TransferBlockReason | null =
+      quantity < available
+        ? capacityLimit <= workPointLimit
+          ? 'no_space'
+          : 'no_work_points'
+        : null;
+    attempts.push({
+      buildingId: galpao.buildingId,
+      productId,
+      direction: 'out',
+      wanted: available,
+      moved: quantity,
+      reason,
+    });
+    if (quantity <= 0) continue;
+
+    transfers.push({
+      buildingId: galpao.buildingId,
+      productId,
+      quantity,
+      direction: 'out',
+    });
+    freeM3 -= quantity * product.volumeM3;
+    remainingWorkPoints -= quantity * unitDemand;
+  }
+  return { transfers, attempts };
+}
+
 export interface ExtensionCollectionSourceInventory {
   stock: ReadonlyMap<string, number>;
   minimumStock?: ReadonlyMap<string, number>;

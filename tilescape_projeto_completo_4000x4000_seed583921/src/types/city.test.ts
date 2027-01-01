@@ -8,6 +8,7 @@ import {
   getCityZoneOverlay,
   getCityZonePlacementError,
   getRequiredCityZone,
+  getActiveUnemployedCount,
   isValidCityWellbeing,
   isFootprintInCityZone,
   MAX_CITY_MINIMUM_WAGE,
@@ -69,6 +70,7 @@ import {
   getWorkBenefit,
   getAverageIncomes,
   getEmploymentSummary,
+  getFixedResidentEmployeeCount,
   advanceConstruction,
   advanceConstructionPeriod,
   getConstructionEtaMilliseconds,
@@ -116,6 +118,22 @@ import { getDairyFarmEfficiency } from './dairy';
 import { GOODS_BASKET_PRODUCT_IDS, parseBasicDemandConfig } from './commerceDemand';
 
 const city = { centerX: 1000, centerY: 1000 };
+
+it('counts fixed resident workers and calculates active unemployment separately', () => {
+  assert.equal(
+    getFixedResidentEmployeeCount([
+      { type: 'chacara', status: 'completed', active: true, occupants: 4 },
+      { type: 'casa_rural', status: 'completed', active: true, occupants: 3 },
+      { type: 'carvoaria_rural', status: 'completed', active: false, occupants: 2 },
+      { type: 'ferramentaria_rural', status: 'under_construction', active: true, occupants: 2 },
+      { type: 'house_poor1', status: 'completed', active: true, occupants: 5 },
+    ]),
+    7,
+  );
+  assert.equal(getActiveUnemployedCount(20, 13), 7);
+  assert.equal(getActiveUnemployedCount(5, 8), 0);
+  assert.throws(() => getActiveUnemployedCount(5, -1), RangeError);
+});
 
 describe('city road synchronization', () => {
   it('selects only the municipal area containing the viewpoint', () => {

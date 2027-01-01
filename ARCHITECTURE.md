@@ -743,9 +743,18 @@ das cidades legíveis em tamanho fixo na tela.
 - Qualquer jogador autenticado pode consultar cidades. `getCities` calcula a
   população, empregados nos estabelecimentos da cidade, vagas ainda abertas e
   salário diário médio ponderado por empregados, além do bem-estar residencial.
+  A contagem de empregados também inclui os moradores de residências rurais
+  concluídas e ativas com trabalhadores residentes fixos (Chácara, Casa Rural,
+  Carvoaria Rural e Ferramentaria Rural); esses trabalhadores não alteram a
+  média salarial nem a folha salarial usada pela economia municipal. Quando não
+  há vagas, a Assembleia mostra em tooltip a quantidade de moradores ativos
+  desempregados:
+  população ativa menos empregados residentes alocados e trabalhadores
+  residentes fixos ativos, sem incluir trabalhadores temporários.
   A economia é `INTEIRO(100 × gastos residenciais em produtos nos últimos 30
-  dias / (30 × salário médio diário × empregados))`; sem massa salarial, vale
-  zero. As cidades são republicadas após mudanças diárias de emprego/população.
+  dias / massa salarial mensal)`, com massa salarial igual a `30 × salário
+  médio diário × empregados remunerados`; sem massa salarial, vale zero. As
+  cidades são republicadas após mudanças diárias de emprego/população.
 - O botão **Consumo** da Assembleia abre `GET /api/cities/:id/consumption`.
   A rota agrega as compras das residências da cidade, divide as quantidades pela
   soma de consumidores para obter médias ponderadas pelo número de consumidores
@@ -1001,6 +1010,14 @@ mapeamento e verificar todas as curvas.
   restantes do armazém vinculado. Se a origem estiver desativada, o Galpão ativo
   pode retirar todo o estoque, inclusive abaixo do mínimo, e o armazém vinculado
   ao destino paga o transporte.
+  O estoque livre de um Galpão desativado também é transferido ao armazém
+  vinculado, usando os Work Points restantes e o espaço físico disponível do
+  armazém; a rotina é tentada diariamente enquanto o Galpão estiver desativado
+  e o armazém vinculado estiver ativo, antes da equalização entre Galpões no
+  mesmo ciclo. O saldo que não couber ou não puder ser transportado fica no
+  Galpão para uma tentativa posterior e ainda pode ser coletado pela equalização
+  ativa de outro Galpão; unidades reservadas por ofertas abertas permanecem
+  reservadas no Galpão.
   A coleta usa os Work Points restantes do armazém vinculado, respeita o limite
   agregado de 400 m³ e grava os materiais diretamente no estoque do Galpão. Esse
   estoque é somado ao armazém no painel de Produtos e estoque, que discrimina
@@ -1787,7 +1804,7 @@ Better Auth.
 | `GET /api/health` | Público | Verifica conectividade com PostgreSQL e Redis. |
 | `GET /api/me` | Autenticado | Retorna se o usuário é master. |
 | `GET /api/performance-logs` | Autenticado | Retorna até 100 medições recentes de etapas globais, armazenadas no Redis por até sete dias. |
-| `GET /api/cities` | Autenticado | Retorna cidades com população, pessoas empregadas, vagas abertas e salário médio diário dos empregados. |
+| `GET /api/cities` | Autenticado | Retorna população, empregados (incluindo trabalhadores residentes fixos rurais), vagas abertas, salário médio diário e desempregados ativos para o tooltip quando não há vagas. |
 | `GET /api/cities/:id/residents` | Autenticado | Retorna os dez grupos agregados da cidade e seus moradores extraordinários, com residência e local de trabalho. |
 | `GET /api/cities/:id/governance` | Autenticado | Retorna prefeito/mandato, fase eleitoral, elegibilidade e candidatos da cidade, além da arrecadação anual agregada por ano. |
 | `GET /api/cities/:id/laws` | Master ou prefeito ativo da cidade | Retorna as leis promulgadas, a demanda-base dos produtos alimentares, o saldo municipal e estimativas diárias de complementação, custo da Restrição Alimentar e folha por categoria. |

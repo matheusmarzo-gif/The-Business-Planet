@@ -136,6 +136,35 @@ export interface EmploymentSummary {
   averageWage: number;
 }
 
+export interface FixedResidentEmploymentResidence {
+  type: ResidenceType;
+  status: ResidentialBuildingStatus;
+  active: boolean;
+  occupants: number;
+}
+
+export function getFixedResidentEmployeeCount(
+  residences: readonly FixedResidentEmploymentResidence[],
+): number {
+  let employees = 0;
+  for (const residence of residences) {
+    if (!Number.isSafeInteger(residence.occupants) || residence.occupants < 0) {
+      throw new RangeError('A quantidade de moradores empregados é inválida.');
+    }
+    if (
+      residence.active &&
+      residence.status === 'completed' &&
+      getResidenceDefinition(residence.type)?.fixedResidentWorkers === true
+    ) {
+      employees += residence.occupants;
+    }
+  }
+  if (!Number.isSafeInteger(employees)) {
+    throw new RangeError('A quantidade de moradores empregados excede o intervalo seguro.');
+  }
+  return employees;
+}
+
 export interface ResidentJobAssignment {
   workplaceId: string;
   residenceId: string;

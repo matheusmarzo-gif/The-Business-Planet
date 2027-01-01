@@ -122,7 +122,7 @@ import {
   type WorldEntities,
 } from '../src/types/worldSync.js';
 import { RESET_BALANCE, STARTING_BALANCE } from '../src/types/wallet.js';
-import { roundCurrency } from '../src/types/currency.js';
+import { isCurrencyAmount, roundCurrency } from '../src/types/currency.js';
 import { selectPreferredCity } from '../src/types/preferredCity.js';
 import {
   calculateLocalDemandSummary,
@@ -321,6 +321,15 @@ import {
   type ConstructionMaterialRefundStorage,
 } from '../src/types/logistics.js';
 import {
+  getMarketTradeAmounts,
+  getMarketTransportWorkPoints,
+  getReservedMarketSpoilage,
+  parseImportExportTariffs,
+  planMarketStockReservation,
+  type ImportExportTariffs,
+  type MarketStorageStock,
+} from '../src/types/exportImportMarket.js';
+import {
   advanceGrowth,
   AUTOMATABLE_FARM_TYPES,
   FARM_CROP_RULES,
@@ -338,6 +347,7 @@ import {
   type FarmCropType,
 } from '../src/types/farming.js';
 import {
+  MAX_WAREHOUSE_PRICE,
   getFirstWarehouseStartingStock,
   parseWarehouseAutomationSettings,
   parseWarehouseSetting,
@@ -3147,7 +3157,87 @@ async function applyDailySpoilage(client: PoolClient, day: string): Promise<bool
     for (const row of rows) {
       quantities.set(stockKey(row.building_id, row.product_id), row.quantity);
     }
+    const { rows: marketRows } = await client.query<{
+      building_id: string;
+      product_id: string;
+      quantity: number;
+    }>(
+      `SELECT destination_building_id::text AS building_id, product_id,
+              SUM(quantity)::float8 AS quantity
+       FROM export_import_trades
+       WHERE destination_building_id = ANY($1::uuid[])
+         AND (created_at AT TIME ZONE 'UTC')::date = $2::date
+         AND product_id = ANY($3::text[])
+       GROUP BY destination_building_id, product_id`,
+      [buildingIds, day, perishableProducts.map((product) => product.id)],
+    );
+    for (const row of marketRows) {
+      addDailyQuantity(quantities, stockKey(row.building_id, row.product_id), row.quantity);
+    }
     return quantities;
+  };
+  const spoilMarketReservations = async (
+    buildingId: string,
+    productId: string,
+    spoiledQuantity: number,
+  ) => {
+    const { rows } = await client.query<{
+      offer_id: string;
+      quantity: number;
+      remaining_quantity: number;
+    }>(
+      `SELECT reservation.offer_id, reservation.quantity, offer.remaining_quantity
+       FROM export_import_offer_reservations reservation
+       JOIN export_import_offers offer ON offer.id = reservation.offer_id
+       WHERE reservation.source_building_id = $1
+         AND offer.product_id = $2
+         AND offer.status = 'open' AND offer.remaining_quantity > 0
+       ORDER BY offer.created_at, offer.id
+       FOR UPDATE OF reservation, offer`,
+      [buildingId, productId],
+    );
+    let remainingSpoilage = spoiledQuantity;
+    for (const reservation of rows) {
+      if (remainingSpoilage === 0) break;
+      const lost = Math.min(reservation.quantity, remainingSpoilage);
+      const remainingOfferQuantity = Math.max(0, reservation.remaining_quantity - lost);
+      const { rowCount: deletedReservation } = await client.query(
+        `DELETE FROM export_import_offer_reservations
+         WHERE offer_id = $1 AND source_building_id = $2 AND quantity = $3`,
+        [reservation.offer_id, buildingId, lost],
+      );
+      const { rowCount: updatedReservation } = deletedReservation === 0
+        ? await client.query(
+            `UPDATE export_import_offer_reservations
+             SET quantity = quantity - $3
+             WHERE offer_id = $1 AND source_building_id = $2 AND quantity > $3`,
+            [reservation.offer_id, buildingId, lost],
+          )
+        : { rowCount: 1 };
+      if (updatedReservation !== 1) {
+        throw new Error(`A reserva da oferta ${reservation.offer_id} mudou durante a deterioração.`);
+      }
+      const { rowCount: offerUpdated } = await client.query(
+        `UPDATE export_import_offers
+         SET remaining_quantity = $2,
+             status = CASE WHEN $2 = 0 THEN 'cancelled' ELSE status END
+         WHERE id = $1 AND status = 'open' AND remaining_quantity >= $3`,
+        [reservation.offer_id, remainingOfferQuantity, lost],
+      );
+      if (offerUpdated !== 1) {
+        throw new Error(`A quantidade da oferta ${reservation.offer_id} mudou durante a deterioração.`);
+      }
+      if (remainingOfferQuantity === 0) {
+        await client.query(
+          'DELETE FROM export_import_offer_reservations WHERE offer_id = $1',
+          [reservation.offer_id],
+        );
+      }
+      remainingSpoilage -= lost;
+    }
+    if (remainingSpoilage > 0) {
+      throw new Error(`Faltaram ${remainingSpoilage} unidades reservadas para contabilizar deterioração.`);
+    }
   };
 
   const { rows: buildingStocks } = await client.query<{
@@ -3240,11 +3330,23 @@ async function applyDailySpoilage(client: PoolClient, day: string): Promise<bool
     building_id: string;
     product_id: string;
     quantity: number;
+    reserved_quantity: number;
   }>(
-    `SELECT building_id, product_id, quantity
-     FROM warehouse_stock
-     WHERE quantity > 0 AND product_id = ANY($1::text[])
-     FOR UPDATE`,
+    `SELECT stock.building_id, stock.product_id,
+            stock.quantity::int AS quantity,
+            COALESCE(reserved.quantity, 0)::int AS reserved_quantity
+     FROM warehouse_stock stock
+     LEFT JOIN LATERAL (
+       SELECT COALESCE(SUM(reservation.quantity), 0)::int AS quantity
+       FROM export_import_offer_reservations reservation
+       JOIN export_import_offers offer
+         ON offer.id = reservation.offer_id
+        AND offer.status = 'open' AND offer.remaining_quantity > 0
+       WHERE reservation.source_building_id = stock.building_id
+         AND offer.product_id = stock.product_id
+     ) reserved ON TRUE
+     WHERE stock.quantity > 0 AND stock.product_id = ANY($1::text[])
+     FOR UPDATE OF stock`,
     [perishableProducts.map((product) => product.id)],
   );
   const warehouseIds = [...new Set(warehouseStocks.map((stock) => stock.building_id))];
@@ -3300,6 +3402,14 @@ async function applyDailySpoilage(client: PoolClient, day: string): Promise<bool
       sameDayWarehouseImports.get(stockKey(stock.building_id, stock.product_id)) ?? 0,
     );
     if (quantity === 0) continue;
+    const reservedSpoilage = getReservedMarketSpoilage(
+      stock.quantity,
+      stock.reserved_quantity,
+      quantity,
+    );
+    if (reservedSpoilage > 0) {
+      await spoilMarketReservations(stock.building_id, stock.product_id, reservedSpoilage);
+    }
     await client.query(
       'UPDATE warehouse_stock SET quantity = quantity - $3 WHERE building_id = $1 AND product_id = $2',
       [stock.building_id, stock.product_id, quantity],
@@ -3346,27 +3456,53 @@ async function applyDailySpoilage(client: PoolClient, day: string): Promise<bool
     building_id: string;
     product_id: string;
     quantity: number;
+    reserved_quantity: number;
   }>(
-    `SELECT building_id, product_id, quantity
-     FROM building_input_stock
-     WHERE quantity > 0 AND product_id = ANY($1::text[])
-     FOR UPDATE`,
+    `SELECT stock.building_id, stock.product_id,
+            stock.quantity::int AS quantity,
+            COALESCE(reserved.quantity, 0)::int AS reserved_quantity
+     FROM building_input_stock stock
+     LEFT JOIN LATERAL (
+       SELECT COALESCE(SUM(reservation.quantity), 0)::int AS quantity
+       FROM export_import_offer_reservations reservation
+       JOIN export_import_offers offer
+         ON offer.id = reservation.offer_id
+        AND offer.status = 'open' AND offer.remaining_quantity > 0
+       WHERE reservation.source_building_id = stock.building_id
+         AND offer.product_id = stock.product_id
+     ) reserved ON TRUE
+     WHERE stock.quantity > 0 AND stock.product_id = ANY($1::text[])
+     FOR UPDATE OF stock`,
     [perishableProducts.map((product) => product.id)],
   );
   const sameDayInputImports = await loadDailyInbound(
     [...new Set(inputStocks.map((stock) => stock.building_id))],
   );
-  const spoiledInputs = inputStocks.flatMap((stock) => {
+  const spoiledInputs: { building_id: string; product_id: string; spoiled: number }[] = [];
+  for (const stock of inputStocks) {
     const shelfLifeDays = shelfLifeByProduct.get(stock.product_id);
-    if (shelfLifeDays === undefined) return [];
+    if (shelfLifeDays === undefined) continue;
     const quantity = planDailySpoilage(
       stock.quantity,
       shelfLifeDays,
       Math.random,
       sameDayInputImports.get(stockKey(stock.building_id, stock.product_id)) ?? 0,
     );
-    return quantity > 0 ? [{ ...stock, spoiled: quantity }] : [];
-  });
+    if (quantity === 0) continue;
+    const reservedSpoilage = getReservedMarketSpoilage(
+      stock.quantity,
+      stock.reserved_quantity,
+      quantity,
+    );
+    if (reservedSpoilage > 0) {
+      await spoilMarketReservations(stock.building_id, stock.product_id, reservedSpoilage);
+    }
+    spoiledInputs.push({
+      building_id: stock.building_id,
+      product_id: stock.product_id,
+      spoiled: quantity,
+    });
+  }
   if (spoiledInputs.length > 0) {
     await client.query(
       `UPDATE building_input_stock stock
@@ -6099,8 +6235,19 @@ async function getManualWarehouseTransferQuote(
   );
 
   const { rows: sourceStockRows } = await client.query<{ quantity: number }>(
-    `SELECT quantity FROM warehouse_stock
-     WHERE building_id = $1 AND product_id = $2 FOR UPDATE`,
+    `SELECT GREATEST(stock.quantity - COALESCE(reserved.quantity, 0), 0)::int AS quantity
+     FROM warehouse_stock stock
+     LEFT JOIN LATERAL (
+       SELECT COALESCE(SUM(reservation.quantity), 0)::int AS quantity
+       FROM export_import_offer_reservations reservation
+       JOIN export_import_offers offer
+         ON offer.id = reservation.offer_id
+        AND offer.status = 'open' AND offer.remaining_quantity > 0
+       WHERE reservation.source_building_id = stock.building_id
+         AND offer.product_id = stock.product_id
+     ) reserved ON TRUE
+     WHERE stock.building_id = $1 AND stock.product_id = $2
+     FOR UPDATE OF stock`,
     [sourceId, productId],
   );
   const { rows: sourceSettings } = await client.query<{ minimum_stock: number }>(
@@ -6120,7 +6267,7 @@ async function getManualWarehouseTransferQuote(
       quantity: number;
     }>(
       `SELECT galpao.id, galpao.tile_x, galpao.tile_y,
-              COALESCE(stock.quantity, 0)::int AS quantity
+              GREATEST(COALESCE(stock.quantity, 0) - COALESCE(reserved.quantity, 0), 0)::int AS quantity
        FROM building_warehouse_links link
        JOIN all_buildings galpao
          ON galpao.id = link.building_id
@@ -6129,6 +6276,15 @@ async function getManualWarehouseTransferQuote(
         AND galpao.created_by = $3
        LEFT JOIN building_input_stock stock
          ON stock.building_id = galpao.id AND stock.product_id = $2
+       LEFT JOIN LATERAL (
+         SELECT COALESCE(SUM(reservation.quantity), 0)::int AS quantity
+         FROM export_import_offer_reservations reservation
+         JOIN export_import_offers offer
+           ON offer.id = reservation.offer_id
+          AND offer.status = 'open' AND offer.remaining_quantity > 0
+         WHERE reservation.source_building_id = galpao.id
+           AND offer.product_id = $2
+       ) reserved ON TRUE
        WHERE link.warehouse_id = $1
        ORDER BY galpao.id
        FOR UPDATE OF galpao`,
@@ -9146,8 +9302,20 @@ async function runDailyEmployment(): Promise<boolean> {
              JOIN warehouse_stock stock
                ON stock.building_id = seller.id
               AND stock.product_id = setting.product_id
+             LEFT JOIN LATERAL (
+               SELECT COALESCE(SUM(reservation.quantity), 0)::int AS quantity
+               FROM export_import_offer_reservations reservation
+               JOIN export_import_offers offer
+                 ON offer.id = reservation.offer_id
+                AND offer.status = 'open' AND offer.remaining_quantity > 0
+               WHERE reservation.source_building_id = seller.id
+                 AND offer.product_id = setting.product_id
+             ) reserved ON TRUE
              CROSS JOIN LATERAL (
-               SELECT GREATEST(stock.quantity - setting.minimum_stock, 0)::numeric AS quantity
+               SELECT GREATEST(
+                 stock.quantity - COALESCE(reserved.quantity, 0) - setting.minimum_stock,
+                 0
+               )::numeric AS quantity
              ) available
              WHERE seller.city_id = ANY($1::uuid[])
                AND seller.building_type IN ('warehouse', 'silo')
@@ -9343,9 +9511,19 @@ async function runDailyEmployment(): Promise<boolean> {
       const productionStateById = new Map(productionStates.map((row) => [row.id, row]));
       const { rows: productionInputStocks } = productiveSites.length > 0
         ? await client.query<{ building_id: string; product_id: string; quantity: number }>(
-            `SELECT building_id, product_id, quantity
-             FROM building_input_stock
-             WHERE building_id = ANY($1::uuid[])`,
+            `SELECT stock.building_id, stock.product_id,
+                      GREATEST(stock.quantity - COALESCE(reserved.quantity, 0), 0)::int AS quantity
+               FROM building_input_stock stock
+               LEFT JOIN LATERAL (
+                 SELECT COALESCE(SUM(reservation.quantity), 0)::int AS quantity
+                 FROM export_import_offer_reservations reservation
+                 JOIN export_import_offers offer
+                   ON offer.id = reservation.offer_id
+                  AND offer.status = 'open' AND offer.remaining_quantity > 0
+                 WHERE reservation.source_building_id = stock.building_id
+                   AND offer.product_id = stock.product_id
+               ) reserved ON TRUE
+               WHERE stock.building_id = ANY($1::uuid[])`,
             [productiveSites.map((site) => site.id)],
           )
         : { rows: [] };
@@ -9832,9 +10010,19 @@ async function runDailyEmployment(): Promise<boolean> {
             product_id: string;
             quantity: number;
           }>(
-            `SELECT building_id, product_id, quantity
-             FROM building_input_stock
-             WHERE building_id = ANY($1::uuid[])`,
+            `SELECT stock.building_id, stock.product_id,
+                    GREATEST(stock.quantity - COALESCE(reserved.quantity, 0), 0)::int AS quantity
+             FROM building_input_stock stock
+             LEFT JOIN LATERAL (
+               SELECT COALESCE(SUM(reservation.quantity), 0)::int AS quantity
+               FROM export_import_offer_reservations reservation
+               JOIN export_import_offers offer
+                 ON offer.id = reservation.offer_id
+                AND offer.status = 'open' AND offer.remaining_quantity > 0
+               WHERE reservation.source_building_id = stock.building_id
+                 AND offer.product_id = stock.product_id
+             ) reserved ON TRUE
+             WHERE stock.building_id = ANY($1::uuid[])`,
             [equalizationGalpaoRows.map((galpao) => galpao.id)],
           )
         : { rows: [] as { building_id: string; product_id: string; quantity: number }[] };
@@ -9947,9 +10135,19 @@ async function runDailyEmployment(): Promise<boolean> {
       const linkedIds = linked.map((building) => building.id);
       const { rows: linkedInputStocks } = linkedIds.length > 0
         ? await client.query<{ building_id: string; product_id: string; quantity: number }>(
-            `SELECT building_id, product_id, quantity
-             FROM building_input_stock
-             WHERE building_id = ANY($1::uuid[])`,
+            `SELECT stock.building_id, stock.product_id,
+                    GREATEST(stock.quantity - COALESCE(reserved.quantity, 0), 0)::int AS quantity
+             FROM building_input_stock stock
+             LEFT JOIN LATERAL (
+               SELECT COALESCE(SUM(reservation.quantity), 0)::int AS quantity
+               FROM export_import_offer_reservations reservation
+               JOIN export_import_offers offer
+                 ON offer.id = reservation.offer_id
+                AND offer.status = 'open' AND offer.remaining_quantity > 0
+               WHERE reservation.source_building_id = stock.building_id
+                 AND offer.product_id = stock.product_id
+             ) reserved ON TRUE
+             WHERE stock.building_id = ANY($1::uuid[])`,
             [linkedIds],
           )
         : { rows: [] as { building_id: string; product_id: string; quantity: number }[] };
@@ -9957,7 +10155,7 @@ async function runDailyEmployment(): Promise<boolean> {
         ? await client.query<WarehouseInventoryRow>(
             `SELECT COALESCE(stock.building_id, settings.building_id) AS warehouse_id,
                     COALESCE(stock.product_id, settings.product_id) AS product_id,
-                    COALESCE(stock.quantity, 0) AS quantity,
+                    GREATEST(COALESCE(stock.quantity, 0) - COALESCE(reserved.quantity, 0), 0)::int AS quantity,
                     COALESCE(settings.minimum_stock, 0) AS minimum_stock,
                     settings.maximum_stock,
                     stock.building_id IS NOT NULL AS has_stock_row
@@ -9965,6 +10163,15 @@ async function runDailyEmployment(): Promise<boolean> {
              FULL OUTER JOIN warehouse_product_settings settings
                ON settings.building_id = stock.building_id
               AND settings.product_id = stock.product_id
+             LEFT JOIN LATERAL (
+               SELECT COALESCE(SUM(reservation.quantity), 0)::int AS quantity
+               FROM export_import_offer_reservations reservation
+               JOIN export_import_offers offer
+                 ON offer.id = reservation.offer_id
+                AND offer.status = 'open' AND offer.remaining_quantity > 0
+               WHERE reservation.source_building_id = COALESCE(stock.building_id, settings.building_id)
+                 AND offer.product_id = COALESCE(stock.product_id, settings.product_id)
+             ) reserved ON TRUE
              WHERE COALESCE(stock.building_id, settings.building_id) = ANY($1::uuid[])`,
             [warehouseIds],
           )
@@ -11975,15 +12182,36 @@ async function runDailyEmployment(): Promise<boolean> {
         warehouseRows.map((row) => row.id),
       );
       const { rows: stockRows } = await client.query<WarehouseTradeStockRow>(
-        'SELECT building_id, product_id, quantity FROM warehouse_stock',
+        `SELECT stock.building_id, stock.product_id,
+                GREATEST(stock.quantity - COALESCE(reserved.quantity, 0), 0)::int AS quantity
+         FROM warehouse_stock stock
+         LEFT JOIN LATERAL (
+           SELECT COALESCE(SUM(reservation.quantity), 0)::int AS quantity
+           FROM export_import_offer_reservations reservation
+           JOIN export_import_offers offer
+             ON offer.id = reservation.offer_id
+            AND offer.status = 'open' AND offer.remaining_quantity > 0
+           WHERE reservation.source_building_id = stock.building_id
+             AND offer.product_id = stock.product_id
+         ) reserved ON TRUE`,
       );
       const { rows: extensionStockRows } = await client.query<WarehouseTradeExtensionStockRow>(
         `SELECT link.warehouse_id, galpao.id AS building_id,
-                galpao.tile_x, galpao.tile_y, stock.product_id, stock.quantity
+                galpao.tile_x, galpao.tile_y, stock.product_id,
+                GREATEST(stock.quantity - COALESCE(reserved.quantity, 0), 0)::int AS quantity
          FROM building_warehouse_links link
          JOIN all_buildings galpao ON galpao.id = link.building_id
          JOIN all_buildings warehouse ON warehouse.id = link.warehouse_id
          JOIN building_input_stock stock ON stock.building_id = galpao.id
+         LEFT JOIN LATERAL (
+           SELECT COALESCE(SUM(reservation.quantity), 0)::int AS quantity
+           FROM export_import_offer_reservations reservation
+           JOIN export_import_offers offer
+             ON offer.id = reservation.offer_id
+            AND offer.status = 'open' AND offer.remaining_quantity > 0
+           WHERE reservation.source_building_id = galpao.id
+             AND offer.product_id = stock.product_id
+         ) reserved ON TRUE
          WHERE galpao.building_type = 'galpao'
            AND galpao.status = 'completed'
            AND warehouse.building_type = 'warehouse'
@@ -13429,6 +13657,7 @@ async function createResidentialBuilding(
     | 'city_tile_limit'
     | 'world_tile_limit'
     | 'wrong_municipality'
+    | 'export_import_center_limit'
     | null;
 }> {
   const client = await pool.connect();
@@ -13527,6 +13756,20 @@ async function createResidentialBuilding(
     if (allowedCityId && city.id !== allowedCityId) {
       await client.query('ROLLBACK');
       return { building: null, error: 'wrong_municipality' };
+    }
+    if (type === 'export_import_center') {
+      const { rows: existingCenters } = await client.query<{ exists: boolean }>(
+        `SELECT EXISTS (
+           SELECT 1 FROM all_buildings
+           WHERE created_by = $1 AND city_id = $2
+             AND building_type = 'export_import_center'
+         ) AS exists`,
+        [userId, city.id],
+      );
+      if (existingCenters[0]?.exists) {
+        await client.query('ROLLBACK');
+        return { building: null, error: 'export_import_center_limit' };
+      }
     }
 
     const tileUsage = await getPlayerOwnedTileUsage(client, userId);
@@ -13639,14 +13882,25 @@ async function createResidentialBuilding(
          available_materials AS (
            SELECT warehouse.id AS parent_warehouse_id, warehouse.id AS building_id,
                   'warehouse'::text AS source_type, warehouse.distance_squared,
-                  0 AS source_priority, stock.product_id, stock.quantity
+                  0 AS source_priority, stock.product_id,
+                  GREATEST(stock.quantity - COALESCE(reserved.quantity, 0), 0)::int AS quantity
            FROM nearby_warehouses AS warehouse
            JOIN warehouse_stock AS stock ON stock.building_id = warehouse.id
+           LEFT JOIN LATERAL (
+             SELECT COALESCE(SUM(reservation.quantity), 0)::int AS quantity
+             FROM export_import_offer_reservations reservation
+             JOIN export_import_offers offer
+               ON offer.id = reservation.offer_id
+              AND offer.status = 'open' AND offer.remaining_quantity > 0
+             WHERE reservation.source_building_id = warehouse.id
+               AND offer.product_id = stock.product_id
+           ) reserved ON TRUE
            WHERE stock.product_id IN ('wood', 'stone', 'iron', 'steel')
            UNION ALL
            SELECT warehouse.id AS parent_warehouse_id, galpao.id AS building_id,
                   'galpao'::text AS source_type, warehouse.distance_squared,
-                  1 AS source_priority, stock.product_id, stock.quantity
+                  1 AS source_priority, stock.product_id,
+                  GREATEST(stock.quantity - COALESCE(reserved.quantity, 0), 0)::int AS quantity
            FROM nearby_warehouses AS warehouse
            JOIN building_warehouse_links AS link ON link.warehouse_id = warehouse.id
            JOIN all_buildings AS galpao
@@ -13654,6 +13908,15 @@ async function createResidentialBuilding(
             AND galpao.building_type = 'galpao'
             AND galpao.status = 'completed'
            JOIN building_input_stock AS stock ON stock.building_id = galpao.id
+           LEFT JOIN LATERAL (
+             SELECT COALESCE(SUM(reservation.quantity), 0)::int AS quantity
+             FROM export_import_offer_reservations reservation
+             JOIN export_import_offers offer
+               ON offer.id = reservation.offer_id
+              AND offer.status = 'open' AND offer.remaining_quantity > 0
+             WHERE reservation.source_building_id = galpao.id
+               AND offer.product_id = stock.product_id
+           ) reserved ON TRUE
            WHERE stock.product_id IN ('wood', 'stone', 'iron', 'steel')
          )
          SELECT building_id, product_id, quantity, source_type
@@ -14042,6 +14305,14 @@ async function resetPlayerState(userId: string): Promise<{
         throw new Error('residents_need_housing');
       }
     }
+    await client.query(
+      `DELETE FROM export_import_offers
+       WHERE seller_center_id IN (
+         SELECT id FROM all_buildings
+         WHERE created_by = $1 AND building_type = 'export_import_center'
+       )`,
+      [userId],
+    );
     const { rowCount: buildingsRemoved } = await client.query(
       'DELETE FROM all_buildings WHERE created_by = $1',
       [userId],
@@ -15884,11 +16155,22 @@ async function start() {
                  ) <= $6
          ),
          resources AS (
-           SELECT stock.product_id, stock.quantity
+           SELECT stock.product_id,
+                  GREATEST(stock.quantity - COALESCE(reserved.quantity, 0), 0)::int AS quantity
            FROM nearby_warehouses AS warehouse
            JOIN warehouse_stock AS stock ON stock.building_id = warehouse.id
+           LEFT JOIN LATERAL (
+             SELECT COALESCE(SUM(reservation.quantity), 0)::int AS quantity
+             FROM export_import_offer_reservations reservation
+             JOIN export_import_offers offer
+               ON offer.id = reservation.offer_id
+              AND offer.status = 'open' AND offer.remaining_quantity > 0
+             WHERE reservation.source_building_id = warehouse.id
+               AND offer.product_id = stock.product_id
+           ) reserved ON TRUE
            UNION ALL
-           SELECT stock.product_id, stock.quantity
+           SELECT stock.product_id,
+                  GREATEST(stock.quantity - COALESCE(reserved.quantity, 0), 0)::int AS quantity
            FROM nearby_warehouses AS warehouse
            JOIN building_warehouse_links AS link ON link.warehouse_id = warehouse.id
            JOIN all_buildings AS galpao
@@ -15896,6 +16178,15 @@ async function start() {
             AND galpao.building_type = 'galpao'
             AND galpao.status = 'completed'
            JOIN building_input_stock AS stock ON stock.building_id = galpao.id
+           LEFT JOIN LATERAL (
+             SELECT COALESCE(SUM(reservation.quantity), 0)::int AS quantity
+             FROM export_import_offer_reservations reservation
+             JOIN export_import_offers offer
+               ON offer.id = reservation.offer_id
+              AND offer.status = 'open' AND offer.remaining_quantity > 0
+             WHERE reservation.source_building_id = galpao.id
+               AND offer.product_id = stock.product_id
+           ) reserved ON TRUE
            WHERE stock.product_id IN ('wood', 'stone', 'iron', 'steel')
          )
          SELECT
@@ -16313,6 +16604,75 @@ async function start() {
       }
     });
   });
+  app.get('/api/cities/:id/import-export-tariffs', requireAuth, (request, response) => {
+    if (!residenceIdPattern.test(request.params.id)) {
+      response.status(400).json({ error: 'invalid_city' });
+      return;
+    }
+    void pool.query<{ import_export_tariffs: unknown }>(
+      'SELECT import_export_tariffs FROM city_assemblies WHERE id = $1',
+      [request.params.id],
+    ).then(({ rows }) => {
+      const city = rows[0];
+      if (!city) {
+        response.status(404).json({ error: 'city_not_found' });
+        return;
+      }
+      const tariffs = parseImportExportTariffs(city.import_export_tariffs);
+      if (!tariffs) throw new Error(`As tarifas de ${request.params.id} estão inválidas.`);
+      response.json({ tariffs });
+    }).catch((error: unknown) => {
+      console.error('Não foi possível carregar as tarifas municipais:', error);
+      if (!response.headersSent) response.status(503).json({ error: 'import_export_tariffs_unavailable' });
+    });
+  });
+  app.put(
+    '/api/cities/:id/import-export-tariffs',
+    requireAuth,
+    requireCityAdministrator(),
+    (request, response) => {
+      if (!residenceIdPattern.test(request.params.id)) {
+        response.status(400).json({ error: 'invalid_city' });
+        return;
+      }
+      const tariffs = parseImportExportTariffs(request.body?.tariffs);
+      if (!tariffs) {
+        response.status(400).json({ error: 'invalid_import_export_tariffs' });
+        return;
+      }
+      void (async () => {
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
+          const { rowCount } = await client.query(
+            `UPDATE city_assemblies
+             SET import_export_tariffs = $2::jsonb
+             WHERE id = $1`,
+            [request.params.id, JSON.stringify(tariffs)],
+          );
+          if (rowCount !== 1) {
+            await client.query('ROLLBACK');
+            response.status(404).json({ error: 'city_not_found' });
+            return;
+          }
+          await client.query('COMMIT');
+          response.json({ tariffs });
+        } catch (error: unknown) {
+          await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+            console.error('Não foi possível reverter as tarifas municipais:', rollbackError);
+          });
+          throw error;
+        } finally {
+          client.release();
+        }
+      })().catch((error: unknown) => {
+        console.error('Não foi possível salvar as tarifas municipais:', error);
+        if (!response.headersSent) response.status(503).json({ error: 'import_export_tariffs_unavailable' });
+      });
+    },
+  );
+
   app.put('/api/cities/:id/laws', requireAuth, requireCityAdministrator(), (request, response) => {
     if (!residenceIdPattern.test(request.params.id)) {
       response.status(400).json({ error: 'invalid_city' });
@@ -17513,6 +17873,37 @@ async function start() {
           response.status(404).json({ error: 'residence_not_found' });
           return;
         }
+        if (selected.building_type === 'export_import_center') {
+          const { rows: offerRows } = await client.query<{ has_open_offers: boolean }>(
+            `SELECT EXISTS (
+               SELECT 1 FROM export_import_offers
+               WHERE seller_center_id = $1 AND status = 'open' AND remaining_quantity > 0
+             ) AS has_open_offers`,
+            [selected.id],
+          );
+          if (offerRows[0]?.has_open_offers) {
+            await client.query('ROLLBACK');
+            response.status(409).json({ error: 'export_import_center_has_open_offers' });
+            return;
+          }
+        } else {
+          const { rows: reservationRows } = await client.query<{ has_reservations: boolean }>(
+            `SELECT EXISTS (
+               SELECT 1
+               FROM export_import_offer_reservations reservation
+               JOIN export_import_offers offer
+                 ON offer.id = reservation.offer_id
+               WHERE reservation.source_building_id = $1
+                 AND offer.status = 'open' AND offer.remaining_quantity > 0
+             ) AS has_reservations`,
+            [selected.id],
+          );
+          if (reservationRows[0]?.has_reservations) {
+            await client.query('ROLLBACK');
+            response.status(409).json({ error: 'export_import_stock_reserved' });
+            return;
+          }
+        }
 
         const { rows: cityRows } = await client.query<{
           id: string;
@@ -17587,6 +17978,21 @@ async function start() {
           await client.query('ROLLBACK');
           response.status(400).json({ error: 'outside_municipality' });
           return;
+        }
+        if (selected.building_type === 'export_import_center') {
+          const { rows: centerRows } = await client.query<{ exists: boolean }>(
+            `SELECT EXISTS (
+               SELECT 1 FROM all_buildings
+               WHERE created_by = $1 AND city_id = $2
+                 AND building_type = 'export_import_center' AND id <> $3
+             ) AS exists`,
+            [selected.created_by, destinationCity.id, selected.id],
+          );
+          if (centerRows[0]?.exists) {
+            await client.query('ROLLBACK');
+            response.status(409).json({ error: 'export_import_center_limit' });
+            return;
+          }
         }
         if (destinationCity.id !== selected.city_id) {
           const tileUsage = await getPlayerOwnedTileUsage(client, selected.created_by);
@@ -19535,6 +19941,1010 @@ async function start() {
       });
     });
   });
+  app.get('/api/residential-buildings/:id/export-import', requireAuth, (request, response) => {
+    const centerId = request.params.id;
+    const actorId = authenticatedUserIds.get(request);
+    const productFilter = request.query.productId;
+    if (
+      !residenceIdPattern.test(centerId) ||
+      !actorId ||
+      (productFilter !== undefined &&
+        (typeof productFilter !== 'string' ||
+          !PRODUCTS.some((product) => product.id === productFilter)))
+    ) {
+      response.status(400).json({ error: 'invalid_export_import_request' });
+      return;
+    }
+
+    void (async () => {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+        const { rows: centerRows } = await client.query<{
+          id: string;
+          created_by: string;
+          building_type: ResidenceType;
+          building_number: number;
+          status: string;
+          active: boolean;
+          city_id: string | null;
+          tile_x: number;
+          tile_y: number;
+          work_hours_per_day: number;
+          city_name: string | null;
+          import_export_tariffs: unknown;
+        }>(
+          `SELECT center.id, center.created_by, center.building_type,
+                  center.building_number, center.status, center.active,
+                  center.city_id, center.tile_x, center.tile_y,
+                  center.work_hours_per_day, city.name AS city_name,
+                  city.import_export_tariffs
+           FROM all_buildings center
+           LEFT JOIN city_assemblies city ON city.id = center.city_id
+           WHERE center.id = $1`,
+          [centerId],
+        );
+        const center = centerRows[0];
+        if (
+          !center ||
+          center.building_type !== 'export_import_center' ||
+          !center.city_id ||
+          !center.city_name
+        ) {
+          await client.query('ROLLBACK');
+          response.status(404).json({ error: 'export_import_center_not_found' });
+          return;
+        }
+        const isOwner = center.created_by === actorId;
+        const tariffs = parseImportExportTariffs(center.import_export_tariffs);
+        if (!tariffs) throw new Error(`As tarifas municipais de ${center.city_id} são inválidas.`);
+
+        const offerParams: unknown[] = [actorId];
+        let productClause = '';
+        if (typeof productFilter === 'string' && productFilter.length > 0) {
+          offerParams.push(productFilter);
+          productClause = 'AND offer.product_id = $2';
+        }
+        const { rows: offerRows } = await client.query<{
+          id: string;
+          seller_center_id: string;
+          seller_city_id: string;
+          seller_city_name: string;
+          created_by: string;
+          product_id: string;
+          unit_price: string;
+          remaining_quantity: number;
+        }>(
+          `SELECT offer.id, offer.seller_center_id, seller.city_id AS seller_city_id,
+                  seller_city.name AS seller_city_name, seller.created_by,
+                  offer.product_id, offer.unit_price::text, offer.remaining_quantity
+           FROM export_import_offers offer
+           JOIN all_buildings seller ON seller.id = offer.seller_center_id
+           JOIN city_assemblies seller_city ON seller_city.id = seller.city_id
+           WHERE offer.status = 'open' AND offer.remaining_quantity > 0
+             AND (seller.created_by = $1 OR
+                  (seller.status = 'completed' AND seller.active = TRUE))
+             ${productClause}
+           ORDER BY offer.created_at DESC, offer.id`,
+          offerParams,
+        );
+        let availableStock: { productId: string; quantity: number }[] = [];
+        let workPoints = { available: 0, generated: 0, spent: 0 };
+        if (isOwner) {
+          const { rows: warehouseStocks } = await client.query<{
+            building_id: string;
+            building_type: ResidenceType;
+            tile_x: number;
+            tile_y: number;
+            product_id: string;
+            quantity: number;
+          }>(
+            `SELECT building.id AS building_id, building.building_type,
+                    building.tile_x, building.tile_y, stock.product_id,
+                    GREATEST(stock.quantity - COALESCE(reserved.quantity, 0)
+                      - COALESCE(setting.minimum_stock, 0), 0)::int AS quantity
+             FROM all_buildings building
+             JOIN warehouse_stock stock ON stock.building_id = building.id
+             LEFT JOIN warehouse_product_settings setting
+               ON setting.building_id = building.id AND setting.product_id = stock.product_id
+             LEFT JOIN LATERAL (
+               SELECT COALESCE(SUM(reservation.quantity), 0)::int AS quantity
+               FROM export_import_offer_reservations reservation
+               JOIN export_import_offers offer
+                 ON offer.id = reservation.offer_id
+                AND offer.status = 'open' AND offer.remaining_quantity > 0
+               WHERE reservation.source_building_id = building.id
+                 AND offer.product_id = stock.product_id
+             ) reserved ON TRUE
+             WHERE building.created_by = $1 AND building.city_id = $2
+               AND building.building_type IN ('warehouse', 'silo')
+               AND building.status = 'completed'`,
+            [actorId, center.city_id],
+          );
+          const { rows: galpaoStocks } = await client.query<{
+            building_id: string;
+            building_type: ResidenceType;
+            tile_x: number;
+            tile_y: number;
+            product_id: string;
+            quantity: number;
+          }>(
+            `SELECT building.id AS building_id, building.building_type,
+                    building.tile_x, building.tile_y, stock.product_id,
+                    GREATEST(stock.quantity - COALESCE(reserved.quantity, 0), 0)::int AS quantity
+             FROM all_buildings building
+             JOIN building_input_stock stock ON stock.building_id = building.id
+             LEFT JOIN LATERAL (
+               SELECT COALESCE(SUM(reservation.quantity), 0)::int AS quantity
+               FROM export_import_offer_reservations reservation
+               JOIN export_import_offers offer
+                 ON offer.id = reservation.offer_id
+                AND offer.status = 'open' AND offer.remaining_quantity > 0
+               WHERE reservation.source_building_id = building.id
+                 AND offer.product_id = stock.product_id
+             ) reserved ON TRUE
+             WHERE building.created_by = $1 AND building.city_id = $2
+               AND building.building_type = 'galpao'
+               AND building.status = 'completed'`,
+            [actorId, center.city_id],
+          );
+          const totals = new Map<string, number>();
+          for (const stock of [...warehouseStocks, ...galpaoStocks]) {
+            if (!canStoreProduct(stock.building_type, stock.product_id)) continue;
+            totals.set(stock.product_id, (totals.get(stock.product_id) ?? 0) + stock.quantity);
+          }
+          availableStock = [...totals].map(([productId, quantity]) => ({ productId, quantity }));
+
+          const { rows: worldRows } = await client.query<{ day: string }>(
+            `SELECT to_char(world_time AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day
+             FROM world_state WHERE id = 1`,
+          );
+          const day = worldRows[0]?.day;
+          if (!day) throw new Error('O dia do relógio global não foi encontrado.');
+          const { rows: workforceRows } = await client.query<{ workers: number; spent: string }>(
+            `SELECT
+               COALESCE((SELECT SUM(count) FROM job_assignments WHERE workplace_id = $1), 0)::int AS workers,
+               COALESCE((SELECT spent FROM export_import_center_work_points
+                         WHERE center_id = $1 AND day = $2::date), 0)::text AS spent`,
+            [centerId, day],
+          );
+          const technique = (await loadAverageWorkerTechniques(client, [centerId])).get(centerId) ?? 10;
+          const generated =
+            (workforceRows[0]?.workers ?? 0) *
+            getDailyWorkPoints(center.work_hours_per_day, RESIDENCE_STATS.health, technique);
+          const spent = Number(workforceRows[0]?.spent ?? 0);
+          workPoints = { available: Math.max(0, generated - spent), generated, spent };
+        }
+        const offers = offerRows.map((offer) => {
+          const productTariff = tariffs[offer.product_id] ?? {
+            exportPercent: 0,
+            importPercent: 0,
+          };
+          return {
+            id: offer.id,
+            sellerCenterId: offer.seller_center_id,
+            sellerCityId: offer.seller_city_id,
+            sellerCityName: offer.seller_city_name,
+            productId: offer.product_id,
+            unitPrice: Number(offer.unit_price),
+            remainingQuantity: offer.remaining_quantity,
+            isOwnOffer: offer.created_by === actorId,
+            importTariffPercent:
+              offer.seller_city_id === center.city_id ? 0 : productTariff.importPercent,
+          };
+        });
+        await client.query('COMMIT');
+        response.json({ offers, availableStock, workPoints });
+      } catch (error: unknown) {
+        await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+          console.error('Não foi possível reverter a consulta do mercado:', rollbackError);
+        });
+        throw error;
+      } finally {
+        client.release();
+      }
+    })().catch((error: unknown) => {
+      console.error('Não foi possível carregar o mercado de exportação e importação:', error);
+      if (!response.headersSent) response.status(503).json({ error: 'export_import_market_unavailable' });
+    });
+  });
+
+  app.post('/api/residential-buildings/:id/export-import/offers', requireAuth, (request, response) => {
+    const centerId = request.params.id;
+    const actorId = authenticatedUserIds.get(request);
+    const { productId, quantity, unitPrice } = request.body ?? {};
+    if (
+      !residenceIdPattern.test(centerId) ||
+      !actorId ||
+      typeof productId !== 'string' ||
+      !PRODUCTS.some((product) => product.id === productId) ||
+      !Number.isSafeInteger(quantity) ||
+      quantity <= 0 ||
+      quantity > 1_000_000 ||
+      !isCurrencyAmount(unitPrice) ||
+      unitPrice < 0.01 ||
+      unitPrice > MAX_WAREHOUSE_PRICE
+    ) {
+      response.status(400).json({ error: 'invalid_export_import_offer' });
+      return;
+    }
+    void (async () => {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
+        const { rows: centerRows } = await client.query<{
+          id: string;
+          created_by: string;
+          building_type: ResidenceType;
+          status: string;
+          active: boolean;
+          city_id: string | null;
+          tile_x: number;
+          tile_y: number;
+        }>(
+          `SELECT id, created_by, building_type, status, active,
+                  city_id, tile_x, tile_y
+           FROM all_buildings WHERE id = $1 FOR UPDATE`,
+          [centerId],
+        );
+        const center = centerRows[0];
+        if (!center || center.building_type !== 'export_import_center') {
+          await client.query('ROLLBACK');
+          response.status(404).json({ error: 'export_import_center_not_found' });
+          return;
+        }
+        if (center.created_by !== actorId) {
+          await client.query('ROLLBACK');
+          response.status(403).json({ error: 'export_import_center_not_owned' });
+          return;
+        }
+        if (center.status !== 'completed' || !center.active || !center.city_id) {
+          await client.query('ROLLBACK');
+          response.status(409).json({ error: 'export_import_center_inactive' });
+          return;
+        }
+
+        const { rows: warehouseStocks } = await client.query<{
+          building_id: string;
+          building_type: ResidenceType;
+          tile_x: number;
+          tile_y: number;
+          quantity: number;
+        }>(
+          `SELECT building.id AS building_id, building.building_type,
+                  building.tile_x, building.tile_y,
+                  GREATEST(stock.quantity - COALESCE(reserved.quantity, 0)
+                    - COALESCE(setting.minimum_stock, 0), 0)::int AS quantity
+           FROM all_buildings building
+           JOIN warehouse_stock stock ON stock.building_id = building.id
+           LEFT JOIN warehouse_product_settings setting
+             ON setting.building_id = building.id AND setting.product_id = stock.product_id
+           LEFT JOIN LATERAL (
+             SELECT COALESCE(SUM(reservation.quantity), 0)::int AS quantity
+             FROM export_import_offer_reservations reservation
+             JOIN export_import_offers offer
+               ON offer.id = reservation.offer_id
+              AND offer.status = 'open' AND offer.remaining_quantity > 0
+             WHERE reservation.source_building_id = building.id
+               AND offer.product_id = stock.product_id
+           ) reserved ON TRUE
+           WHERE building.created_by = $1 AND building.city_id = $2
+             AND building.building_type IN ('warehouse', 'silo')
+             AND building.status = 'completed'
+             AND stock.product_id = $3
+           FOR UPDATE OF building, stock`,
+          [actorId, center.city_id, productId],
+        );
+        const { rows: galpaoStocks } = await client.query<{
+          building_id: string;
+          building_type: ResidenceType;
+          tile_x: number;
+          tile_y: number;
+          quantity: number;
+        }>(
+          `SELECT building.id AS building_id, building.building_type,
+                  building.tile_x, building.tile_y,
+                  GREATEST(stock.quantity - COALESCE(reserved.quantity, 0), 0)::int AS quantity
+           FROM all_buildings building
+           JOIN building_input_stock stock ON stock.building_id = building.id
+           LEFT JOIN LATERAL (
+             SELECT COALESCE(SUM(reservation.quantity), 0)::int AS quantity
+             FROM export_import_offer_reservations reservation
+             JOIN export_import_offers offer
+               ON offer.id = reservation.offer_id
+              AND offer.status = 'open' AND offer.remaining_quantity > 0
+             WHERE reservation.source_building_id = building.id
+               AND offer.product_id = stock.product_id
+           ) reserved ON TRUE
+           WHERE building.created_by = $1 AND building.city_id = $2
+             AND building.building_type = 'galpao'
+             AND building.status = 'completed'
+             AND stock.product_id = $3
+           FOR UPDATE OF building, stock`,
+          [actorId, center.city_id, productId],
+        );
+        const storageStocks: MarketStorageStock[] = [...warehouseStocks, ...galpaoStocks]
+          .filter((stock) => canStoreProduct(stock.building_type, productId))
+          .map((stock) => ({
+            buildingId: stock.building_id,
+            type: stock.building_type,
+            x: stock.tile_x,
+            y: stock.tile_y,
+            availableQuantity: stock.quantity,
+          }));
+        const reservationPlan = planMarketStockReservation(
+          storageStocks,
+          quantity as number,
+          { type: 'export_import_center', x: center.tile_x, y: center.tile_y },
+        );
+        if (!reservationPlan) {
+          await client.query('ROLLBACK');
+          response.status(409).json({ error: 'export_import_stock_insufficient' });
+          return;
+        }
+        const offerId = randomUUID();
+        await client.query(
+          `INSERT INTO export_import_offers
+             (id, seller_center_id, product_id, unit_price, quantity, remaining_quantity)
+           VALUES ($1, $2, $3, $4, $5, $5)`,
+          [offerId, centerId, productId, unitPrice, quantity],
+        );
+        await client.query(
+          `INSERT INTO export_import_offer_reservations (offer_id, source_building_id, quantity)
+           SELECT $1, reservations.building_id, reservations.quantity
+           FROM UNNEST($2::uuid[], $3::integer[])
+             AS reservations(building_id, quantity)`,
+          [
+            offerId,
+            reservationPlan.map((item) => item.buildingId),
+            reservationPlan.map((item) => item.quantity),
+          ],
+        );
+        await client.query('COMMIT');
+        response.status(201).json({ id: offerId, quantity });
+      } catch (error: unknown) {
+        await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+          console.error('Não foi possível reverter a publicação da oferta:', rollbackError);
+        });
+        throw error;
+      } finally {
+        client.release();
+      }
+    })().catch((error: unknown) => {
+      console.error('Não foi possível publicar a oferta de exportação e importação:', error);
+      if (!response.headersSent) response.status(503).json({ error: 'export_import_offer_unavailable' });
+    });
+  });
+
+  app.delete(
+    '/api/residential-buildings/:id/export-import/offers/:offerId',
+    requireAuth,
+    (request, response) => {
+      const centerId = request.params.id;
+      const offerId = request.params.offerId;
+      const actorId = authenticatedUserIds.get(request);
+      if (!residenceIdPattern.test(centerId) || !residenceIdPattern.test(offerId) || !actorId) {
+        response.status(400).json({ error: 'invalid_export_import_offer' });
+        return;
+      }
+      void (async () => {
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
+          const { rows: centerRows } = await client.query<{
+            created_by: string;
+            building_type: ResidenceType;
+          }>(
+            'SELECT created_by, building_type FROM all_buildings WHERE id = $1 FOR UPDATE',
+            [centerId],
+          );
+          const center = centerRows[0];
+          if (!center || center.building_type !== 'export_import_center') {
+            await client.query('ROLLBACK');
+            response.status(404).json({ error: 'export_import_center_not_found' });
+            return;
+          }
+          if (center.created_by !== actorId) {
+            await client.query('ROLLBACK');
+            response.status(403).json({ error: 'export_import_center_not_owned' });
+            return;
+          }
+          const { rows: offerRows } = await client.query<{
+            remaining_quantity: number;
+            status: string;
+          }>(
+            `SELECT remaining_quantity, status
+             FROM export_import_offers
+             WHERE id = $1 AND seller_center_id = $2
+             FOR UPDATE`,
+            [offerId, centerId],
+          );
+          const offer = offerRows[0];
+          if (!offer) {
+            await client.query('ROLLBACK');
+            response.status(404).json({ error: 'export_import_offer_not_found' });
+            return;
+          }
+          if (offer.status !== 'open' || offer.remaining_quantity <= 0) {
+            await client.query('ROLLBACK');
+            response.status(409).json({ error: 'export_import_offer_not_open' });
+            return;
+          }
+          await client.query('DELETE FROM export_import_offer_reservations WHERE offer_id = $1', [offerId]);
+          await client.query(
+            `UPDATE export_import_offers
+             SET status = 'cancelled'
+             WHERE id = $1`,
+            [offerId],
+          );
+          await client.query('COMMIT');
+          response.json({ cancelled: true });
+        } catch (error: unknown) {
+          await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+            console.error('Não foi possível reverter o cancelamento da oferta:', rollbackError);
+          });
+          throw error;
+        } finally {
+          client.release();
+        }
+      })().catch((error: unknown) => {
+        console.error('Não foi possível cancelar a oferta de exportação e importação:', error);
+        if (!response.headersSent) response.status(503).json({ error: 'export_import_offer_unavailable' });
+      });
+    },
+  );
+
+  app.post(
+    '/api/residential-buildings/:id/export-import/offers/:offerId/buy',
+    requireAuth,
+    (request, response) => {
+      const buyerCenterId = request.params.id;
+      const offerId = request.params.offerId;
+      const actorId = authenticatedUserIds.get(request);
+      const quantity = request.body?.quantity;
+      if (
+        !residenceIdPattern.test(buyerCenterId) ||
+        !residenceIdPattern.test(offerId) ||
+        !actorId ||
+        !Number.isSafeInteger(quantity) ||
+        quantity <= 0
+      ) {
+        response.status(400).json({ error: 'invalid_export_import_purchase' });
+        return;
+      }
+      void (async () => {
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
+          const { rows: offerRows } = await client.query<{
+            seller_center_id: string;
+            product_id: string;
+            unit_price: string;
+            remaining_quantity: number;
+            status: string;
+          }>(
+            `SELECT seller_center_id, product_id, unit_price::text,
+                    remaining_quantity, status
+             FROM export_import_offers WHERE id = $1 FOR UPDATE`,
+            [offerId],
+          );
+          const offer = offerRows[0];
+          if (!offer) {
+            await client.query('ROLLBACK');
+            response.status(404).json({ error: 'export_import_offer_not_found' });
+            return;
+          }
+          if (offer.status !== 'open' || offer.remaining_quantity <= 0) {
+            await client.query('ROLLBACK');
+            response.status(409).json({ error: 'export_import_offer_not_open' });
+            return;
+          }
+          if (quantity > offer.remaining_quantity) {
+            await client.query('ROLLBACK');
+            response.status(409).json({
+              error: 'export_import_quantity_exceeded',
+              remainingQuantity: offer.remaining_quantity,
+            });
+            return;
+          }
+
+          const centerIds = [...new Set([buyerCenterId, offer.seller_center_id])].sort();
+          const { rows: centerRows } = await client.query<{
+            id: string;
+            created_by: string;
+            building_type: ResidenceType;
+            building_number: number;
+            status: string;
+            active: boolean;
+            city_id: string | null;
+            tile_x: number;
+            tile_y: number;
+            work_hours_per_day: number;
+            city_name: string | null;
+            import_export_tariffs: unknown;
+          }>(
+            `SELECT center.id, center.created_by, center.building_type,
+                    center.building_number, center.status, center.active,
+                    center.city_id, center.tile_x, center.tile_y,
+                    center.work_hours_per_day, city.name AS city_name,
+                    city.import_export_tariffs
+             FROM all_buildings center
+             LEFT JOIN city_assemblies city ON city.id = center.city_id
+             WHERE center.id = ANY($1::uuid[])
+             ORDER BY center.id
+             FOR UPDATE OF center`,
+            [centerIds],
+          );
+          const buyer = centerRows.find((center) => center.id === buyerCenterId);
+          const seller = centerRows.find((center) => center.id === offer.seller_center_id);
+          if (
+            !buyer ||
+            buyer.building_type !== 'export_import_center' ||
+            !buyer.city_id ||
+            !buyer.city_name
+          ) {
+            await client.query('ROLLBACK');
+            response.status(404).json({ error: 'export_import_center_not_found' });
+            return;
+          }
+          if (buyer.created_by !== actorId) {
+            await client.query('ROLLBACK');
+            response.status(403).json({ error: 'export_import_center_not_owned' });
+            return;
+          }
+          if (
+            buyer.status !== 'completed' ||
+            !buyer.active ||
+            !seller ||
+            seller.building_type !== 'export_import_center' ||
+            !seller.city_id ||
+            !seller.city_name ||
+            seller.status !== 'completed' ||
+            !seller.active
+          ) {
+            await client.query('ROLLBACK');
+            response.status(409).json({ error: 'export_import_center_inactive' });
+            return;
+          }
+          if (seller.created_by === actorId) {
+            await client.query('ROLLBACK');
+            response.status(409).json({ error: 'export_import_self_trade' });
+            return;
+          }
+          const product = PRODUCTS.find((item) => item.id === offer.product_id);
+          if (!product) throw new Error(`O produto ${offer.product_id} da oferta não existe.`);
+          const sellerTariffs = parseImportExportTariffs(seller.import_export_tariffs);
+          const buyerTariffs = parseImportExportTariffs(buyer.import_export_tariffs);
+          if (!sellerTariffs || !buyerTariffs) {
+            throw new Error('As tarifas municipais atuais da compra são inválidas.');
+          }
+          const crossCity = seller.city_id !== buyer.city_id;
+          const amounts = getMarketTradeAmounts({
+            quantity,
+            unitPrice: Number(offer.unit_price),
+            exportTariffPercent: sellerTariffs[offer.product_id]?.exportPercent ?? 0,
+            importTariffPercent: buyerTariffs[offer.product_id]?.importPercent ?? 0,
+            isCrossCity: crossCity,
+          });
+
+          const { rows: worldRows } = await client.query<{ day: string }>(
+            `SELECT to_char(world_time AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day
+             FROM world_state WHERE id = 1 FOR UPDATE`,
+          );
+          const day = worldRows[0]?.day;
+          if (!day) throw new Error('O dia do relógio global não foi encontrado.');
+
+          const { rows: reservationRows } = await client.query<{
+            source_building_id: string;
+            quantity: number;
+            building_type: ResidenceType;
+            tile_x: number;
+            tile_y: number;
+            city_id: string | null;
+            created_by: string;
+          }>(
+            `SELECT reservation.source_building_id, reservation.quantity,
+                    source.building_type, source.tile_x, source.tile_y,
+                    source.city_id, source.created_by
+             FROM export_import_offer_reservations reservation
+             JOIN all_buildings source ON source.id = reservation.source_building_id
+             WHERE reservation.offer_id = $1
+             FOR UPDATE OF reservation, source`,
+            [offerId],
+          );
+          const reservedQuantity = reservationRows.reduce((sum, row) => sum + row.quantity, 0);
+          if (reservedQuantity !== offer.remaining_quantity || reservedQuantity < quantity) {
+            await client.query('ROLLBACK');
+            response.status(409).json({ error: 'export_import_reserved_stock_unavailable' });
+            return;
+          }
+          const sourcePlan = reservationRows
+            .filter(
+              (row) =>
+                row.created_by === seller.created_by &&
+                row.city_id === seller.city_id &&
+                row.building_type !== 'export_import_center',
+            )
+            .map((row) => ({
+              row,
+              distance: getBuildingDistance(
+                { type: row.building_type, x: row.tile_x, y: row.tile_y },
+                { type: 'export_import_center', x: seller.tile_x, y: seller.tile_y },
+              ),
+            }))
+            .sort((first, second) =>
+              first.distance - second.distance ||
+              first.row.source_building_id.localeCompare(second.row.source_building_id),
+            );
+          let remainingToShip = quantity as number;
+          let sellerTransportWorkPoints = 0;
+          const sourceWithdrawals: { buildingId: string; type: ResidenceType; quantity: number }[] = [];
+          for (const source of sourcePlan) {
+            if (remainingToShip <= 0) break;
+            const moved = Math.min(source.row.quantity, remainingToShip);
+            sourceWithdrawals.push({
+              buildingId: source.row.source_building_id,
+              type: source.row.building_type,
+              quantity: moved,
+            });
+            sellerTransportWorkPoints += getMarketTransportWorkPoints(
+              offer.product_id,
+              moved,
+              source.distance,
+            );
+            remainingToShip -= moved;
+          }
+          if (remainingToShip > 0) {
+            await client.query('ROLLBACK');
+            response.status(409).json({ error: 'export_import_reserved_stock_unavailable' });
+            return;
+          }
+
+          const centerDistance = getBuildingDistance(
+            { type: 'export_import_center', x: seller.tile_x, y: seller.tile_y },
+            { type: 'export_import_center', x: buyer.tile_x, y: buyer.tile_y },
+          );
+          const buyerCenterTransportWorkPoints = getMarketTransportWorkPoints(
+            offer.product_id,
+            quantity,
+            centerDistance,
+          );
+
+          const { rows: destinationRows } = await client.query<{
+            id: string;
+            building_type: ResidenceType;
+            building_number: number;
+            tile_x: number;
+            tile_y: number;
+          }>(
+            `SELECT id, building_type, building_number, tile_x, tile_y
+             FROM all_buildings
+             WHERE created_by = $1 AND city_id = $2
+               AND status = 'completed'
+               AND building_type IN ('warehouse', 'silo', 'galpao')
+             ORDER BY id
+             FOR UPDATE`,
+            [buyer.created_by, buyer.city_id],
+          );
+          const destinationIds = destinationRows.map((item) => item.id);
+          const destinationStock = new Map<string, Map<string, number>>();
+          if (destinationIds.length > 0) {
+            for (const id of destinationIds) destinationStock.set(id, new Map());
+            const directIds = destinationRows
+              .filter((building) => isStorageBuilding(building.building_type))
+              .map((building) => building.id);
+            const extensionIds = destinationRows
+              .filter((building) => isWarehouseExtension(building.building_type))
+              .map((building) => building.id);
+            if (directIds.length > 0) {
+              const { rows: stocks } = await client.query<{
+                building_id: string;
+                product_id: string;
+                quantity: number;
+              }>(
+                `SELECT building_id, product_id, quantity
+                 FROM warehouse_stock
+                 WHERE building_id = ANY($1::uuid[])
+                 FOR UPDATE`,
+                [directIds],
+              );
+              for (const stock of stocks) {
+                destinationStock.get(stock.building_id)?.set(stock.product_id, stock.quantity);
+              }
+            }
+            if (extensionIds.length > 0) {
+              const { rows: stocks } = await client.query<{
+                building_id: string;
+                product_id: string;
+                quantity: number;
+              }>(
+                `SELECT building_id, product_id, quantity
+                 FROM building_input_stock
+                 WHERE building_id = ANY($1::uuid[])
+                 FOR UPDATE`,
+                [extensionIds],
+              );
+              for (const stock of stocks) {
+                destinationStock.get(stock.building_id)?.set(stock.product_id, stock.quantity);
+              }
+            }
+          }
+          const { rows: destinationSettings } = destinationIds.length > 0
+            ? await client.query<{ building_id: string; maximum_stock: number | null }>(
+                `SELECT building_id, maximum_stock
+                 FROM warehouse_product_settings
+                 WHERE building_id = ANY($1::uuid[]) AND product_id = $2`,
+                [destinationIds, offer.product_id],
+              )
+            : { rows: [] as { building_id: string; maximum_stock: number | null }[] };
+          const maximumByDestination = new Map(
+            destinationSettings.map((setting) => [setting.building_id, setting.maximum_stock]),
+          );
+          const eligibleDestinations = destinationRows.flatMap((destination) => {
+            if (!canStoreProduct(destination.building_type, offer.product_id)) return [];
+            const definition = RESIDENCES[destination.building_type];
+            const stocks = destinationStock.get(destination.id) ?? new Map<string, number>();
+            const currentProductQuantity = stocks.get(offer.product_id) ?? 0;
+            const usedVolume = [...stocks].reduce((total, [productId, stockQuantity]) => {
+              const stockProduct = PRODUCTS.find((entry) => entry.id === productId);
+              return total + stockQuantity * (stockProduct?.volumeM3 ?? 0);
+            }, 0);
+            const physicalCapacity = Math.max(
+              0,
+              Math.floor(
+                ((definition.storageCapacityM3 ?? 0) - usedVolume) / product.volumeM3 + 1e-9,
+              ),
+            );
+            const perProductMaximum =
+              maximumByDestination.get(destination.id) ??
+              definition.inputCapacities?.[offer.product_id] ??
+              null;
+            const productCapacity =
+              perProductMaximum === null
+                ? Number.POSITIVE_INFINITY
+                : Math.max(0, perProductMaximum - currentProductQuantity);
+            const freeCapacity = Math.min(physicalCapacity, productCapacity);
+            return freeCapacity >= quantity
+              ? [{
+                  ...destination,
+                  freeCapacity,
+                  distance: getBuildingDistance(
+                    { type: 'export_import_center', x: buyer.tile_x, y: buyer.tile_y },
+                    {
+                      type: destination.building_type,
+                      x: destination.tile_x,
+                      y: destination.tile_y,
+                    },
+                  ),
+                }]
+              : [];
+          }).sort((first, second) =>
+            first.distance - second.distance || first.id.localeCompare(second.id),
+          );
+          const destination = eligibleDestinations[0];
+          if (!destination) {
+            await client.query('ROLLBACK');
+            response.status(409).json({ error: 'export_import_destination_capacity' });
+            return;
+          }
+          const buyerDeliveryWorkPoints = getMarketTransportWorkPoints(
+            offer.product_id,
+            quantity,
+            destination.distance,
+          );
+          const buyerTransportWorkPoints = buyerCenterTransportWorkPoints + buyerDeliveryWorkPoints;
+
+          const averageTechniques = await loadAverageWorkerTechniques(client, centerIds);
+          const { rows: workforceRows } = await client.query<{
+            center_id: string;
+            work_hours_per_day: number;
+            workers: number;
+            spent: string;
+          }>(
+            `SELECT center.id AS center_id, center.work_hours_per_day,
+                    COALESCE((SELECT SUM(count) FROM job_assignments
+                              WHERE workplace_id = center.id), 0)::int AS workers,
+                    COALESCE((SELECT spent FROM export_import_center_work_points
+                              WHERE center_id = center.id AND day = $2::date), 0)::text AS spent
+             FROM all_buildings center
+             WHERE center.id = ANY($1::uuid[])`,
+            [centerIds, day],
+          );
+          const workPointBudget = new Map(
+            workforceRows.map((workforce) => {
+              const generated =
+                workforce.workers *
+                getDailyWorkPoints(
+                  workforce.work_hours_per_day,
+                  RESIDENCE_STATS.health,
+                  averageTechniques.get(workforce.center_id) ?? 10,
+                );
+              const spent = Number(workforce.spent);
+              return [workforce.center_id, { generated, spent }];
+            }),
+          );
+          const sellerBudget = workPointBudget.get(seller.id);
+          const buyerBudget = workPointBudget.get(buyer.id);
+          if (
+            !sellerBudget ||
+            !buyerBudget ||
+            sellerBudget.spent + sellerTransportWorkPoints > sellerBudget.generated + 1e-8 ||
+            buyerBudget.spent + buyerTransportWorkPoints > buyerBudget.generated + 1e-8
+          ) {
+            await client.query('ROLLBACK');
+            response.status(409).json({ error: 'export_import_work_points_insufficient' });
+            return;
+          }
+
+          const { rowCount: buyerDebited } = await client.query(
+            `UPDATE player_wallets
+             SET balance = balance - $2::numeric
+             WHERE user_id = $1 AND balance >= $2::numeric`,
+            [actorId, amounts.buyerTotal],
+          );
+          if (buyerDebited !== 1) {
+            await client.query('ROLLBACK');
+            response.status(409).json({ error: 'insufficient_funds' });
+            return;
+          }
+          const { rowCount: sellerCredited } = await client.query(
+            'UPDATE player_wallets SET balance = balance + $2::numeric WHERE user_id = $1',
+            [seller.created_by, amounts.sellerNet],
+          );
+          if (sellerCredited !== 1) {
+            throw new Error(`A carteira do vendedor ${seller.created_by} não foi encontrada.`);
+          }
+          const creditCityTariff = async (cityId: string, amount: number) => {
+            if (amount <= 0) return;
+            const { rows: accountRows } = await client.query<{ account_id: string }>(
+              `UPDATE city_assemblies city
+               SET treasury_balance = city.treasury_balance + $2::numeric
+               FROM municipality_accounts account
+               WHERE city.id = $1 AND account.city_id = city.id
+               RETURNING account.account_id`,
+              [cityId, amount],
+            );
+            const accountId = accountRows[0]?.account_id;
+            if (!accountId) throw new Error(`A conta municipal da cidade ${cityId} não foi encontrada.`);
+            const { rowCount } = await client.query(
+              'UPDATE player_wallets SET balance = balance + $2::numeric WHERE user_id = $1',
+              [accountId, amount],
+            );
+            if (rowCount !== 1) throw new Error(`A carteira municipal ${accountId} não foi encontrada.`);
+          };
+          if (crossCity) {
+            await creditCityTariff(seller.city_id, amounts.exportTariff);
+            await creditCityTariff(buyer.city_id, amounts.importTariff);
+          }
+
+          for (const withdrawal of sourceWithdrawals) {
+            const query = isWarehouseExtension(withdrawal.type)
+              ? `UPDATE building_input_stock
+                 SET quantity = quantity - $3
+                 WHERE building_id = $1 AND product_id = $2 AND quantity >= $3`
+              : `UPDATE warehouse_stock
+                 SET quantity = quantity - $3
+                 WHERE building_id = $1 AND product_id = $2 AND quantity >= $3`;
+            const { rowCount } = await client.query(query, [
+              withdrawal.buildingId,
+              offer.product_id,
+              withdrawal.quantity,
+            ]);
+            if (rowCount !== 1) {
+              await client.query('ROLLBACK');
+              response.status(409).json({ error: 'export_import_reserved_stock_unavailable' });
+              return;
+            }
+            const { rowCount: reservationDeleted } = await client.query(
+              `DELETE FROM export_import_offer_reservations
+               WHERE offer_id = $1 AND source_building_id = $2 AND quantity = $3`,
+              [offerId, withdrawal.buildingId, withdrawal.quantity],
+            );
+            const { rowCount: reservationUpdated } = reservationDeleted === 0
+              ? await client.query(
+                  `UPDATE export_import_offer_reservations
+                   SET quantity = quantity - $3
+                   WHERE offer_id = $1 AND source_building_id = $2 AND quantity > $3`,
+                  [offerId, withdrawal.buildingId, withdrawal.quantity],
+                )
+              : { rowCount: 1 };
+            if (reservationUpdated !== 1) {
+              throw new Error(`A reserva do produto ${offer.product_id} foi alterada durante a compra.`);
+            }
+          }
+          const { rowCount: destinationUpdated } = isWarehouseExtension(destination.building_type)
+            ? await client.query(
+                `INSERT INTO building_input_stock (building_id, product_id, quantity)
+                 VALUES ($1, $2, $3)
+                 ON CONFLICT (building_id, product_id) DO UPDATE
+                 SET quantity = building_input_stock.quantity + EXCLUDED.quantity`,
+                [destination.id, offer.product_id, quantity],
+              )
+            : await client.query(
+                `INSERT INTO warehouse_stock (building_id, product_id, quantity)
+                 VALUES ($1, $2, $3)
+                 ON CONFLICT (building_id, product_id) DO UPDATE
+                 SET quantity = warehouse_stock.quantity + EXCLUDED.quantity`,
+                [destination.id, offer.product_id, quantity],
+              );
+          if (destinationUpdated !== 1) {
+            throw new Error('Não foi possível entregar o produto ao depósito de destino.');
+          }
+          await client.query(
+            `UPDATE export_import_offers
+             SET remaining_quantity = remaining_quantity - $2,
+                 status = CASE WHEN remaining_quantity - $2 = 0 THEN 'filled' ELSE 'open' END
+             WHERE id = $1`,
+            [offerId, quantity],
+          );
+          await client.query(
+            `INSERT INTO export_import_center_work_points (center_id, day, spent)
+             VALUES ($1, $2::date, $3)
+             ON CONFLICT (center_id, day) DO UPDATE
+             SET spent = export_import_center_work_points.spent + EXCLUDED.spent`,
+            [seller.id, day, sellerTransportWorkPoints],
+          );
+          await client.query(
+            `INSERT INTO export_import_center_work_points (center_id, day, spent)
+             VALUES ($1, $2::date, $3)
+             ON CONFLICT (center_id, day) DO UPDATE
+             SET spent = export_import_center_work_points.spent + EXCLUDED.spent`,
+            [buyer.id, day, buyerTransportWorkPoints],
+          );
+          await client.query(
+            `INSERT INTO export_import_trades
+               (id, offer_id, seller_center_id, buyer_center_id, destination_building_id,
+                product_id, quantity, unit_price, export_tariff, import_tariff,
+                seller_transport_work_points, buyer_transport_work_points)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+            [
+              randomUUID(),
+              offerId,
+              seller.id,
+              buyer.id,
+              destination.id,
+              offer.product_id,
+              quantity,
+              Number(offer.unit_price),
+              amounts.exportTariff,
+              amounts.importTariff,
+              sellerTransportWorkPoints,
+              buyerTransportWorkPoints,
+            ],
+          );
+          await client.query('COMMIT');
+          response.json({
+            quantity,
+            buyerTotal: amounts.buyerTotal,
+            sellerNet: amounts.sellerNet,
+            exportTariff: amounts.exportTariff,
+            importTariff: amounts.importTariff,
+            destinationName: getResidentialBuildingName(
+              destination.building_type,
+              destination.building_number,
+            ),
+          });
+          void publishCities().catch((publishError: unknown) => {
+            console.error('A compra foi concluída, mas o estoque do mundo não foi atualizado:', publishError);
+          });
+        } catch (error: unknown) {
+          await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+            console.error('Não foi possível reverter a compra no mercado:', rollbackError);
+          });
+          throw error;
+        } finally {
+          client.release();
+        }
+      })().catch((error: unknown) => {
+        console.error('Não foi possível comprar a oferta de exportação e importação:', error);
+        if (!response.headersSent) response.status(503).json({ error: 'export_import_purchase_unavailable' });
+      });
+    },
+  );
+
   app.get('/api/residential-buildings/:id/warehouse', requireAuth, (request, response) => {
     if (!residenceIdPattern.test(request.params.id)) {
       response.status(400).json({ error: 'invalid_residence' });
@@ -19801,16 +21211,38 @@ async function start() {
         );
         const averageTechniques = await loadAverageWorkerTechniques(client, warehouseIds);
         const { rows: stockRows } = await client.query<WarehouseTradeStockRow>(
-          'SELECT building_id, product_id, quantity FROM warehouse_stock WHERE building_id = ANY($1::uuid[])',
+          `SELECT stock.building_id, stock.product_id,
+                  GREATEST(stock.quantity - COALESCE(reserved.quantity, 0), 0)::int AS quantity
+           FROM warehouse_stock stock
+           LEFT JOIN LATERAL (
+             SELECT COALESCE(SUM(reservation.quantity), 0)::int AS quantity
+             FROM export_import_offer_reservations reservation
+             JOIN export_import_offers offer
+               ON offer.id = reservation.offer_id
+              AND offer.status = 'open' AND offer.remaining_quantity > 0
+             WHERE reservation.source_building_id = stock.building_id
+               AND offer.product_id = stock.product_id
+           ) reserved ON TRUE
+           WHERE stock.building_id = ANY($1::uuid[])`,
           [warehouseIds],
         );
         const { rows: extensionStockRows } = await client.query<WarehouseTradeExtensionStockRow>(
           `SELECT link.warehouse_id, galpao.id AS building_id,
-                  galpao.tile_x, galpao.tile_y, stock.product_id, stock.quantity
+                  galpao.tile_x, galpao.tile_y, stock.product_id,
+                  GREATEST(stock.quantity - COALESCE(reserved.quantity, 0), 0)::int AS quantity
            FROM building_warehouse_links link
            JOIN all_buildings galpao ON galpao.id = link.building_id
            JOIN all_buildings warehouse ON warehouse.id = link.warehouse_id
            JOIN building_input_stock stock ON stock.building_id = galpao.id
+           LEFT JOIN LATERAL (
+             SELECT COALESCE(SUM(reservation.quantity), 0)::int AS quantity
+             FROM export_import_offer_reservations reservation
+             JOIN export_import_offers offer
+               ON offer.id = reservation.offer_id
+              AND offer.status = 'open' AND offer.remaining_quantity > 0
+             WHERE reservation.source_building_id = galpao.id
+               AND offer.product_id = stock.product_id
+           ) reserved ON TRUE
            WHERE link.warehouse_id = ANY($1::uuid[])
              AND galpao.building_type = 'galpao'
              AND galpao.status = 'completed'
@@ -22301,6 +23733,22 @@ async function start() {
           response.status(403).json({ error: 'residence_not_owned' });
           return;
         }
+        const { rows: reservationRows } = await client.query<{ has_reservations: boolean }>(
+          `SELECT EXISTS (
+             SELECT 1
+             FROM export_import_offer_reservations reservation
+             JOIN export_import_offers offer
+               ON offer.id = reservation.offer_id
+             WHERE reservation.source_building_id = $1
+               AND offer.status = 'open' AND offer.remaining_quantity > 0
+           ) AS has_reservations`,
+          [building.id],
+        );
+        if (reservationRows[0]?.has_reservations) {
+          await client.query('ROLLBACK');
+          response.status(409).json({ error: 'export_import_stock_reserved' });
+          return;
+        }
         if (building.building_type === 'warehouse') {
           const { rows: extensionRows } = await client.query<{ has_extension: boolean }>(
             `SELECT EXISTS (
@@ -22935,6 +24383,20 @@ async function start() {
           await client.query('DELETE FROM player_product_costs WHERE user_id = $1', [municipalAccountId]);
           await client.query('DELETE FROM player_wallets WHERE user_id = $1', [municipalAccountId]);
         }
+        await client.query(
+          `DELETE FROM export_import_offers offer
+           WHERE offer.seller_center_id IN (
+             SELECT center.id FROM all_buildings center
+             WHERE center.city_id = $1 AND center.building_type = 'export_import_center'
+           )
+           OR offer.id IN (
+             SELECT reservation.offer_id
+             FROM export_import_offer_reservations reservation
+             JOIN all_buildings source ON source.id = reservation.source_building_id
+             WHERE source.city_id = $1
+           )`,
+          [city.id],
+        );
         const { rows: deletedCities } = await client.query<{ id: string }>(
           `DELETE FROM city_assemblies
            WHERE id = $1 AND created_by = $2

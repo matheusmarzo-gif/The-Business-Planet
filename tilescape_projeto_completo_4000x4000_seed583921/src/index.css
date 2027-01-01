@@ -291,6 +291,31 @@ button { color: inherit; }
 .warehouse-row button { padding: 5px; border: 1px solid rgba(207,178,116,.4); border-radius: 6px; background: rgba(193,162,100,.15); color: #e6dfce; cursor: pointer; }
 .warehouse-row button:disabled { opacity: .5; cursor: default; }
 .warehouse-row-actions { display: flex; gap: 4px; }
+.market-panel { width: min(900px, calc(100vw - 32px)); overflow-y: auto; }
+.market-create-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: end; padding: 13px; border: 1px solid rgba(219,201,158,.16); border-radius: 9px; background: rgba(255,255,255,.025); }
+.market-create-form h2 { grid-column: 1 / -1; margin: 0; color: #ead9a6; font: 600 13px 'Manrope', sans-serif; }
+.market-create-form label, .market-offer-filters label, .market-buy-controls label { display: grid; gap: 5px; color: #c9c1ad; font-size: 10px; }
+.market-create-form input, .market-create-form select, .market-offer-filters input, .market-offer-filters select, .market-buy-controls input { min-width: 0; padding: 8px; border: 1px solid rgba(219,201,158,.22); border-radius: 6px; color: #eee7d6; background: #101914; font: 500 11px 'DM Sans', sans-serif; }
+.market-create-form small { grid-column: 1 / -1; color: #a6a897; font-size: 10px; }
+.market-create-form button { min-height: 34px; }
+.market-offer-filters { display: flex; gap: 10px; align-items: end; margin-top: 14px; }
+.market-offer-filters label { min-width: 0; flex: 1; }
+.market-offer-section { margin-top: 17px; }
+.market-offer-section h2 { margin: 0 0 9px; color: #ead9a6; font: 600 13px 'Manrope', sans-serif; }
+.market-offer-list { display: grid; gap: 8px; }
+.market-offer-card { display: grid; grid-template-columns: minmax(110px, 1fr) minmax(150px, 1.25fr) minmax(100px, .9fr) auto; gap: 8px; align-items: center; padding: 10px; border: 1px solid rgba(219,201,158,.14); border-radius: 8px; color: #bfc2b0; background: rgba(255,255,255,.025); font-size: 10px; }
+.market-offer-card strong { color: #eee7d6; font-size: 11px; }
+.market-offer-card small { grid-column: 1 / -1; color: #a6a897; }
+.market-offer-card .accounting-view-button { padding: 6px 9px; white-space: nowrap; }
+.market-buy-controls { display: flex; gap: 7px; align-items: end; }
+.market-buy-controls input { width: 90px; }
+.municipal-tariffs-backdrop { z-index: 12; }
+.municipal-tariffs-panel { width: min(920px, calc(100vw - 32px)); max-height: 92dvh; }
+.municipal-tariff-list { display: grid; gap: 6px; max-height: 52vh; overflow: auto; padding-right: 4px; }
+.municipal-tariff-row { display: grid; grid-template-columns: minmax(110px, .8fr) minmax(170px, 1fr) minmax(170px, 1fr); gap: 12px; align-items: center; padding: 8px 10px; border: 1px solid rgba(219,201,158,.12); border-radius: 7px; color: #c9c1ad; font-size: 10px; }
+.municipal-tariff-row strong { color: #eee7d6; }
+.municipal-tariff-row label { display: grid; gap: 4px; }
+.municipal-tariff-row input[type='range'] { width: 100%; accent-color: #c4a964; }
 .shop-competition-panel { width: min(1040px, calc(100vw - 32px)); }
 .shop-competition-table-wrap { min-height: 0; overflow: auto; }
 .shop-competition-table { width: 100%; min-width: 820px; border-collapse: collapse; font-size: 11px; }
@@ -631,6 +656,13 @@ button { color: inherit; }
   .time-copy strong { font-size: 10px; }
   .time-copy small { font-size: 8px; }
   .warehouse-panel { width: calc(100vw - 20px); max-height: 82vh; padding: 13px; }
+  .market-create-form { grid-template-columns: 1fr 1fr; }
+  .market-create-form h2, .market-create-form label:first-of-type, .market-create-form small { grid-column: 1 / -1; }
+  .market-offer-filters { align-items: stretch; flex-direction: column; }
+  .market-offer-card { grid-template-columns: 1fr 1fr; }
+  .market-offer-card > span:first-of-type { grid-column: 1 / -1; }
+  .market-buy-controls { grid-column: 1 / -1; }
+  .municipal-tariff-row { grid-template-columns: 1fr; gap: 7px; }
   .school-classes-overlay { padding: 10px; }
   .school-classes-panel { width: calc(100vw - 20px); }
   .ranking-tabs { flex-wrap: nowrap; overflow-x: auto; }

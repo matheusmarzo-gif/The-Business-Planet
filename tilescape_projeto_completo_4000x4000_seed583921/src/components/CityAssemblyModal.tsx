@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useRef, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import {
   CityAssembly,
@@ -15,6 +15,8 @@ import { openExtraordinaryResidentWindow } from '../utils/extraordinaryResidentW
 import MunicipalLawsPanel, {
   type MunicipalLawsPanelData,
 } from './MunicipalLawsPanel';
+import MunicipalTariffsPanel from './MunicipalTariffsPanel';
+import type { ImportExportTariffs } from '../types/exportImportMarket';
 
 const money = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
 const percent = new Intl.NumberFormat('pt-BR', {
@@ -54,6 +56,11 @@ interface CityAssemblyModalProps {
   onOpenConsumption: () => void;
   onLoadMunicipalLaws: (cityId: string) => Promise<MunicipalLawsPanelData>;
   onSaveMunicipalLaws: (cityId: string, laws: MunicipalLaws) => Promise<MunicipalLawsPanelData>;
+  onLoadImportExportTariffs: (cityId: string) => Promise<ImportExportTariffs>;
+  onSaveImportExportTariffs: (
+    cityId: string,
+    tariffs: ImportExportTariffs,
+  ) => Promise<ImportExportTariffs>;
   onVoteMunicipalLaw: (cityId: string, position: 'favor' | 'oppose') => Promise<MunicipalLawsPanelData>;
   onApplyForMayor: () => void;
   onVoteForMayor: (candidateId: string) => void;
@@ -84,6 +91,8 @@ export default function CityAssemblyModal({
   onOpenConsumption,
   onLoadMunicipalLaws,
   onSaveMunicipalLaws,
+  onLoadImportExportTariffs,
+  onSaveImportExportTariffs,
   onVoteMunicipalLaw,
   onApplyForMayor,
   onVoteForMayor,
@@ -98,10 +107,12 @@ export default function CityAssemblyModal({
   const populationChange = city?.populationChangeLastMonth ?? 0;
   const [areResidentsOpen, setAreResidentsOpen] = useState(false);
   const [areLawsOpen, setAreLawsOpen] = useState(false);
+  const [areTariffsOpen, setAreTariffsOpen] = useState(false);
   const [residentDetails, setResidentDetails] = useState<MunicipalResidentDetails | null>(null);
   const [isLoadingResidents, setIsLoadingResidents] = useState(false);
   const [residentsError, setResidentsError] = useState('');
   const residentRequestId = useRef(0);
+  const cityId = city?.id ?? '';
 
   useEffect(() => {
     setMinimumWageDraft(String(city?.minimumWage ?? MIN_CITY_MINIMUM_WAGE));
@@ -110,10 +121,20 @@ export default function CityAssemblyModal({
   useEffect(() => {
     residentRequestId.current += 1;
     setAreResidentsOpen(false);
+    setAreTariffsOpen(false);
     setResidentDetails(null);
     setIsLoadingResidents(false);
     setResidentsError('');
   }, [city?.id]);
+
+  const loadImportExportTariffs = useCallback(
+    () => onLoadImportExportTariffs(cityId),
+    [cityId, onLoadImportExportTariffs],
+  );
+  const saveImportExportTariffs = useCallback(
+    (tariffs: ImportExportTariffs) => onSaveImportExportTariffs(cityId, tariffs),
+    [cityId, onSaveImportExportTariffs],
+  );
 
   const toggleResidents = async () => {
     if (areResidentsOpen) {
@@ -306,6 +327,13 @@ export default function CityAssemblyModal({
             >
               Leis
             </button>
+            <button
+              className="auth-submit municipal-laws-open-button"
+              type="button"
+              onClick={() => setAreTariffsOpen(true)}
+            >
+              Tarifas
+            </button>
             {isGovernanceLoading && <p>Carregando mandato e eleições…</p>}
             {governanceError && <p className="auth-message auth-error" role="alert">{governanceError}</p>}
             {governance && (
@@ -496,6 +524,15 @@ export default function CityAssemblyModal({
           onSave={onSaveMunicipalLaws}
           onVoteLaw={onVoteMunicipalLaw}
           onClose={() => setAreLawsOpen(false)}
+        />
+      )}
+      {areTariffsOpen && city && (
+        <MunicipalTariffsPanel
+          cityName={city.name}
+          canEdit={canManageCity || isMaster}
+          onLoad={loadImportExportTariffs}
+          onSave={saveImportExportTariffs}
+          onClose={() => setAreTariffsOpen(false)}
         />
       )}
     </div>

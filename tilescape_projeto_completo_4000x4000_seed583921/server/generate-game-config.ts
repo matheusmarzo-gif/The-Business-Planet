@@ -107,6 +107,7 @@ const expectedBuildingIds = [
   'warehouse',
   'silo',
   'galpao',
+  'export_import_center',
 ] as const;
 
 type JsonRecord = Record<string, unknown>;

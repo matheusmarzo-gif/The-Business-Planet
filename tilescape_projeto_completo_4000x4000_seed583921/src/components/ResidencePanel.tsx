@@ -131,6 +131,7 @@ interface ResidencePanelProps {
   onSaveOutputProduct: (productId: string) => void;
   onDraftOutputProduct: (productId: string) => void;
   onOpenWarehouse: () => void;
+  onOpenExportImport: () => void;
   warehouseStock: ReadonlyMap<string, number>;
   warehouseGalpaoStock: ReadonlyMap<string, number>;
   warehouseStockLoaded: boolean;
@@ -359,6 +360,7 @@ export default function ResidencePanel({
   onSaveOutputProduct,
   onDraftOutputProduct,
   onOpenWarehouse,
+  onOpenExportImport,
   warehouseStock,
   warehouseGalpaoStock,
   warehouseStockLoaded,
@@ -1318,6 +1320,11 @@ export default function ResidencePanel({
       {definition.kind === 'warehouse' && building.status === 'completed' && (
         <button type="button" className="warehouse-open" onClick={onOpenWarehouseLog}>
           Histórico do armazém
+        </button>
+      )}
+      {building.type === 'export_import_center' && building.status === 'completed' && (
+        <button type="button" className="warehouse-open" onClick={onOpenExportImport}>
+          Produtos e estoque
         </button>
       )}
       {cropRule && building.status === 'completed' && (

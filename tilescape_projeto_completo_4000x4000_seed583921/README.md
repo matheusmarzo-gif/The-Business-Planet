@@ -505,6 +505,10 @@ O servidor também impede que uma construção ofereça salário abaixo do míni
 vigente na cidade. Em **Produtos e estoque** do armazém, passe o mouse sobre o
 ícone de um produto para ver o peso unitário e total e o volume unitário e
 ocupado pelo estoque.
+Na Assembleia, o botão **Tarifas** permite ao prefeito ou Master definir tarifas
+de exportação e importação de 0% a 30% por produto. Elas só incidem em compras
+entre cidades: a tarifa de exportação é descontada do vendedor, a de importação
+é adicionada ao comprador e os valores são destinados às respectivas cidades.
 O catálogo também inclui Areia (150 kg, 0,1 m³), Aço (800 kg, 0,1 m³),
 Roupa (25 kg, 0,1 m³), Móveis (50 kg, 0,1 m³), Utilitários (5 kg, 0,01 m³),
 Sal (1,2 kg, 0,001 m³) e Vidro (30 kg, 0,01 m³); todos têm validade infinita.
@@ -519,9 +523,9 @@ batata, milho, leiteira, bovina, cana, vegetais, especiarias, cacau e frutas.
 Fazenda de Ovelha e Fazenda de Algodão também aparecem em Fazendas.
 Construções Artesanais lista Pesqueiro, Ferramentaria, Carvoaria, Casa de
 Engenho, Fábrica de Pães e Fábrica de Queijo; Recursos inclui a Cava de Areia.
-Indústrias lista Armazém, Silo,
-Moinho, Fábrica de Chocolate, Usina de Aço, Fábrica de Fiação, Fábrica Têxtil,
-Fábrica de Móveis, Fábrica de Utilitários e Fábrica de Vidros.
+Indústrias lista Armazém, Silo, Moinho, Fábrica de Chocolate, Usina de Aço,
+Fábrica de Fiação, Fábrica Têxtil, Fábrica de Móveis, Fábrica de Utilitários
+e Fábrica de Vidros, além do Centro de Exportação e Importação.
 
 A conta Master pode clicar em uma construção para abrir seu painel como antes;
 arrastá-la reposiciona a construção. Ela mantém seu estado, funcionários e
@@ -975,6 +979,32 @@ Cacau, Cana, Azeitona, Uva, Fumo, Algodão e Lã; transferências e compras/vend
 respeitam essa lista.
 Assim como o Armazém, ao clicar nele é possível abrir **Produtos e estoque** e
 configurar os produtos permitidos.
+
+O **Centro de Exportação e Importação** é uma construção industrial de 6 × 6
+tiles, com até 100 funcionários, custo de 3.000 madeiras, 600 pedras, 400
+ferros, 100 aços e 1.000.000 Work Points. Cada jogador pode construir um por
+cidade. Quando concluído, acessa automaticamente o estoque dos armazéns, silos
+e Galpões próprios concluídos naquela cidade. Em **Produtos e estoque**, o dono
+publica ofertas com preço unitário e quantidade; a oferta reserva os produtos
+nos depósitos mais próximos, respeita o estoque mínimo desejável dos armazéns
+e silos e pode ser cancelada para liberar o que ainda não foi vendido. As
+ofertas abertas ficam visíveis a todos os Centros do jogo e aceitam compras
+parciais.
+
+Uma compra só é concluída se houver um depósito do comprador com capacidade
+para receber toda a quantidade; o produto segue para o depósito elegível mais
+próximo. O vendedor paga em Work Points o transporte de cada depósito de origem
+até seu Centro. O comprador paga o transporte entre os Centros e do próprio
+Centro ao depósito de destino. Em cada trecho, a demanda normal de Work Points
+da carga é multiplicada pelo número de blocos completos ou frações de 60 tiles.
+Os Work Points disponíveis diariamente em cada Centro dependem dos funcionários
+alocados, da jornada e da técnica média.
+
+Produtos perecíveis continuam se deteriorando mesmo quando reservados em
+ofertas. O estoque livre se perde primeiro; se não for suficiente, a quantidade
+da oferta diminui automaticamente e, quando esgotada, a oferta é cancelada e as
+reservas restantes são liberadas. Tarifas municipais vigentes no momento da
+compra só são cobradas em transações entre cidades.
 
 Uma construção produtora ou comercial pode ser ligada a vários armazéns e
 silos concluídos do mesmo dono, dentro de 60 tiles. No painel da construção,

@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  getMarketTradeAmounts,
+  getMarketTransportWorkPoints,
+  getReservedMarketSpoilage,
+  parseImportExportTariffs,
+  planMarketStockReservation,
+} from './exportImportMarket';
+
+test('reserved market stock spoils only after unreserved stock is exhausted', () => {
+  assert.equal(getReservedMarketSpoilage(20, 8, 7), 0);
+  assert.equal(getReservedMarketSpoilage(20, 8, 15), 3);
+  assert.equal(getReservedMarketSpoilage(20, 8, 24), 8);
+});
+
+test('tariff parser defaults omitted products to zero and rejects invalid rates', () => {
+  const tariffs = parseImportExportTariffs({ rice: { exportPercent: 30 } });
+  assert.deepEqual(tariffs?.rice, { exportPercent: 30, importPercent: 0 });
+  assert.deepEqual(tariffs?.wheat, { exportPercent: 0, importPercent: 0 });
+  assert.equal(parseImportExportTariffs({ rice: { exportPercent: 31 } }), null);
+  assert.equal(parseImportExportTariffs({ unknown: 1 }), null);
+});
+
+test('market reservation takes stock from the nearest storage first', () => {
+  const plan = planMarketStockReservation(
+    [
+      { buildingId: 'far', type: 'warehouse', x: 100, y: 0, availableQuantity: 8 },
+      { buildingId: 'near', type: 'warehouse', x: 1, y: 0, availableQuantity: 3 },
+    ],
+    6,
+    { type: 'export_import_center', x: 0, y: 0 },
+  );
+  assert.deepEqual(plan, [
+    { buildingId: 'near', quantity: 3 },
+    { buildingId: 'far', quantity: 3 },
+  ]);
+  assert.equal(
+    planMarketStockReservation(
+      [{ buildingId: 'near', type: 'warehouse', x: 1, y: 0, availableQuantity: 3 }],
+      4,
+      { type: 'export_import_center', x: 0, y: 0 },
+    ),
+    null,
+  );
+});
+
+test('market transportation charges a full extra leg for each 60-tile fraction', () => {
+  const oneUnitDemand = getMarketTransportWorkPoints('wood', 1, 1);
+  assert.equal(getMarketTransportWorkPoints('wood', 1, 60), oneUnitDemand);
+  assert.equal(getMarketTransportWorkPoints('wood', 1, 61), oneUnitDemand * 2);
+  assert.equal(getMarketTransportWorkPoints('wood', 1, 0), 0);
+});
+
+test('cross-city tariffs are charged to the buyer and deducted from the seller', () => {
+  const result = getMarketTradeAmounts({
+    quantity: 10,
+    unitPrice: 12.5,
+    exportTariffPercent: 10,
+    importTariffPercent: 20,
+    isCrossCity: true,
+  });
+  assert.deepEqual(result, {
+    subtotal: 125,
+    exportTariff: 12.5,
+    importTariff: 25,
+    buyerTotal: 150,
+    sellerNet: 112.5,
+  });
+  assert.equal(
+    getMarketTradeAmounts({
+      quantity: 10,
+      unitPrice: 12.5,
+      exportTariffPercent: 10,
+      importTariffPercent: 20,
+      isCrossCity: false,
+    }).buyerTotal,
+    125,
+  );
+});

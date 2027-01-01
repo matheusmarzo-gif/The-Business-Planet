@@ -71,6 +71,9 @@ ALTER TABLE city_assemblies
   ADD COLUMN IF NOT EXISTS initial_extraordinary_created BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE city_assemblies
   ADD COLUMN IF NOT EXISTS municipal_laws JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE city_assemblies
+  ADD COLUMN IF NOT EXISTS import_export_tariffs JSONB NOT NULL DEFAULT '{}'::jsonb
+    CHECK (jsonb_typeof(import_export_tariffs) = 'object');
 
 CREATE TABLE IF NOT EXISTS municipality_accounts (
   city_id UUID PRIMARY KEY REFERENCES city_assemblies (id) ON DELETE CASCADE,
@@ -604,8 +607,66 @@ ALTER TABLE all_buildings
       'porcelain_factory', 'olive_oil_factory', 'tobacco_factory',
       'alcohol_distillery', 'wine_factory', 'artist_workshop',
       'jeweler_workshop', 'craftsman_workshop',
-      'school_i', 'school_ii', 'school_iii', 'school_iv'
+      'school_i', 'school_ii', 'school_iii', 'school_iv',
+      'export_import_center'
     ));
+
+CREATE UNIQUE INDEX IF NOT EXISTS all_buildings_one_export_import_center_per_owner_city
+  ON all_buildings (created_by, city_id)
+  WHERE building_type = 'export_import_center' AND city_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS export_import_offers (
+  id UUID PRIMARY KEY,
+  seller_center_id UUID NOT NULL REFERENCES all_buildings (id) ON DELETE CASCADE,
+  product_id TEXT NOT NULL,
+  unit_price NUMERIC(12, 2) NOT NULL CHECK (unit_price > 0),
+  quantity INTEGER NOT NULL CHECK (quantity > 0),
+  remaining_quantity INTEGER NOT NULL CHECK (remaining_quantity >= 0),
+  status TEXT NOT NULL DEFAULT 'open'
+    CHECK (status IN ('open', 'cancelled', 'filled')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+  CHECK (remaining_quantity <= quantity)
+);
+
+CREATE INDEX IF NOT EXISTS export_import_offers_open_by_product
+  ON export_import_offers (product_id, created_at)
+  WHERE status = 'open' AND remaining_quantity > 0;
+
+CREATE TABLE IF NOT EXISTS export_import_offer_reservations (
+  offer_id UUID NOT NULL REFERENCES export_import_offers (id) ON DELETE CASCADE,
+  source_building_id UUID NOT NULL REFERENCES all_buildings (id) ON DELETE RESTRICT,
+  quantity INTEGER NOT NULL CHECK (quantity > 0),
+  PRIMARY KEY (offer_id, source_building_id)
+);
+
+CREATE INDEX IF NOT EXISTS export_import_reservations_by_source
+  ON export_import_offer_reservations (source_building_id);
+
+CREATE TABLE IF NOT EXISTS export_import_center_work_points (
+  center_id UUID NOT NULL REFERENCES all_buildings (id) ON DELETE CASCADE,
+  day DATE NOT NULL,
+  spent NUMERIC(20, 4) NOT NULL DEFAULT 0 CHECK (spent >= 0),
+  PRIMARY KEY (center_id, day)
+);
+
+CREATE TABLE IF NOT EXISTS export_import_trades (
+  id UUID PRIMARY KEY,
+  offer_id UUID REFERENCES export_import_offers (id) ON DELETE SET NULL,
+  seller_center_id UUID REFERENCES all_buildings (id) ON DELETE SET NULL,
+  buyer_center_id UUID REFERENCES all_buildings (id) ON DELETE SET NULL,
+  destination_building_id UUID REFERENCES all_buildings (id) ON DELETE SET NULL,
+  product_id TEXT NOT NULL,
+  quantity INTEGER NOT NULL CHECK (quantity > 0),
+  unit_price NUMERIC(12, 2) NOT NULL CHECK (unit_price > 0),
+  export_tariff NUMERIC(12, 2) NOT NULL DEFAULT 0 CHECK (export_tariff >= 0),
+  import_tariff NUMERIC(12, 2) NOT NULL DEFAULT 0 CHECK (import_tariff >= 0),
+  seller_transport_work_points NUMERIC(20, 4) NOT NULL CHECK (seller_transport_work_points >= 0),
+  buyer_transport_work_points NUMERIC(20, 4) NOT NULL CHECK (buyer_transport_work_points >= 0),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+
+CREATE INDEX IF NOT EXISTS export_import_trades_by_offer
+  ON export_import_trades (offer_id, created_at);
 
 CREATE TABLE IF NOT EXISTS building_footprint_catalog (
   building_type TEXT PRIMARY KEY,

@@ -1,0 +1,155 @@
+import { roundCurrency } from './currency.js';
+import { getTransportDemand, getBuildingDistance, LINK_RADIUS } from './logistics.js';
+import { PRODUCTS } from './product.js';
+import type { ResidenceType } from './residence.js';
+
+export const MAX_IMPORT_EXPORT_TARIFF_PERCENT = 30;
+
+export interface ProductImportExportTariff {
+  exportPercent: number;
+  importPercent: number;
+}
+
+export type ImportExportTariffs = Record<string, ProductImportExportTariff>;
+
+export interface MarketStorageStock {
+  buildingId: string;
+  type: ResidenceType;
+  x: number;
+  y: number;
+  availableQuantity: number;
+}
+
+export interface MarketStockReservation {
+  buildingId: string;
+  quantity: number;
+}
+
+export interface MarketTradeAmounts {
+  subtotal: number;
+  exportTariff: number;
+  importTariff: number;
+  buyerTotal: number;
+  sellerNet: number;
+}
+
+export function getReservedMarketSpoilage(
+  stockQuantity: number,
+  reservedQuantity: number,
+  spoiledQuantity: number,
+): number {
+  const unreservedQuantity = Math.max(0, stockQuantity - reservedQuantity);
+  return Math.min(reservedQuantity, Math.max(0, spoiledQuantity - unreservedQuantity));
+}
+
+export function parseImportExportTariffs(value: unknown): ImportExportTariffs | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  const knownProducts = new Set(PRODUCTS.map((product) => product.id));
+  if (Object.keys(record).some((productId) => !knownProducts.has(productId))) return null;
+  const tariffs: ImportExportTariffs = {};
+  for (const product of PRODUCTS) {
+    const entry = record[product.id] ?? {};
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return null;
+    const rates = entry as Record<string, unknown>;
+    if (Object.keys(rates).some((key) => key !== 'exportPercent' && key !== 'importPercent')) {
+      return null;
+    }
+    const exportPercent = rates.exportPercent ?? 0;
+    const importPercent = rates.importPercent ?? 0;
+    if (
+      typeof exportPercent !== 'number' ||
+      !Number.isInteger(exportPercent) ||
+      exportPercent < 0 ||
+      exportPercent > MAX_IMPORT_EXPORT_TARIFF_PERCENT ||
+      typeof importPercent !== 'number' ||
+      !Number.isInteger(importPercent) ||
+      importPercent < 0 ||
+      importPercent > MAX_IMPORT_EXPORT_TARIFF_PERCENT
+    ) {
+      return null;
+    }
+    tariffs[product.id] = { exportPercent, importPercent };
+  }
+  return tariffs;
+}
+
+export function planMarketStockReservation(
+  stocks: readonly MarketStorageStock[],
+  quantity: number,
+  center: { type: ResidenceType; x: number; y: number },
+): MarketStockReservation[] | null {
+  if (!Number.isSafeInteger(quantity) || quantity <= 0) return null;
+  const ordered = [...stocks]
+    .filter(
+      (stock) =>
+        Number.isSafeInteger(stock.availableQuantity) && stock.availableQuantity > 0,
+    )
+    .sort((first, second) => {
+      const firstDistance = getBuildingDistance(first, center);
+      const secondDistance = getBuildingDistance(second, center);
+      return firstDistance - secondDistance || first.buildingId.localeCompare(second.buildingId);
+    });
+  let remaining = quantity;
+  const reservations: MarketStockReservation[] = [];
+  for (const stock of ordered) {
+    const reserved = Math.min(stock.availableQuantity, remaining);
+    if (reserved > 0) reservations.push({ buildingId: stock.buildingId, quantity: reserved });
+    remaining -= reserved;
+    if (remaining === 0) return reservations;
+  }
+  return null;
+}
+
+export function getMarketTransportWorkPoints(
+  productId: string,
+  quantity: number,
+  distance: number,
+): number {
+  if (!Number.isFinite(distance) || distance < 0) {
+    throw new RangeError('A distância de transporte precisa ser não negativa.');
+  }
+  if (!Number.isSafeInteger(quantity) || quantity < 0) {
+    throw new RangeError('A quantidade transportada precisa ser um inteiro não negativo.');
+  }
+  if (quantity === 0 || distance === 0) return 0;
+  return getTransportDemand(productId, quantity) * Math.ceil(distance / LINK_RADIUS);
+}
+
+export function getMarketTradeAmounts(input: {
+  quantity: number;
+  unitPrice: number;
+  exportTariffPercent: number;
+  importTariffPercent: number;
+  isCrossCity: boolean;
+}): MarketTradeAmounts {
+  const { quantity, unitPrice, exportTariffPercent, importTariffPercent, isCrossCity } = input;
+  if (
+    !Number.isSafeInteger(quantity) ||
+    quantity <= 0 ||
+    !Number.isFinite(unitPrice) ||
+    unitPrice <= 0 ||
+    !Number.isInteger(exportTariffPercent) ||
+    exportTariffPercent < 0 ||
+    exportTariffPercent > MAX_IMPORT_EXPORT_TARIFF_PERCENT ||
+    !Number.isInteger(importTariffPercent) ||
+    importTariffPercent < 0 ||
+    importTariffPercent > MAX_IMPORT_EXPORT_TARIFF_PERCENT
+  ) {
+    throw new RangeError('Os valores da compra ou das tarifas são inválidos.');
+  }
+  const subtotal = roundCurrency(quantity * unitPrice);
+  const exportTariff = isCrossCity
+    ? roundCurrency(subtotal * exportTariffPercent / 100)
+    : 0;
+  const importTariff = isCrossCity
+    ? roundCurrency(subtotal * importTariffPercent / 100)
+    : 0;
+  return {
+    subtotal,
+    exportTariff,
+    importTariff,
+    buyerTotal: roundCurrency(subtotal + importTariff),
+    sellerNet: roundCurrency(subtotal - exportTariff),
+  };
+}

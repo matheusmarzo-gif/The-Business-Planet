@@ -251,6 +251,7 @@ test('orders construction menus and applies the requested costs', () => {
       'tobacco_factory',
       'alcohol_distillery',
       'wine_factory',
+      'export_import_center',
     ],
   );
   assert.equal(RESIDENCES.silo.width, 4);
@@ -273,6 +274,17 @@ test('orders construction menus and applies the requested costs', () => {
     'cotton',
     'wool',
   ]);
+  assert.deepEqual(
+    [
+      RESIDENCES.export_import_center.width,
+      RESIDENCES.export_import_center.height,
+      RESIDENCES.export_import_center.maxWorkers,
+      RESIDENCES.export_import_center.kind,
+      RESIDENCES.export_import_center.requiredZone,
+      RESIDENCES.export_import_center.requiresRoad,
+    ],
+    [6, 6, 100, 'industry', 'rural', true],
+  );
   assert.deepEqual(
     [
       RESIDENCES.galpao.width,
@@ -374,6 +386,13 @@ test('orders construction menus and applies the requested costs', () => {
     school_ii: { wood: 500, stone: 150, workPoints: 350000 },
     school_iii: { wood: 1000, stone: 600, iron: 400, workPoints: 1000000 },
     school_iv: { wood: 9000, stone: 2000, iron: 1000, steel: 2000, workPoints: 8000000 },
+    export_import_center: {
+      wood: 3000,
+      stone: 600,
+      iron: 400,
+      steel: 100,
+      workPoints: 1000000,
+    },
   };
   for (const [type, expected] of Object.entries(costs)) {
     const definition = RESIDENCES[type as keyof typeof RESIDENCES];

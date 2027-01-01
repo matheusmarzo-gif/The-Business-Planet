@@ -1792,6 +1792,8 @@ Better Auth.
 | `GET /api/cities/:id/governance` | Autenticado | Retorna prefeito/mandato, fase eleitoral, elegibilidade e candidatos da cidade, além da arrecadação anual agregada por ano. |
 | `GET /api/cities/:id/laws` | Master ou prefeito ativo da cidade | Retorna as leis promulgadas, a demanda-base dos produtos alimentares, o saldo municipal e estimativas diárias de complementação, custo da Restrição Alimentar e folha por categoria. |
 | `PUT /api/cities/:id/laws` | Master ou prefeito ativo da cidade | Valida e persiste as leis municipais; limites alimentares não podem ficar abaixo da demanda-base configurada. |
+| `GET /api/cities/:id/import-export-tariffs` | Autenticado | Retorna as tarifas de exportação e importação por produto da cidade. |
+| `PUT /api/cities/:id/import-export-tariffs` | Master ou prefeito ativo da cidade | Valida e persiste tarifas individuais por produto, limitadas a 0–30%. |
 | `POST /api/cities/:id/candidates` | Jogador elegível | Registra candidatura durante os anos 2 ou 3 do mandato, validando no servidor a participação patrimonial de 25% (Master isento). |
 | `POST /api/cities/:id/votes` | Eleitor elegível | Registra um voto durante o ano 4 do mandato; unicidade e participação patrimonial de 10% são validadas no servidor. |
 | `GET /api/cities/:id/consumption` | Autenticado | Retorna consumo e desejo médios por consumidor da cidade, ponderados pelas residências, além do preço médio ponderado, no último dia e nos últimos 30 dias; também retorna `baseConsumptionByProduct` com a demanda diária configurada. |
@@ -1809,6 +1811,10 @@ Better Auth.
 | `GET /api/player/resources?x=&y=` | Autenticado | Retorna Madeira, Pedra, Ferro e Aço dos armazéns concluídos do jogador em até 60 tiles das coordenadas validadas, incluindo estoques de Galpões ligados a esses armazéns. |
 | `GET /api/residential-buildings/:id/warehouse-log` | Dono do armazém | Retorna `{ days: [{ day, workPoints }], events: [{ day, buildingType, productId, direction, wanted, moved, workPoints, phase, sourceId, sourceType, destinationId, destinationType, sourceStockBefore, sourceStockAfter, destinationStockBefore, destinationStockAfter, reason, errorDetail }] }` do armazém (tabela `warehouse_transport_log`, gravada às 00:00 na etapa de transporte e após transferências manuais, 30 dias; `workPoints` registra o custo da atividade e saldos antes/depois mostram a quantidade física no produto em cada ponta da rota; o tipo da fase diferencia coleta de produção, abastecimento, transferência ao Galpão, coleta ativa e equalização de armazéns com armazéns, silos com silos ou Galpões entre si; eventos antigos sem saldo mantêm esses campos nulos e os Work Points ausentes são calculados pela quantidade movida e fórmula atual; `reason` = `desired_reached`/`no_space`/`no_work_points`/`warehouse_empty`/`insufficient_stock` quando moveu menos que o desejado; erros internos registram etapa e detalhe em `errorDetail`). |
 | `GET /api/residential-buildings/:id/warehouse` | Autenticado | Retorna configurações por produto (`minimumStock`, `maximumStock` numérico ou `null` para `MAX`, valor e modo), estoque agregado do armazém e Galpões ligados (`galpaoStock` separa a parcela dos Galpões), preço médio local ponderado pela oferta acima do mínimo e custo estimado unitário (custo do jogador, com média de venda da cidade como fallback); também retorna as opções de automação do depósito. |
+| `GET /api/residential-buildings/:id/export-import` | Autenticado | Retorna ofertas abertas de todos os Centros ativos, filtráveis por produto; para o dono, também retorna estoque vendável dos depósitos próprios concluídos na cidade (preservando o mínimo desejável) e Work Points diários disponíveis do Centro. |
+| `POST /api/residential-buildings/:id/export-import/offers` | Dono do Centro concluído e ativo | Reserva produtos de armazéns, silos e Galpões próprios da cidade, começando pelos depósitos mais próximos; permite preço e quantidade inteira. |
+| `DELETE /api/residential-buildings/:id/export-import/offers/:offerId` | Dono do Centro vendedor | Cancela uma oferta aberta e libera as reservas restantes. |
+| `POST /api/residential-buildings/:id/export-import/offers/:offerId/buy` | Dono de Centro comprador concluído e ativo | Permite compra parcial; valida saldo, tarifas vigentes, Work Points, estoque reservado e capacidade para toda a compra no depósito de destino elegível mais próximo. Débitos, créditos, tarifas, estoques e histórico são gravados em uma transação. |
 | `PUT /api/residential-buildings/:id/warehouse/automation` | Dono de armazém/silo concluído | Salva `{ collectorActive, supplierActive, equalizationActive }`; as três opções estão disponíveis em ambos os tipos. |
 | `PUT /api/residential-buildings/:id/galpao-automation` | Dono de Galpão concluído | Atualiza `collectActive` e/ou `equalizationActive`; o último habilita a equalização entre Galpões. |
 | `GET /api/residential-buildings/:id/warehouse-transfer-quote?destinationId=&productId=` | Dono do armazém | Calcula o limite da transferência incluindo estoque do armazém e Galpões ligados; preserva o mínimo agregado, verifica capacidade/estoque desejável do destino e Work Points restantes, e só inclui estoque do Galpão quando Galpão→armazém→destino cabe em 60 tiles. |
@@ -1835,7 +1841,7 @@ Better Auth.
 | `DELETE /api/roads` | Autenticado | Demole os tiles próprios de um caminho de até 600 tiles e publica deltas por cidade. |
 | `POST /api/residential-buildings` | Autenticado | Valida os limites de tiles, o estoque e desconta atomicamente Madeira, Pedra e Ferro quando exigido pela configuração (exceto para Master); o primeiro armazém do jogador é concluído e gratuito. |
 | `POST /api/residential-buildings/:id/complete` | Master | Conclui uma residência instantaneamente. |
-| `DELETE /api/residential-buildings/:id` | Criador da construção | Demole sem confirmação; moradores são transferidos para casas concluídas com espaço e metade dos materiais pagos na obra, arredondada para baixo por material, é devolvida a Armazéns ou Galpões próprios concluídos em até 60 tiles, respeitando o espaço físico e os limites de estoque. Obras Master e o primeiro Armazém gratuito não geram reembolso. Sem capacidade residencial, retorna `409 residence_occupied`. |
+| `DELETE /api/residential-buildings/:id` | Criador da construção | Demole sem confirmação; moradores são transferidos para casas concluídas com espaço e metade dos materiais pagos na obra, arredondada para baixo por material, é devolvida a Armazéns ou Galpões próprios concluídos em até 60 tiles, respeitando o espaço físico e os limites de estoque. Obras Master e o primeiro Armazém gratuito não geram reembolso. Sem capacidade residencial, retorna `409 residence_occupied`; depósitos com estoque reservado por ofertas abertas retornam `409 export_import_stock_reserved`. |
 | `GET /api/residential-buildings/:id/ownership` | Autenticado | Informa se o usuário é o criador da construção. |
 | `PATCH /api/residential-buildings/:id/work-settings` | Criador; obras e construções não residenciais concluídas | Valida o número fixo de funcionários (0–100 em obras ou 0–máximo após concluídas) ou a meta de Work Points/dia, salário fixo ou C$ por ponto de técnica, jornada (4–14 h) e técnica mínima (10–90); estima a equipe com técnica média atual ou técnica municipal na ausência de empregados e reduz empregados excedentes. Ao salvar uma obra, também tenta a contratação imediata dentro da cota diária persistida. Pode ativar a meta automática máxima para produções artesanais/industriais e armazéns/silos; o servidor atualiza a meta na alocação diária a partir dos insumos ou da demanda de transporte do dia anterior. Para escolas, força jornada de 8 horas e modo de equipe/salário fixos; durante um ciclo ativo, rejeita alteração do número desejado de professores, mas permite ajustar o salário ofertado. |
 | `PATCH /api/residential-buildings/:id/school-settings` | Dono da escola | Salva tamanho de turma e QA mínima de alunos/professores; bloqueia mudanças no tamanho enquanto o ciclo estiver ativo, mas permite ajustar a QA mínima dos alunos. |
@@ -1867,9 +1873,11 @@ de sucesso.
 - `city_assemblies` guarda nomes, centros, métricas, autorias e o salário
   mínimo diário (NUMERIC(12,2), padrão C$ 1); a alteração do piso atualiza
   salários menores em `all_buildings` na mesma transação e acumula
-  `treasury_balance` dos impostos destinados à prefeitura. `municipal_laws`
-  (JSONB com padrão vazio) guarda os parâmetros promulgados por cidade; a
-  aplicação do esquema adiciona a coluna em bancos já existentes.
+  `treasury_balance` dos impostos destinados à prefeitura.
+  `import_export_tariffs` (JSONB) guarda alíquotas de exportação e importação
+  por produto, ambas limitadas a 0–30%. `municipal_laws` (JSONB com padrão
+  vazio) guarda os parâmetros promulgados por cidade; a aplicação do esquema
+  adiciona as colunas em bancos já existentes.
 - `municipality_accounts` liga cada cidade a uma carteira técnica, prefeito
   atual e início de mandato; `municipal_candidates` e `municipal_votes` guardam
   eleições por cidade e mandato. Ao iniciar, a migração cria contas para
@@ -1947,6 +1955,25 @@ de sucesso.
   adicionadas com `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`, assim como
   `world_state.last_immigration_day`); excluir a cidade
   remove suas residências por cascata.
+- O Centro de Exportação e Importação (`export_import_center`) limita-se a um
+  por jogador e cidade. `export_import_offers` mantém ofertas globais e aceita
+  compras parciais; `export_import_offer_reservations` reserva estoque por
+  depósito e preserva o estoque mínimo configurado. Produtos perecíveis ainda
+  deterioram: perde-se primeiro o estoque não reservado; se necessário, a
+  reserva e a quantidade restante da oferta diminuem, e uma oferta esgotada é
+  cancelada com liberação das demais reservas. A API impede mover ou demolir
+  depósitos com reservas e mover Centros com ofertas abertas. `export_import_trades`
+  guarda os valores, tarifas e custos de Work Points por trecho, preservando o
+  histórico mesmo quando construções relacionadas são removidas. O transporte
+  do vendedor é depósito→Centro vendedor; o do comprador é Centro vendedor→
+  Centro comprador e Centro comprador→depósito. Cada trecho custa a demanda
+  normal da carga multiplicada por `teto(distância em tiles / 60)`. A entrega
+  exige capacidade para toda a compra em um depósito elegível mais próximo.
+  Tarifas só incidem entre cidades: exportação é descontada do vendedor,
+  importação é acrescida ao pagamento do comprador, e ambas são creditadas às
+  tesourarias municipais. O Work Point diário de cada Centro deriva dos
+  funcionários alocados, jornada e técnica média; as compras debitam os custos
+  do vendedor e do comprador atomicamente com a negociação.
 - `resident_population_groups` guarda os totais por residência, status e
   escolaridade, enquanto `extraordinary_residents` persiste pessoas
   individualizadas, seus locais de moradia/trabalho e o marcador do fundador.

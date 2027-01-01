@@ -1031,6 +1031,8 @@ dinheiro, transporte e capacidade de armazenamento. A ordem pode ser cancelada
 pelo jogador e é encerrada se a oferta se esgotar ou vencer, ou ao completar
 120 dias do jogo desde o início. Ordens de compra publicadas e ofertas de venda
 continuam vencendo após dez anos do relógio do jogo.
+As tentativas diárias dessas ordens automáticas ocorrem depois do processamento
+diário de vendas, produção, fazendas e transporte de cargas.
 
 Ao publicar, o vendedor vê a tarifa de exportação estimada para uma compra entre
 cidades. Na lista do mercado, a cidade da oferta, a tarifa de importação e o
@@ -1684,7 +1686,8 @@ demanda de produto ou insumos dentro do raio, também sem exigir vínculo. Essas
 duas opções começam desativadas e são processadas diariamente somente depois de
 todos os vínculos normais: primeiro os coletores e depois os fornecedores. Assim,
 usam apenas os Work Points e estoques que sobrarem, respeitando capacidade e
-espaço; ao abastecer, o depósito preserva o estoque mínimo configurado.
+espaço; em cada fase, os silos são processados antes dos armazéns. Ao abastecer,
+o depósito preserva o estoque mínimo configurado.
 **Equalização dos armazéns/silos**, também desativada inicialmente, redistribui
 cada produto somente entre depósitos próprios do mesmo tipo a até 60 tiles:
 armazéns com armazéns e silos com silos, buscando saldos iguais. A equalização

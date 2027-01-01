@@ -10063,7 +10063,11 @@ async function runDailyEmployment(): Promise<boolean> {
          FROM all_buildings building
          LEFT JOIN warehouse_automation_settings automation ON automation.building_id = building.id
          WHERE building.building_type IN ('warehouse', 'silo') AND building.status = 'completed'
-         ORDER BY building.tile_x, building.tile_y, building.id`,
+         ORDER BY CASE building.building_type
+                    WHEN 'silo' THEN 0
+                    WHEN 'warehouse' THEN 1
+                  END,
+                  building.tile_x, building.tile_y, building.id`,
       );
       const warehouseRows = allWarehouseRows.filter((warehouse) => warehouse.active);
       const { rows: galpaoRows } = await client.query<{
@@ -12450,7 +12454,12 @@ async function runDailyEmployment(): Promise<boolean> {
          FROM all_buildings b
          LEFT JOIN municipality_accounts account ON account.account_id = b.created_by
          WHERE b.building_type IN ('warehouse', 'silo') AND b.status = 'completed'
-           AND b.active = TRUE`,
+           AND b.active = TRUE
+         ORDER BY CASE b.building_type
+                    WHEN 'silo' THEN 0
+                    WHEN 'warehouse' THEN 1
+                  END,
+                  b.tile_x, b.tile_y, b.id`,
       );
       const averageTechniques = await loadAverageWorkerTechniques(
         client,
@@ -13974,11 +13983,6 @@ async function advanceClock() {
       console.error('Não foi possível expirar as ofertas do mercado:', error);
     }
   }
-  try {
-    await processAutomaticMarketOrders(clock.day);
-  } catch (error: unknown) {
-    console.error('Não foi possível processar as ordens automáticas do mercado:', error);
-  }
   const currentYear = Number(clock.day.slice(0, 4));
   let residentQualificationChanged = false;
   let roadConnectivityChanged = false;
@@ -14054,6 +14058,11 @@ async function advanceClock() {
     }
   }
   const employmentChanged = await runDailyEmployment();
+  try {
+    await processAutomaticMarketOrders(clock.day);
+  } catch (error: unknown) {
+    console.error('Não foi possível processar as ordens automáticas do mercado:', error);
+  }
   const latestConstructionPeriod = Math.floor(
     clock.world_time.getTime() / (CONSTRUCTION_WORK_PERIOD_HOURS * 60 * 60 * 1000),
   ) * CONSTRUCTION_WORK_PERIOD_HOURS * 60 * 60 * 1000;

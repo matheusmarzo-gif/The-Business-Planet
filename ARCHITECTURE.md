@@ -1714,7 +1714,9 @@ mapeamento e verificar todas as curvas.
   atualiza o estoque das construções entre depósitos na mesma rodada para não
   duplicar envios nem abastecimentos. Só depois de todos os vínculos existentes
   serem processados, o sistema executa primeiro os coletores ativos e depois os
-  fornecedores ativos. Cada automação considera construções concluídas do mesmo
+  fornecedores ativos. Dentro de cada fase, silos são processados antes dos
+  armazéns; a ordem das fases e as rotinas de Galpões permanecem inalteradas.
+  Cada automação considera construções concluídas do mesmo
   dono cujo centro esteja no raio de 60 tiles, inclusive as que não têm vínculo
   com aquele depósito, incluindo residências com produção e produto de estoque
   fixo; atualiza o estado em memória compartilhada entre
@@ -1997,6 +1999,8 @@ de sucesso.
   que não conseguem usar sua parcela liberam o saldo para as próximas. Cada
   parcela recalcula Work Points, estoque, espaço,
   tarifas e saldo, sem reservar previamente o restante da quantidade anunciada.
+  A tentativa diária é processada depois da rotina de emprego, que executa o
+  processamento econômico e o transporte de cargas do dia.
   Ordens pendentes são canceladas quando a oferta se esgota ou vence, quando o
   jogador as cancela ou quando atingem 120 dias. O preço máximo da ordem de
   compra é por unidade e inclui a tarifa de importação; o limite de Work Points
@@ -2315,7 +2319,7 @@ atualizado.
 - O editor de mapa procedural continua no código, mas não está ligado ao fluxo
   de entrada atual.
 
-- Obras e economia diária: o relógio avança as obras em quatro períodos por dia com `advanceConstructionPeriod` (employment.ts); a folha das obras também é liquidada em quatro parcelas de 25% às 00:00, 06:00, 12:00 e 18:00, com o último intervalo absorvendo diferenças de arredondamento. Impostos salariais e incentivos municipais das obras acompanham cada parcela; construções concluídas mantêm a folha diária à meia-noite. Vendas, produção, fazendas e transporte rodam às 00:00, cada etapa sob seu próprio SAVEPOINT (`runStage`). Se uma etapa econômica falhar, as demais e a folha são preservadas, com o erro registrado pelo nome da etapa. O transporte continua isolando falhas por armazém.
+- Obras e economia diária: o relógio avança as obras em quatro períodos por dia com `advanceConstructionPeriod` (employment.ts); a folha das obras também é liquidada em quatro parcelas de 25% às 00:00, 06:00, 12:00 e 18:00, com o último intervalo absorvendo diferenças de arredondamento. Impostos salariais e incentivos municipais das obras acompanham cada parcela; construções concluídas mantêm a folha diária à meia-noite. Vendas, produção, fazendas e transporte rodam às 00:00, cada etapa sob seu próprio SAVEPOINT (`runStage`). Os silos precedem os armazéns em cada fase de transporte; Galpões mantêm suas fases atuais, e as ordens automáticas dos Centros são tentadas após a rotina econômica diária. Se uma etapa econômica falhar, as demais e a folha são preservadas, com o erro registrado pelo nome da etapa. O transporte continua isolando falhas por armazém.
 - Em residências com trabalhadores fixos, a obra usa os funcionários alocados enquanto está em construção; moradores ativos só são considerados trabalhadores fixos após a conclusão.
 - Métricas do processamento diário: as etapas de economia, alocação, imigração, mudanças de residência, crescimento populacional e publicação registram duração, consultas PostgreSQL, espera pelo lock, contagens globais de residências/locais de trabalho/lojas/armazéns e status; a lista Redis tem limite de 100 registros e expira após sete dias.
 - Sincronização diária: a partir de 00:30 UTC do relógio do jogo, uma mensagem completa de cidades e construções é publicada pelo Redis para os jogadores conectados, no máximo uma vez por dia. As estradas não fazem parte dessa mensagem; usam revisões e deltas por cidade. A atualização não recarrega a página; `worldClient.ts` aplica o estado recebido.

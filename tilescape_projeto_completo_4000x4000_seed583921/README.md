@@ -1015,12 +1015,18 @@ cidade.
 O painel possui também a guia **Ofertas de compra**. Cada Centro pode manter
 até quatro ordens abertas, indicando produto, quantidade desejada, preço máximo
 por unidade já com impostos e limite de Work Points do comprador por unidade.
-O dinheiro e o estoque não são reservados ao publicar. Um vendedor atende a
-ordem manualmente, escolhendo a quantidade (inclusive parcial) e o preço por
-unidade; o servidor valida o preço final com a tarifa de importação vigente, o
-limite de Work Points do comprador, o estoque e a capacidade do depósito de
-destino. Ordens de compra e ofertas de venda expiram após dez anos do relógio
-do jogo.
+O dinheiro e o estoque não são reservados ao publicar. Ao aceitar uma oferta
+de venda, ou ao atender uma oferta de compra escolhendo quantidade e preço por
+unidade, o jogo mostra uma confirmação com a estimativa de dias. Confirmada a
+operação, ela tenta executar imediatamente a maior parcela possível com os
+Work Points disponíveis nos Centros comprador e vendedor. O saldo da quantidade
+é tentado novamente no início de cada dia do jogo, usando os Work Points
+disponíveis naquele dia; os produtos ainda não adquiridos não ficam reservados
+para aquela ordem. Cada parcela revalida tarifas, preço máximo, estoque,
+dinheiro, transporte e capacidade de armazenamento. A ordem pode ser cancelada
+pelo jogador e é encerrada se a oferta se esgotar ou vencer, ou ao completar
+120 dias do jogo desde o início. Ordens de compra publicadas e ofertas de venda
+continuam vencendo após dez anos do relógio do jogo.
 
 Ao publicar, o vendedor vê a tarifa de exportação estimada para uma compra entre
 cidades. Na lista do mercado, a cidade da oferta, a tarifa de importação e o
@@ -1034,10 +1040,10 @@ conta. O padrão inicial das tarifas de exportação e importação é 10% para 
 produto; o prefeito ou Master pode ajustar cada alíquota entre 0% e 30% na
 Assembleia.
 
-Uma compra só é concluída se houver um depósito do comprador com capacidade
-para receber toda a quantidade; o produto segue para o depósito elegível mais
-próximo. O vendedor paga em Work Points o transporte de cada depósito de origem
-até seu Centro. O comprador paga o transporte entre os Centros e do próprio
+Cada parcela só é concluída se houver um depósito do comprador com capacidade
+para recebê-la; o produto segue para o depósito elegível mais próximo que
+comporte essa parcela. O vendedor paga em Work Points o transporte de cada
+depósito de origem até seu Centro. O comprador paga o transporte entre os Centros e do próprio
 Centro ao depósito de destino. Em cada trecho, a demanda normal de Work Points
 da carga é multiplicada pelo número de blocos completos ou frações de 60 tiles.
 Os Work Points disponíveis diariamente em cada Centro dependem dos funcionários

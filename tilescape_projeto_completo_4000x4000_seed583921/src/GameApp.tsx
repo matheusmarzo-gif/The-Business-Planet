@@ -3130,6 +3130,23 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     [selectedResidenceKey],
   );
 
+  const quoteExportImportBuyOffer = useCallback(
+    async (
+      offerId: string,
+      quantity: number,
+      unitPrice: number,
+    ): Promise<MarketPurchaseQuote> => {
+      if (!selectedResidenceKey) {
+        throw new Error('Nenhum Centro de Exportação e Importação está selecionado.');
+      }
+      return cityRequest<MarketPurchaseQuote>(
+        `/api/residential-buildings/${selectedResidenceKey}/export-import/buy-offers/${offerId}/quote`,
+        { method: 'POST', body: JSON.stringify({ quantity, unitPrice }) },
+      );
+    },
+    [selectedResidenceKey],
+  );
+
   const buyExportImportOffer = async (offerId: string, quantity: number) => {
     if (!selectedResidenceKey) return;
     setExportImportBusy(true);
@@ -3137,16 +3154,21 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     setExportImportMessage('');
     try {
       const result = await cityRequest<{
+        id: string;
         quantity: number;
-        buyerTotal: number;
-        buyerCashCost: number;
-        destinationName: string;
+        remainingQuantity: number;
+        status: string;
+        expiresDay: string;
       }>(`/api/residential-buildings/${selectedResidenceKey}/export-import/offers/${offerId}/buy`, {
         method: 'POST',
         body: JSON.stringify({ quantity }),
       });
       setExportImportMessage(
-        `Compra concluída: ${result.quantity} unidade(s) entregues em ${result.destinationName}; débito da sua carteira C$ ${result.buyerCashCost.toFixed(2)}.`,
+        result.status === 'filled'
+          ? `Compra concluída imediatamente: ${result.quantity} unidade(s).`
+          : result.status === 'open'
+            ? `Ordem automática iniciada: ${result.quantity - result.remainingQuantity} de ${result.quantity} unidade(s) adquiridas; o restante será tentado diariamente até ${result.expiresDay}.`
+            : 'A oferta deixou de estar disponível antes do início da ordem automática.',
       );
       await refreshExportImportMarket(selectedResidenceKey, exportImportProductId);
       await refreshLocalResources();
@@ -3170,16 +3192,21 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     setExportImportMessage('');
     try {
       const result = await cityRequest<{
+        id: string;
         quantity: number;
-        buyerTotal: number;
-        sellerNet: number;
-        destinationName: string;
+        remainingQuantity: number;
+        status: string;
+        expiresDay: string;
       }>(
         `/api/residential-buildings/${selectedResidenceKey}/export-import/buy-offers/${offerId}/fulfill`,
         { method: 'POST', body: JSON.stringify({ quantity, unitPrice }) },
       );
       setExportImportMessage(
-        `Oferta atendida: ${result.quantity} unidade(s) entregues em ${result.destinationName}; valor líquido recebido C$ ${result.sellerNet.toFixed(2)}.`,
+        result.status === 'filled'
+          ? `Venda concluída imediatamente: ${result.quantity} unidade(s).`
+          : result.status === 'open'
+            ? `Ordem automática de venda iniciada: ${result.quantity - result.remainingQuantity} de ${result.quantity} unidade(s) vendidas; o restante será tentado diariamente até ${result.expiresDay}.`
+            : 'A oferta de compra deixou de estar disponível antes do início da ordem automática.',
       );
       await refreshExportImportMarket(selectedResidenceKey, exportImportProductId);
       await refreshLocalResources();
@@ -3188,6 +3215,27 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     } catch (error) {
       setExportImportError(
         error instanceof Error ? error.message : 'Não foi possível atender a oferta de compra.',
+      );
+    } finally {
+      setExportImportBusy(false);
+    }
+  };
+
+  const cancelExportImportAutomaticOrder = async (orderId: string) => {
+    if (!selectedResidenceKey) return;
+    setExportImportBusy(true);
+    setExportImportError('');
+    setExportImportMessage('');
+    try {
+      await cityRequest(
+        `/api/residential-buildings/${selectedResidenceKey}/export-import/automatic-orders/${orderId}`,
+        { method: 'DELETE' },
+      );
+      setExportImportMessage('Ordem automática cancelada.');
+      await refreshExportImportMarket(selectedResidenceKey, exportImportProductId);
+    } catch (error) {
+      setExportImportError(
+        error instanceof Error ? error.message : 'Não foi possível cancelar a ordem automática.',
       );
     } finally {
       setExportImportBusy(false);
@@ -5293,11 +5341,15 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
               onCreateOffer={(offer) => void createExportImportOffer(offer)}
               onCreateBuyOffer={(offer) => void createExportImportBuyOffer(offer)}
               onQuoteOffer={quoteExportImportOffer}
+              onQuoteBuyOffer={quoteExportImportBuyOffer}
               onCancelOffer={(sellerCenterId, offerId) =>
                 void cancelExportImportOffer(sellerCenterId, offerId)
               }
               onCancelBuyOffer={(buyerCenterId, offerId) =>
                 void cancelExportImportBuyOffer(buyerCenterId, offerId)
+              }
+              onCancelAutomaticOrder={(orderId) =>
+                void cancelExportImportAutomaticOrder(orderId)
               }
               onBuyOffer={(offerId, quantity) => void buyExportImportOffer(offerId, quantity)}
               onFulfillBuyOffer={(offerId, quantity, unitPrice) =>

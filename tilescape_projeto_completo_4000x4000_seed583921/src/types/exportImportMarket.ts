@@ -6,6 +6,7 @@ import type { ResidenceType } from './residence.js';
 export const MAX_IMPORT_EXPORT_TARIFF_PERCENT = 30;
 export const DEFAULT_IMPORT_EXPORT_TARIFF_PERCENT = 10;
 export const MAX_OPEN_MARKET_BUY_OFFERS_PER_CENTER = 4;
+export const MAX_AUTOMATIC_MARKET_ORDER_DAYS = 120;
 
 export interface ProductImportExportTariff {
   exportPercent: number;
@@ -44,7 +45,47 @@ export interface MarketPurchaseQuote extends MarketTradeAmounts {
   buyerTransportWorkPoints: number;
   sellerWorkPointsAvailable: number;
   buyerWorkPointsAvailable: number;
+  sellerWorkPointsDailyGenerated: number;
+  buyerWorkPointsDailyGenerated: number;
   destinationName: string;
+}
+
+export function getAutomaticMarketOrderEstimatedDays(
+  quote: Pick<
+    MarketPurchaseQuote,
+    | 'sellerTransportWorkPoints'
+    | 'buyerTransportWorkPoints'
+    | 'sellerWorkPointsAvailable'
+    | 'buyerWorkPointsAvailable'
+    | 'sellerWorkPointsDailyGenerated'
+    | 'buyerWorkPointsDailyGenerated'
+  >,
+): number {
+  const daysForCenter = (
+    required: number,
+    availableToday: number,
+    generatedDaily: number,
+  ) => {
+    const remaining = Math.max(0, required - availableToday);
+    if (remaining === 0) return 0;
+    if (generatedDaily <= 0) return MAX_AUTOMATIC_MARKET_ORDER_DAYS;
+    return Math.ceil(remaining / generatedDaily);
+  };
+  return Math.min(
+    MAX_AUTOMATIC_MARKET_ORDER_DAYS,
+    Math.max(
+      daysForCenter(
+        quote.sellerTransportWorkPoints,
+        quote.sellerWorkPointsAvailable,
+        quote.sellerWorkPointsDailyGenerated,
+      ),
+      daysForCenter(
+        quote.buyerTransportWorkPoints,
+        quote.buyerWorkPointsAvailable,
+        quote.buyerWorkPointsDailyGenerated,
+      ),
+    ),
+  );
 }
 
 export function canMarketOfferBePurchased(

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   canMarketOfferBePurchased,
+  getAutomaticMarketOrderEstimatedDays,
   getMarketBuyerCashCost,
   getMarketOfferTransportWorkPoints,
   getMarketTradeAmounts,
@@ -9,9 +10,46 @@ import {
   getReservedMarketSpoilage,
   isMarketBuyOfferPriceWithinLimit,
   isMarketBuyOfferWorkPointsWithinLimit,
+  MAX_AUTOMATIC_MARKET_ORDER_DAYS,
   parseImportExportTariffs,
   planMarketStockReservation,
 } from './exportImportMarket';
+
+test('estimates automatic market order days from remaining Work Points at both centers', () => {
+  assert.equal(
+    getAutomaticMarketOrderEstimatedDays({
+      sellerTransportWorkPoints: 250,
+      buyerTransportWorkPoints: 500,
+      sellerWorkPointsAvailable: 50,
+      buyerWorkPointsAvailable: 100,
+      sellerWorkPointsDailyGenerated: 100,
+      buyerWorkPointsDailyGenerated: 200,
+    }),
+    2,
+  );
+  assert.equal(
+    getAutomaticMarketOrderEstimatedDays({
+      sellerTransportWorkPoints: 100,
+      buyerTransportWorkPoints: 100,
+      sellerWorkPointsAvailable: 100,
+      buyerWorkPointsAvailable: 100,
+      sellerWorkPointsDailyGenerated: 0,
+      buyerWorkPointsDailyGenerated: 0,
+    }),
+    0,
+  );
+  assert.equal(
+    getAutomaticMarketOrderEstimatedDays({
+      sellerTransportWorkPoints: 100,
+      buyerTransportWorkPoints: 100,
+      sellerWorkPointsAvailable: 0,
+      buyerWorkPointsAvailable: 0,
+      sellerWorkPointsDailyGenerated: 0,
+      buyerWorkPointsDailyGenerated: 0,
+    }),
+    MAX_AUTOMATIC_MARKET_ORDER_DAYS,
+  );
+});
 
 test('reserved market stock spoils only after unreserved stock is exhausted', () => {
   assert.equal(getReservedMarketSpoilage(20, 8, 7), 0);

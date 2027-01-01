@@ -721,6 +721,38 @@ CREATE INDEX IF NOT EXISTS export_import_trades_by_buyer_city_day
   ON export_import_trades (buyer_city_id, game_day)
   WHERE import_tariff > 0;
 
+CREATE TABLE IF NOT EXISTS export_import_automatic_orders (
+  id UUID PRIMARY KEY,
+  order_type TEXT NOT NULL CHECK (order_type IN ('sale_offer', 'buy_offer')),
+  offer_id UUID REFERENCES export_import_offers (id) ON DELETE CASCADE,
+  buy_offer_id UUID REFERENCES export_import_buy_offers (id) ON DELETE CASCADE,
+  initiating_center_id UUID NOT NULL REFERENCES all_buildings (id) ON DELETE CASCADE,
+  seller_center_id UUID NOT NULL REFERENCES all_buildings (id) ON DELETE CASCADE,
+  buyer_center_id UUID NOT NULL REFERENCES all_buildings (id) ON DELETE CASCADE,
+  product_id TEXT NOT NULL,
+  unit_price NUMERIC(12, 2) NOT NULL CHECK (unit_price > 0),
+  quantity INTEGER NOT NULL CHECK (quantity > 0),
+  remaining_quantity INTEGER NOT NULL CHECK (remaining_quantity >= 0),
+  status TEXT NOT NULL DEFAULT 'open'
+    CHECK (status IN ('open', 'filled', 'cancelled', 'expired')),
+  started_day DATE NOT NULL,
+  expires_day DATE NOT NULL,
+  last_attempt_day DATE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+  CHECK (remaining_quantity <= quantity),
+  CHECK (
+    (order_type = 'sale_offer' AND offer_id IS NOT NULL AND buy_offer_id IS NULL)
+    OR (order_type = 'buy_offer' AND buy_offer_id IS NOT NULL AND offer_id IS NULL)
+  )
+);
+
+CREATE INDEX IF NOT EXISTS export_import_automatic_orders_open_by_day
+  ON export_import_automatic_orders (last_attempt_day, created_at)
+  WHERE status = 'open' AND remaining_quantity > 0;
+CREATE INDEX IF NOT EXISTS export_import_automatic_orders_by_initiating_center
+  ON export_import_automatic_orders (initiating_center_id, created_at)
+  WHERE status = 'open';
+
 CREATE TABLE IF NOT EXISTS building_footprint_catalog (
   building_type TEXT PRIMARY KEY,
   tile_count SMALLINT NOT NULL CHECK (tile_count > 0)

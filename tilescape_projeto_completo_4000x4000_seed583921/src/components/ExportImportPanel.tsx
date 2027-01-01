@@ -3,7 +3,9 @@ import {
   canMarketOfferBePurchased,
   getMarketOfferTransportWorkPoints,
   getMarketTradeAmounts,
+  getAutomaticMarketOrderEstimatedDays,
   isMarketBuyOfferPriceWithinLimit,
+  MAX_AUTOMATIC_MARKET_ORDER_DAYS,
   MAX_OPEN_MARKET_BUY_OFFERS_PER_CENTER,
   type MarketPurchaseQuote,
   type MarketStorageStock,
@@ -40,9 +42,20 @@ export interface ExportImportBuyOffer {
   expiresWorldDate: string;
 }
 
+export interface ExportImportAutomaticOrder {
+  id: string;
+  type: 'sale_offer' | 'buy_offer';
+  productId: string;
+  quantity: number;
+  remainingQuantity: number;
+  startedDay: string;
+  expiresDay: string;
+}
+
 export interface ExportImportMarketData {
   offers: ExportImportOffer[];
   buyOffers: ExportImportBuyOffer[];
+  automaticOrders: ExportImportAutomaticOrder[];
   ownedOpenBuyOfferCount: number;
   availableStock: { productId: string; quantity: number }[];
   stockSources: { productId: string; sources: MarketStorageStock[] }[];
@@ -70,8 +83,14 @@ interface ExportImportPanelProps {
     maxBuyerWorkPointsPerUnit: number;
   }) => void;
   onQuoteOffer: (offerId: string, quantity: number) => Promise<MarketPurchaseQuote>;
+  onQuoteBuyOffer: (
+    offerId: string,
+    quantity: number,
+    unitPrice: number,
+  ) => Promise<MarketPurchaseQuote>;
   onCancelOffer: (sellerCenterId: string, offerId: string) => void;
   onCancelBuyOffer: (buyerCenterId: string, offerId: string) => void;
+  onCancelAutomaticOrder: (orderId: string) => void;
   onBuyOffer: (offerId: string, quantity: number) => void;
   onFulfillBuyOffer: (offerId: string, quantity: number, unitPrice: number) => void;
   onClose: () => void;
@@ -125,8 +144,10 @@ export default function ExportImportPanel({
   onCreateOffer,
   onCreateBuyOffer,
   onQuoteOffer,
+  onQuoteBuyOffer,
   onCancelOffer,
   onCancelBuyOffer,
+  onCancelAutomaticOrder,
   onBuyOffer,
   onFulfillBuyOffer,
   onClose,
@@ -159,6 +180,7 @@ export default function ExportImportPanel({
   const [fulfillmentQuantities, setFulfillmentQuantities] = useState<Record<string, string>>({});
   const [fulfillmentPrices, setFulfillmentPrices] = useState<Record<string, string>>({});
   const [offerQuotes, setOfferQuotes] = useState<Record<string, OfferQuoteState>>({});
+  const [orderConfirmationError, setOrderConfirmationError] = useState('');
   const offerQuotesRef = useRef(offerQuotes);
   const [search, setSearch] = useState('');
   const selectedQuantity = Number(quantity);
@@ -255,6 +277,36 @@ export default function ExportImportPanel({
     [building, isOwner, marketOffers, purchaseQuantities],
   );
   const quoteRequestPayload = JSON.stringify(quoteRequests);
+
+  const confirmAutomaticOrder = async (
+    offerLabel: string,
+    quoteRequest: () => Promise<MarketPurchaseQuote>,
+    quantity: number,
+    startOrder: () => void,
+  ) => {
+    setOrderConfirmationError('');
+    try {
+      const quote = await quoteRequest();
+      const estimatedDays = getAutomaticMarketOrderEstimatedDays({
+        ...quote,
+        sellerTransportWorkPoints: quote.sellerTransportWorkPoints * quantity,
+        buyerTransportWorkPoints: quote.buyerTransportWorkPoints * quantity,
+      });
+      const daysLabel = estimatedDays === MAX_AUTOMATIC_MARKET_ORDER_DAYS
+        ? `até ${MAX_AUTOMATIC_MARKET_ORDER_DAYS} dias`
+        : `${estimatedDays} ${estimatedDays === 1 ? 'dia' : 'dias'}`;
+      const message = estimatedDays === 0
+        ? `${offerLabel}\n\nEstimativa: a compra pode ser concluída hoje com os Work Points disponíveis. Se não for possível concluir tudo, a maior quantidade possível será adquirida agora e o restante será tentado no início dos próximos dias, por até ${MAX_AUTOMATIC_MARKET_ORDER_DAYS} dias. As unidades ainda não compradas não ficam reservadas. Iniciar?`
+        : `${offerLabel}\n\nEstimativa para concluir: ${daysLabel}, considerando os Work Points atuais dos dois Centros. A ordem tenta adquirir a maior quantidade possível agora e repete a tentativa no início de cada dia. As unidades ainda não compradas não ficam reservadas; se a oferta se esgotar ou a ordem atingir ${MAX_AUTOMATIC_MARKET_ORDER_DAYS} dias, ela será encerrada. Iniciar?`;
+      if (window.confirm(message)) startOrder();
+    } catch (error: unknown) {
+      setOrderConfirmationError(
+        error instanceof Error
+          ? error.message
+          : 'Não foi possível estimar o prazo da ordem automática.',
+      );
+    }
+  };
 
   useEffect(() => {
     const offersById = new Map(marketOffers.map((offer) => [offer.id, offer]));
@@ -364,6 +416,9 @@ export default function ExportImportPanel({
       )}
       {error && <p className="warehouse-error" role="alert">{error}</p>}
       {message && <p className="warehouse-success" role="status">{message}</p>}
+      {orderConfirmationError && (
+        <p className="warehouse-error" role="alert">{orderConfirmationError}</p>
+      )}
 
       <div className="market-offer-tabs" role="tablist" aria-label="Tipo de oferta">
         <button
@@ -385,6 +440,37 @@ export default function ExportImportPanel({
           Ofertas de compra
         </button>
       </div>
+
+      {isOwner && (data?.automaticOrders.length ?? 0) > 0 && (
+        <section className="market-offer-section" aria-label="Ordens automáticas em andamento">
+          <h2>Ordens automáticas em andamento</h2>
+          <div className="market-offer-list">
+            {data?.automaticOrders.map((order) => {
+              const product = PRODUCTS.find((item) => item.id === order.productId);
+              return (
+                <article className="market-offer-card" key={order.id}>
+                  <strong>{product?.name ?? order.productId}</strong>
+                  <span>
+                    {order.type === 'sale_offer' ? 'Compra automática' : 'Venda automática'} ·{' '}
+                    {number.format(order.remainingQuantity)} de {number.format(order.quantity)} unidade(s)
+                  </span>
+                  <small>
+                    Iniciada em {order.startedDay}; prazo até {order.expiresDay}.
+                  </small>
+                  <button
+                    type="button"
+                    className="accounting-view-button"
+                    disabled={isBusy}
+                    onClick={() => onCancelAutomaticOrder(order.id)}
+                  >
+                    Cancelar ordem
+                  </button>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {isOwner && activeTab === 'sales' && (
         <form
@@ -545,8 +631,8 @@ export default function ExportImportPanel({
             {isBusy ? 'Processando…' : 'Publicar oferta de compra'}
           </button>
           <small>
-            O vendedor atenderá a ordem manualmente, podendo aceitar uma quantidade parcial e definir
-            o preço por unidade. A ordem expira após dez anos de jogo.
+            Um vendedor pode aceitar uma quantidade parcial e definir o preço por unidade; a aceitação
+            inicia uma ordem automática de venda de até 120 dias. A oferta publicada expira após dez anos.
           </small>
         </form>
       )}
@@ -697,7 +783,12 @@ export default function ExportImportPanel({
                           isBusy ||
                           !validBuyQuantity
                         }
-                        onClick={() => onBuyOffer(offer.id, buyQuantity)}
+                        onClick={() => void confirmAutomaticOrder(
+                          `Comprar ${number.format(buyQuantity)} unidade(s) de ${product?.name ?? offer.productId}.`,
+                          () => onQuoteOffer(offer.id, 1),
+                          buyQuantity,
+                          () => onBuyOffer(offer.id, buyQuantity),
+                        )}
                       >
                         Comprar
                       </button>
@@ -846,9 +937,12 @@ export default function ExportImportPanel({
                           type="button"
                           className="accounting-view-button"
                           disabled={isBusy || !canFulfillOffer}
-                          onClick={() =>
-                            onFulfillBuyOffer(offer.id, fulfillQuantity, fulfillPrice)
-                          }
+                          onClick={() => void confirmAutomaticOrder(
+                            `Vender ${number.format(fulfillQuantity)} unidade(s) de ${product?.name ?? offer.productId} por C$ ${money.format(fulfillPrice)} cada.`,
+                            () => onQuoteBuyOffer(offer.id, 1, fulfillPrice),
+                            fulfillQuantity,
+                            () => onFulfillBuyOffer(offer.id, fulfillQuantity, fulfillPrice),
+                          )}
                         >
                           Atender oferta
                         </button>

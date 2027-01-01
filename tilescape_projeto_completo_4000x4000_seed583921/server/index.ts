@@ -333,6 +333,7 @@ import {
   getReservedMarketSpoilage,
   isMarketBuyOfferPriceWithinLimit,
   isMarketBuyOfferWorkPointsWithinLimit,
+  MAX_AUTOMATIC_MARKET_ORDER_DAYS,
   MAX_OPEN_MARKET_BUY_OFFERS_PER_CENTER,
   parseImportExportTariffs,
   planMarketStockReservation,
@@ -13055,6 +13056,7 @@ async function runDynamicShopPricing(): Promise<boolean> {
 }
 
 let marketOfferExpirationRetryAfter = 0;
+const automaticMarketOrderRetryAfter = new Map<string, number>();
 
 async function loadMarketSellableStocks(
   client: PoolClient,
@@ -13159,6 +13161,727 @@ async function expireExportImportOffers(worldTime: Date) {
        (SELECT COUNT(*) FROM expired_purchases) AS expired_purchases`,
     [worldTime],
   );
+  await pool.query(
+    `UPDATE export_import_automatic_orders automatic_order
+     SET status = CASE
+       WHEN automatic_order.expires_day <= ($1::timestamptz AT TIME ZONE 'UTC')::date
+         THEN 'expired'
+       ELSE 'cancelled'
+     END
+     WHERE automatic_order.status = 'open'
+       AND (
+         automatic_order.expires_day <= ($1::timestamptz AT TIME ZONE 'UTC')::date
+         OR (automatic_order.offer_id IS NOT NULL AND NOT EXISTS (
+           SELECT 1 FROM export_import_offers offer
+           WHERE offer.id = automatic_order.offer_id
+             AND offer.status = 'open' AND offer.remaining_quantity > 0
+             AND offer.expires_world_time > $1
+         ))
+         OR (automatic_order.buy_offer_id IS NOT NULL AND NOT EXISTS (
+           SELECT 1 FROM export_import_buy_offers offer
+           WHERE offer.id = automatic_order.buy_offer_id
+             AND offer.status = 'open' AND offer.remaining_quantity > 0
+             AND offer.expires_world_time > $1
+         ))
+       )`,
+    [worldTime],
+  );
+}
+
+async function attemptAutomaticMarketOrder(orderId: string, day: string) {
+  const retryAfter = automaticMarketOrderRetryAfter.get(orderId) ?? 0;
+  if (retryAfter > Date.now()) return;
+  automaticMarketOrderRetryAfter.delete(orderId);
+  const client = await pool.connect();
+  let tradeCompleted = false;
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
+    const { rows: orderRows } = await client.query<{
+      id: string;
+      order_type: 'sale_offer' | 'buy_offer';
+      offer_id: string | null;
+      buy_offer_id: string | null;
+      initiating_center_id: string;
+      seller_center_id: string;
+      buyer_center_id: string;
+      product_id: string;
+      unit_price: string;
+      remaining_quantity: number;
+      expires_day: string;
+      last_attempt_day: string | null;
+    }>(
+      `SELECT id, order_type, offer_id, buy_offer_id, initiating_center_id,
+              seller_center_id, buyer_center_id, product_id, unit_price::text,
+              remaining_quantity, to_char(expires_day, 'YYYY-MM-DD') AS expires_day,
+              to_char(last_attempt_day, 'YYYY-MM-DD') AS last_attempt_day
+       FROM export_import_automatic_orders
+       WHERE id = $1 AND status = 'open'
+       FOR UPDATE`,
+      [orderId],
+    );
+    const order = orderRows[0];
+    if (!order) {
+      await client.query('COMMIT');
+      return;
+    }
+    if (order.last_attempt_day === day) {
+      await client.query('COMMIT');
+      return;
+    }
+    if (order.expires_day <= day) {
+      await client.query(
+        `UPDATE export_import_automatic_orders SET status = 'expired' WHERE id = $1`,
+        [orderId],
+      );
+      await client.query('COMMIT');
+      return;
+    }
+
+    let listingRemaining: number;
+    let listingOpen: boolean;
+    let listingExpires: Date;
+    let maximumBuyerUnitPrice: number | null = null;
+    let maximumBuyerWorkPointsPerUnit: number | null = null;
+    if (order.order_type === 'sale_offer' && order.offer_id) {
+      const { rows } = await client.query<{
+        remaining_quantity: number;
+        status: string;
+        expires_world_time: Date;
+      }>(
+        `SELECT remaining_quantity, status, expires_world_time
+         FROM export_import_offers WHERE id = $1 FOR UPDATE`,
+        [order.offer_id],
+      );
+      if (!rows[0]) {
+        await client.query(
+          `UPDATE export_import_automatic_orders SET status = 'cancelled' WHERE id = $1`,
+          [orderId],
+        );
+        await client.query('COMMIT');
+        return;
+      }
+      listingRemaining = rows[0].remaining_quantity;
+      listingOpen = rows[0].status === 'open';
+      listingExpires = rows[0].expires_world_time;
+    } else if (order.order_type === 'buy_offer' && order.buy_offer_id) {
+      const { rows } = await client.query<{
+        remaining_quantity: number;
+        status: string;
+        expires_world_time: Date;
+        max_unit_price_including_taxes: string;
+        max_buyer_work_points_per_unit: string;
+      }>(
+        `SELECT remaining_quantity, status, expires_world_time,
+                max_unit_price_including_taxes::text,
+                max_buyer_work_points_per_unit::text
+         FROM export_import_buy_offers WHERE id = $1 FOR UPDATE`,
+        [order.buy_offer_id],
+      );
+      if (!rows[0]) {
+        await client.query(
+          `UPDATE export_import_automatic_orders SET status = 'cancelled' WHERE id = $1`,
+          [orderId],
+        );
+        await client.query('COMMIT');
+        return;
+      }
+      listingRemaining = rows[0].remaining_quantity;
+      listingOpen = rows[0].status === 'open';
+      listingExpires = rows[0].expires_world_time;
+      maximumBuyerUnitPrice = Number(rows[0].max_unit_price_including_taxes);
+      maximumBuyerWorkPointsPerUnit = Number(rows[0].max_buyer_work_points_per_unit);
+    } else {
+      throw new Error(`A ordem automática ${orderId} não referencia uma oferta válida.`);
+    }
+
+    if (!listingOpen || listingRemaining <= 0 || listingExpires <= new Date(`${day}T00:00:00Z`)) {
+      await client.query(
+        `UPDATE export_import_automatic_orders SET status = 'cancelled' WHERE id = $1`,
+        [orderId],
+      );
+      await client.query('COMMIT');
+      return;
+    }
+
+    const centerIds = [...new Set([order.seller_center_id, order.buyer_center_id])].sort();
+    const { rows: centers } = await client.query<{
+      id: string;
+      created_by: string;
+      building_type: ResidenceType;
+      building_number: number;
+      status: string;
+      active: boolean;
+      city_id: string | null;
+      tile_x: number;
+      tile_y: number;
+      work_hours_per_day: number;
+      import_export_tariffs: unknown;
+    }>(
+      `SELECT center.id, center.created_by, center.building_type,
+              center.building_number, center.status, center.active, center.city_id,
+              center.tile_x, center.tile_y, center.work_hours_per_day,
+              city.import_export_tariffs
+       FROM all_buildings center
+       LEFT JOIN city_assemblies city ON city.id = center.city_id
+       WHERE center.id = ANY($1::uuid[])
+       ORDER BY center.id
+       FOR UPDATE OF center`,
+      [centerIds],
+    );
+    const seller = centers.find((center) => center.id === order.seller_center_id);
+    const buyer = centers.find((center) => center.id === order.buyer_center_id);
+    if (
+      !seller || !buyer ||
+      seller.building_type !== 'export_import_center' ||
+      buyer.building_type !== 'export_import_center' ||
+      !seller.city_id || !buyer.city_id ||
+      seller.status !== 'completed' || !seller.active ||
+      buyer.status !== 'completed' || !buyer.active
+    ) {
+      await client.query(
+        `UPDATE export_import_automatic_orders
+         SET status = 'cancelled', last_attempt_day = $2::date
+         WHERE id = $1`,
+        [orderId, day],
+      );
+      await client.query('COMMIT');
+      return;
+    }
+    if (!canMarketOfferBePurchased(
+      seller.created_by === buyer.created_by,
+      seller.city_id,
+      buyer.city_id,
+    )) {
+      await client.query(
+        `UPDATE export_import_automatic_orders
+         SET status = 'cancelled', last_attempt_day = $2::date
+         WHERE id = $1`,
+        [orderId, day],
+      );
+      await client.query('COMMIT');
+      return;
+    }
+    const product = PRODUCTS.find((entry) => entry.id === order.product_id);
+    if (!product) throw new Error(`O produto ${order.product_id} da ordem automática não existe.`);
+    const sellerTariffs = parseImportExportTariffs(seller.import_export_tariffs);
+    const buyerTariffs = parseImportExportTariffs(buyer.import_export_tariffs);
+    if (!sellerTariffs || !buyerTariffs) {
+      throw new Error('As tarifas municipais de uma ordem automática são inválidas.');
+    }
+    const crossCity = seller.city_id !== buyer.city_id;
+    const exportTariffPercent = crossCity
+      ? sellerTariffs[order.product_id]?.exportPercent ?? 0
+      : 0;
+    const importTariffPercent = crossCity
+      ? buyerTariffs[order.product_id]?.importPercent ?? 0
+      : 0;
+
+    const remaining = Math.min(order.remaining_quantity, listingRemaining);
+    let sourceAllocations: {
+      buildingId: string;
+      type: ResidenceType;
+      x: number;
+      y: number;
+      quantity: number;
+    }[] = [];
+    if (order.order_type === 'buy_offer') {
+      const stocks = await loadMarketSellableStocks(
+        client,
+        seller.created_by,
+        seller.city_id,
+        order.product_id,
+        true,
+      );
+      sourceAllocations = stocks.map((stock) => ({
+        buildingId: stock.buildingId,
+        type: stock.type,
+        x: stock.x,
+        y: stock.y,
+        quantity: stock.availableQuantity,
+      }));
+    } else {
+      const { rows: reservations } = await client.query<{
+        source_building_id: string;
+        quantity: number;
+        building_type: ResidenceType;
+        tile_x: number;
+        tile_y: number;
+        city_id: string | null;
+        created_by: string;
+      }>(
+        `SELECT reservation.source_building_id, reservation.quantity,
+                source.building_type, source.tile_x, source.tile_y,
+                source.city_id, source.created_by
+         FROM export_import_offer_reservations reservation
+         JOIN all_buildings source ON source.id = reservation.source_building_id
+         WHERE reservation.offer_id = $1
+         ORDER BY source.id
+         FOR UPDATE OF reservation, source`,
+        [order.offer_id],
+      );
+      sourceAllocations = reservations
+        .filter((row) =>
+          row.created_by === seller.created_by &&
+          row.city_id === seller.city_id &&
+          row.building_type !== 'export_import_center',
+        )
+        .map((row) => ({
+          buildingId: row.source_building_id,
+          type: row.building_type,
+          x: row.tile_x,
+          y: row.tile_y,
+          quantity: row.quantity,
+        }));
+    }
+    const sourcePlan = sourceAllocations
+      .map((row) => ({
+        row,
+        distance: getBuildingDistance(
+          { type: row.type, x: row.x, y: row.y },
+          { type: 'export_import_center', x: seller.tile_x, y: seller.tile_y },
+        ),
+      }))
+      .sort((first, second) =>
+        first.distance - second.distance ||
+        first.row.buildingId.localeCompare(second.row.buildingId),
+      );
+    const sourceQuantity = sourcePlan.reduce((total, source) => total + source.row.quantity, 0);
+
+    const { rows: destinationRows } = await client.query<{
+      id: string;
+      building_type: ResidenceType;
+      building_number: number;
+      tile_x: number;
+      tile_y: number;
+    }>(
+      `SELECT id, building_type, building_number, tile_x, tile_y
+       FROM all_buildings
+       WHERE created_by = $1 AND city_id = $2
+         AND status = 'completed'
+         AND building_type IN ('warehouse', 'silo', 'galpao')
+       ORDER BY id
+       FOR UPDATE`,
+      [buyer.created_by, buyer.city_id],
+    );
+    const destinationIds = destinationRows.map((row) => row.id);
+    const destinationStock = new Map<string, Map<string, number>>();
+    for (const id of destinationIds) destinationStock.set(id, new Map());
+    const directIds = destinationRows
+      .filter((building) => isStorageBuilding(building.building_type))
+      .map((building) => building.id);
+    const extensionIds = destinationRows
+      .filter((building) => isWarehouseExtension(building.building_type))
+      .map((building) => building.id);
+    if (directIds.length > 0) {
+      const { rows } = await client.query<{
+        building_id: string;
+        product_id: string;
+        quantity: number;
+      }>(
+        `SELECT building_id, product_id, quantity
+         FROM warehouse_stock WHERE building_id = ANY($1::uuid[]) FOR UPDATE`,
+        [directIds],
+      );
+      for (const stock of rows) destinationStock.get(stock.building_id)?.set(stock.product_id, stock.quantity);
+    }
+    if (extensionIds.length > 0) {
+      const { rows } = await client.query<{
+        building_id: string;
+        product_id: string;
+        quantity: number;
+      }>(
+        `SELECT building_id, product_id, quantity
+         FROM building_input_stock WHERE building_id = ANY($1::uuid[]) FOR UPDATE`,
+        [extensionIds],
+      );
+      for (const stock of rows) destinationStock.get(stock.building_id)?.set(stock.product_id, stock.quantity);
+    }
+    const { rows: destinationSettings } = destinationIds.length > 0
+      ? await client.query<{ building_id: string; maximum_stock: number | null }>(
+          `SELECT building_id, maximum_stock
+           FROM warehouse_product_settings
+           WHERE building_id = ANY($1::uuid[]) AND product_id = $2`,
+          [destinationIds, order.product_id],
+        )
+      : { rows: [] as { building_id: string; maximum_stock: number | null }[] };
+    const maximumByDestination = new Map(
+      destinationSettings.map((setting) => [setting.building_id, setting.maximum_stock]),
+    );
+    const destinations = destinationRows.flatMap((destination) => {
+      if (!canStoreProduct(destination.building_type, order.product_id)) return [];
+      const definition = RESIDENCES[destination.building_type];
+      const stocks = destinationStock.get(destination.id) ?? new Map<string, number>();
+      const usedVolume = [...stocks].reduce((total, [storedProductId, stockQuantity]) => {
+        const storedProduct = PRODUCTS.find((entry) => entry.id === storedProductId);
+        return total + stockQuantity * (storedProduct?.volumeM3 ?? 0);
+      }, 0);
+      const physicalCapacity = Math.max(
+        0,
+        Math.floor(
+          ((definition.storageCapacityM3 ?? 0) - usedVolume) / product.volumeM3 + 1e-9,
+        ),
+      );
+      const maximum =
+        maximumByDestination.get(destination.id) ??
+        definition.inputCapacities?.[order.product_id] ??
+        null;
+      const productCapacity = maximum === null
+        ? Number.POSITIVE_INFINITY
+        : Math.max(0, maximum - (stocks.get(order.product_id) ?? 0));
+      const freeCapacity = Math.min(physicalCapacity, productCapacity);
+      if (freeCapacity <= 0) return [];
+      return [{
+        ...destination,
+        freeCapacity,
+        distance: getBuildingDistance(
+          { type: 'export_import_center', x: buyer.tile_x, y: buyer.tile_y },
+          { type: destination.building_type, x: destination.tile_x, y: destination.tile_y },
+        ),
+      }];
+    }).sort((first, second) =>
+      first.distance - second.distance || first.id.localeCompare(second.id),
+    );
+
+    const averageTechniques = await loadAverageWorkerTechniques(client, centerIds);
+    const { rows: workforceRows } = await client.query<{
+      center_id: string;
+      work_hours_per_day: number;
+      workers: number;
+      spent: string;
+    }>(
+      `SELECT center.id AS center_id, center.work_hours_per_day,
+              COALESCE((SELECT SUM(count) FROM job_assignments
+                        WHERE workplace_id = center.id), 0)::int AS workers,
+              COALESCE((SELECT spent FROM export_import_center_work_points
+                        WHERE center_id = center.id AND day = $2::date), 0)::text AS spent
+       FROM all_buildings center
+       WHERE center.id = ANY($1::uuid[])`,
+      [centerIds, day],
+    );
+    const budgets = new Map(workforceRows.map((workforce) => {
+      const generated = workforce.workers * getDailyWorkPoints(
+        workforce.work_hours_per_day,
+        RESIDENCE_STATS.health,
+        averageTechniques.get(workforce.center_id) ?? 10,
+      );
+      return [workforce.center_id, {
+        generated,
+        spent: Number(workforce.spent),
+        available: Math.max(0, generated - Number(workforce.spent)),
+      }];
+    }));
+    const sellerBudget = budgets.get(seller.id);
+    const buyerBudget = budgets.get(buyer.id);
+    if (!sellerBudget || !buyerBudget) throw new Error('O orçamento dos Centros não foi carregado.');
+    const centerDistance = getBuildingDistance(
+      { type: 'export_import_center', x: seller.tile_x, y: seller.tile_y },
+      { type: 'export_import_center', x: buyer.tile_x, y: buyer.tile_y },
+    );
+    const sourceWithdrawalsFor = (quantity: number) => {
+      let toShip = quantity;
+      const withdrawals: {
+        buildingId: string;
+        type: ResidenceType;
+        quantity: number;
+        distance: number;
+      }[] = [];
+      for (const source of sourcePlan) {
+        if (toShip <= 0) break;
+        const moved = Math.min(source.row.quantity, toShip);
+        withdrawals.push({
+          buildingId: source.row.buildingId,
+          type: source.row.type,
+          quantity: moved,
+          distance: source.distance,
+        });
+        toShip -= moved;
+      }
+      return toShip === 0 ? withdrawals : null;
+    };
+    const sellerTransportFor = (withdrawals: NonNullable<ReturnType<typeof sourceWithdrawalsFor>>) =>
+      withdrawals.reduce((total, source) =>
+        total + getMarketTransportWorkPoints(order.product_id, source.quantity, source.distance), 0);
+    const maxCapacity = destinations.reduce(
+      (largest, destination) => Math.max(largest, destination.freeCapacity),
+      0,
+    );
+    const maximumQuantity = Math.min(remaining, sourceQuantity, maxCapacity);
+    const buyerWalletRows = await client.query<{ balance: string }>(
+      `SELECT balance::text FROM player_wallets WHERE user_id = $1 FOR UPDATE`,
+      [buyer.created_by],
+    );
+    const buyerBalance = Number(buyerWalletRows.rows[0]?.balance ?? 0);
+    const orderPrice = Number(order.unit_price);
+    const canShipQuantity = (quantity: number) => {
+      const withdrawals = sourceWithdrawalsFor(quantity);
+      const destination = destinations.find((item) => item.freeCapacity >= quantity);
+      if (!withdrawals || !destination) return false;
+      const sellerWorkPoints = sellerTransportFor(withdrawals);
+      const buyerWorkPoints =
+        getMarketTransportWorkPoints(order.product_id, quantity, centerDistance) +
+        getMarketTransportWorkPoints(order.product_id, quantity, destination.distance);
+      if (
+        sellerBudget.spent + sellerWorkPoints > sellerBudget.generated + 1e-8 ||
+        buyerBudget.spent + buyerWorkPoints > buyerBudget.generated + 1e-8
+      ) return false;
+      if (
+        order.order_type === 'buy_offer' &&
+        !isMarketBuyOfferWorkPointsWithinLimit(
+          buyerWorkPoints,
+          quantity,
+          maximumBuyerWorkPointsPerUnit ?? 0,
+        )
+      ) return false;
+      const amounts = getMarketTradeAmounts({
+        quantity,
+        unitPrice: orderPrice,
+        exportTariffPercent,
+        importTariffPercent,
+        isCrossCity: crossCity,
+      });
+      if (
+        order.order_type === 'buy_offer' &&
+        !isMarketBuyOfferPriceWithinLimit(
+          amounts.buyerTotal,
+          quantity,
+          maximumBuyerUnitPrice ?? 0,
+        )
+      ) return false;
+      return buyerBalance + 1e-8 >= getMarketBuyerCashCost(
+        amounts,
+        seller.created_by === buyer.created_by,
+      );
+    };
+    let low = 0;
+    let high = maximumQuantity;
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      if (canShipQuantity(middle)) low = middle;
+      else high = middle - 1;
+    }
+    const quantity = low;
+    const withdrawals = quantity > 0 ? sourceWithdrawalsFor(quantity) : null;
+    const destination = quantity > 0
+      ? destinations.find((item) => item.freeCapacity >= quantity)
+      : undefined;
+    if (!quantity || !withdrawals || !destination) {
+      await client.query(
+        `UPDATE export_import_automatic_orders
+         SET last_attempt_day = $2::date
+         WHERE id = $1`,
+        [orderId, day],
+      );
+      await client.query('COMMIT');
+      return;
+    }
+
+    const sellerTransportWorkPoints = sellerTransportFor(withdrawals);
+    const buyerTransportWorkPoints =
+      getMarketTransportWorkPoints(order.product_id, quantity, centerDistance) +
+      getMarketTransportWorkPoints(order.product_id, quantity, destination.distance);
+    const amounts = getMarketTradeAmounts({
+      quantity,
+      unitPrice: orderPrice,
+      exportTariffPercent,
+      importTariffPercent,
+      isCrossCity: crossCity,
+    });
+    const buyerCashCost = getMarketBuyerCashCost(amounts, seller.created_by === buyer.created_by);
+    const { rowCount: buyerDebited } = await client.query(
+      `UPDATE player_wallets SET balance = balance - $2::numeric
+       WHERE user_id = $1 AND balance >= $2::numeric`,
+      [buyer.created_by, buyerCashCost],
+    );
+    if (buyerDebited !== 1) throw new Error(`Não foi possível debitar a compra da carteira ${buyer.created_by}.`);
+    if (seller.created_by !== buyer.created_by) {
+      const { rowCount } = await client.query(
+        `UPDATE player_wallets SET balance = balance + $2::numeric WHERE user_id = $1`,
+        [seller.created_by, amounts.sellerNet],
+      );
+      if (rowCount !== 1) throw new Error(`A carteira do vendedor ${seller.created_by} não foi encontrada.`);
+    }
+    const creditCityTariff = async (cityId: string, amount: number) => {
+      if (amount <= 0) return;
+      const { rows } = await client.query<{ account_id: string }>(
+        `UPDATE city_assemblies city
+         SET treasury_balance = city.treasury_balance + $2::numeric
+         FROM municipality_accounts account
+         WHERE city.id = $1 AND account.city_id = city.id
+         RETURNING account.account_id`,
+        [cityId, amount],
+      );
+      const accountId = rows[0]?.account_id;
+      if (!accountId) throw new Error(`A conta municipal da cidade ${cityId} não foi encontrada.`);
+      const { rowCount } = await client.query(
+        `UPDATE player_wallets SET balance = balance + $2::numeric WHERE user_id = $1`,
+        [accountId, amount],
+      );
+      if (rowCount !== 1) throw new Error(`A carteira municipal ${accountId} não foi encontrada.`);
+    };
+    if (crossCity) {
+      await creditCityTariff(seller.city_id, amounts.exportTariff);
+      await creditCityTariff(buyer.city_id, amounts.importTariff);
+    }
+    for (const withdrawal of withdrawals) {
+      const stockTable = isWarehouseExtension(withdrawal.type)
+        ? 'building_input_stock'
+        : 'warehouse_stock';
+      const { rowCount } = await client.query(
+        `UPDATE ${stockTable} SET quantity = quantity - $3
+         WHERE building_id = $1 AND product_id = $2 AND quantity >= $3`,
+        [withdrawal.buildingId, order.product_id, withdrawal.quantity],
+      );
+      if (rowCount !== 1) throw new Error(`O estoque reservado ${order.product_id} mudou durante a compra.`);
+      if (order.order_type === 'sale_offer') {
+        const { rowCount: deleted } = await client.query(
+          `DELETE FROM export_import_offer_reservations
+           WHERE offer_id = $1 AND source_building_id = $2 AND quantity = $3`,
+          [order.offer_id, withdrawal.buildingId, withdrawal.quantity],
+        );
+        const { rowCount: updated } = deleted === 0
+          ? await client.query(
+              `UPDATE export_import_offer_reservations SET quantity = quantity - $3
+               WHERE offer_id = $1 AND source_building_id = $2 AND quantity > $3`,
+              [order.offer_id, withdrawal.buildingId, withdrawal.quantity],
+            )
+          : { rowCount: 1 };
+        if (updated !== 1) throw new Error(`A reserva da oferta ${order.offer_id} foi alterada.`);
+      }
+    }
+    const destinationTable = isWarehouseExtension(destination.building_type)
+      ? 'building_input_stock'
+      : 'warehouse_stock';
+    await client.query(
+      `INSERT INTO ${destinationTable} (building_id, product_id, quantity)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (building_id, product_id) DO UPDATE
+       SET quantity = ${destinationTable}.quantity + EXCLUDED.quantity`,
+      [destination.id, order.product_id, quantity],
+    );
+    const listingAfterTrade = listingRemaining - quantity;
+    if (order.order_type === 'buy_offer' && order.buy_offer_id) {
+      await client.query(
+        `UPDATE export_import_buy_offers
+         SET remaining_quantity = remaining_quantity - $2,
+             status = CASE WHEN remaining_quantity - $2 = 0 THEN 'filled' ELSE 'open' END
+         WHERE id = $1`,
+        [order.buy_offer_id, quantity],
+      );
+      if (listingAfterTrade === 0) {
+        await client.query(
+          `UPDATE export_import_automatic_orders
+           SET status = 'cancelled'
+           WHERE buy_offer_id = $1 AND status = 'open' AND id <> $2`,
+          [order.buy_offer_id, orderId],
+        );
+      }
+    } else if (order.offer_id) {
+      await client.query(
+        `UPDATE export_import_offers
+         SET remaining_quantity = remaining_quantity - $2,
+             status = CASE WHEN remaining_quantity - $2 = 0 THEN 'filled' ELSE 'open' END
+         WHERE id = $1`,
+        [order.offer_id, quantity],
+      );
+      if (listingAfterTrade === 0) {
+        await client.query(
+          `UPDATE export_import_automatic_orders
+           SET status = 'cancelled'
+           WHERE offer_id = $1 AND status = 'open' AND id <> $2`,
+          [order.offer_id, orderId],
+        );
+      }
+    }
+    for (const [centerId, spent] of [
+      [seller.id, sellerTransportWorkPoints],
+      [buyer.id, buyerTransportWorkPoints],
+    ] as const) {
+      await client.query(
+        `INSERT INTO export_import_center_work_points (center_id, day, spent)
+         VALUES ($1, $2::date, $3)
+         ON CONFLICT (center_id, day) DO UPDATE
+         SET spent = export_import_center_work_points.spent + EXCLUDED.spent`,
+        [centerId, day, spent],
+      );
+    }
+    await client.query(
+      `INSERT INTO export_import_trades
+         (id, offer_id, buy_offer_id, seller_center_id, buyer_center_id,
+          seller_city_id, buyer_city_id, destination_building_id,
+          product_id, quantity, unit_price, export_tariff, import_tariff,
+          seller_transport_work_points, buyer_transport_work_points, game_day)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+      [
+        randomUUID(),
+        order.offer_id,
+        order.buy_offer_id,
+        seller.id,
+        buyer.id,
+        seller.city_id,
+        buyer.city_id,
+        destination.id,
+        order.product_id,
+        quantity,
+        orderPrice,
+        amounts.exportTariff,
+        amounts.importTariff,
+        sellerTransportWorkPoints,
+        buyerTransportWorkPoints,
+        day,
+      ],
+    );
+    const nextRemaining = order.remaining_quantity - quantity;
+    await client.query(
+      `UPDATE export_import_automatic_orders
+       SET remaining_quantity = $2,
+           status = CASE
+             WHEN $2 = 0 THEN 'filled'
+             WHEN $3 = 0 THEN 'cancelled'
+             ELSE 'open'
+           END,
+           last_attempt_day = $4::date
+       WHERE id = $1`,
+      [orderId, nextRemaining, listingAfterTrade, day],
+    );
+    await client.query('COMMIT');
+    tradeCompleted = true;
+    automaticMarketOrderRetryAfter.delete(orderId);
+  } catch (error: unknown) {
+    automaticMarketOrderRetryAfter.set(orderId, Date.now() + 60_000);
+    await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+      console.error('Não foi possível reverter a tentativa da ordem automática:', rollbackError);
+    });
+    throw error;
+  } finally {
+    client.release();
+  }
+  if (tradeCompleted) {
+    void publishCities().catch((error: unknown) => {
+      console.error('A negociação automática foi concluída, mas o mundo não foi atualizado:', error);
+    });
+  }
+}
+
+async function processAutomaticMarketOrders(day: string) {
+  const { rows } = await pool.query<{ id: string }>(
+    `SELECT id
+     FROM export_import_automatic_orders
+     WHERE status = 'open' AND remaining_quantity > 0
+       AND started_day <= $1::date AND expires_day > $1::date
+       AND (last_attempt_day IS NULL OR last_attempt_day < $1::date)
+     ORDER BY created_at, id
+     LIMIT 1000`,
+    [day],
+  );
+  for (const order of rows) {
+    try {
+      await attemptAutomaticMarketOrder(order.id, day);
+    } catch (error: unknown) {
+      automaticMarketOrderRetryAfter.set(order.id, Date.now() + 60_000);
+      console.error(`Não foi possível processar a ordem automática ${order.id}:`, error);
+    }
+  }
 }
 
 async function advanceClock() {
@@ -13190,6 +13913,11 @@ async function advanceClock() {
       marketOfferExpirationRetryAfter = Date.now() + 60_000;
       console.error('Não foi possível expirar as ofertas do mercado:', error);
     }
+  }
+  try {
+    await processAutomaticMarketOrders(clock.day);
+  } catch (error: unknown) {
+    console.error('Não foi possível processar as ordens automáticas do mercado:', error);
   }
   const currentYear = Number(clock.day.slice(0, 4));
   let residentQualificationChanged = false;
@@ -18269,6 +18997,10 @@ async function start() {
              ) OR EXISTS (
                SELECT 1 FROM export_import_buy_offers
                WHERE buyer_center_id = $1 AND status = 'open' AND remaining_quantity > 0
+             ) OR EXISTS (
+               SELECT 1 FROM export_import_automatic_orders
+               WHERE (seller_center_id = $1 OR buyer_center_id = $1)
+                 AND status = 'open' AND remaining_quantity > 0
              ) AS has_open_offers`,
             [selected.id],
           );
@@ -18338,6 +19070,29 @@ async function start() {
         const movingBuilding = buildings.find((building) => building.id === selected.id);
         if (!movingBuilding) throw new Error(`A construção ${selected.id} não pôde ser carregada.`);
         const definition = RESIDENCES[selected.building_type];
+        if (selected.building_type === 'export_import_center') {
+          const { rows: marketActivityRows } = await client.query<{
+            has_open_market_activity: boolean;
+          }>(
+            `SELECT EXISTS (
+               SELECT 1 FROM export_import_offers
+               WHERE seller_center_id = $1 AND status = 'open' AND remaining_quantity > 0
+             ) OR EXISTS (
+               SELECT 1 FROM export_import_buy_offers
+               WHERE buyer_center_id = $1 AND status = 'open' AND remaining_quantity > 0
+             ) OR EXISTS (
+               SELECT 1 FROM export_import_automatic_orders
+               WHERE (seller_center_id = $1 OR buyer_center_id = $1)
+                 AND status = 'open' AND remaining_quantity > 0
+             ) AS has_open_market_activity`,
+            [selected.id],
+          );
+          if (marketActivityRows[0]?.has_open_market_activity) {
+            await client.query('ROLLBACK');
+            response.status(409).json({ error: 'export_import_center_has_open_offers' });
+            return;
+          }
+        }
         const position = { x, y };
         const { rows: roadRows } = await client.query<{ tile_x: number; tile_y: number }>(
           'SELECT tile_x, tile_y FROM road_tiles',
@@ -20638,10 +21393,46 @@ async function start() {
             expiresWorldDate: offer.expires_world_date,
           };
         });
+        const { rows: automaticOrderRows } = isOwner
+          ? await client.query<{
+              id: string;
+              order_type: 'sale_offer' | 'buy_offer';
+              product_id: string;
+              quantity: number;
+              remaining_quantity: number;
+              started_day: string;
+              expires_day: string;
+            }>(
+              `SELECT id, order_type, product_id, quantity, remaining_quantity,
+                      to_char(started_day, 'YYYY-MM-DD') AS started_day,
+                      to_char(expires_day, 'YYYY-MM-DD') AS expires_day
+               FROM export_import_automatic_orders
+               WHERE initiating_center_id = $1 AND status = 'open'
+               ORDER BY created_at, id`,
+              [centerId],
+            )
+          : { rows: [] as {
+              id: string;
+              order_type: 'sale_offer' | 'buy_offer';
+              product_id: string;
+              quantity: number;
+              remaining_quantity: number;
+              started_day: string;
+              expires_day: string;
+            }[] };
         await client.query('COMMIT');
         response.json({
           offers,
           buyOffers,
+          automaticOrders: automaticOrderRows.map((order) => ({
+            id: order.id,
+            type: order.order_type,
+            productId: order.product_id,
+            quantity: order.quantity,
+            remainingQuantity: order.remaining_quantity,
+            startedDay: order.started_day,
+            expiresDay: order.expires_day,
+          })),
           ownedOpenBuyOfferCount: buyOfferCountRows[0]?.count ?? 0,
           availableStock,
           stockSources,
@@ -21051,6 +21842,340 @@ async function start() {
         console.error('Não foi possível cancelar a ordem de compra do mercado:', error);
         if (!response.headersSent) {
           response.status(503).json({ error: 'export_import_buy_offer_unavailable' });
+        }
+      });
+    },
+  );
+
+  const createAutomaticMarketOrder = (orderType: 'sale_offer' | 'buy_offer'): RequestHandler =>
+    (request, response) => {
+      const centerId = request.params.id;
+      const offerId = request.params.offerId;
+      const actorId = authenticatedUserIds.get(request);
+      const quantity = request.body?.quantity;
+      const unitPrice = request.body?.unitPrice;
+      if (
+        !residenceIdPattern.test(centerId) ||
+        !residenceIdPattern.test(offerId) ||
+        !actorId ||
+        !Number.isSafeInteger(quantity) ||
+        quantity <= 0 ||
+        quantity > 1_000_000 ||
+        (orderType === 'buy_offer' &&
+          (!isCurrencyAmount(unitPrice) ||
+            unitPrice < 0.01 ||
+            unitPrice > MAX_WAREHOUSE_PRICE))
+      ) {
+        response.status(400).json({ error: 'invalid_export_import_automatic_order' });
+        return;
+      }
+
+      void (async () => {
+        const client = await pool.connect();
+        let automaticOrderId: string;
+        let day: string;
+        try {
+          await client.query('BEGIN');
+          await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
+          const { rows: worldRows } = await client.query<{ day: string }>(
+            `SELECT to_char(world_time AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day
+             FROM world_state WHERE id = 1 FOR UPDATE`,
+          );
+          day = worldRows[0]?.day ?? '';
+          if (!day) throw new Error('O dia do relógio global não foi encontrado.');
+
+          let sellerCenterId: string;
+          let buyerCenterId: string;
+          let productId: string;
+          let acceptedUnitPrice: number;
+          let offerRemaining: number;
+          let offerStatus: string;
+          let maximumBuyerUnitPrice: number | null = null;
+          if (orderType === 'sale_offer') {
+            const { rows } = await client.query<{
+              seller_center_id: string;
+              product_id: string;
+              unit_price: string;
+              remaining_quantity: number;
+              status: string;
+            }>(
+              `SELECT seller_center_id, product_id, unit_price::text,
+                      remaining_quantity, status
+               FROM export_import_offers
+               WHERE id = $1 AND expires_world_time > (SELECT world_time FROM world_state WHERE id = 1)
+               FOR UPDATE`,
+              [offerId],
+            );
+            const offer = rows[0];
+            if (!offer) {
+              await client.query('ROLLBACK');
+              response.status(404).json({ error: 'export_import_offer_not_found' });
+              return;
+            }
+            sellerCenterId = offer.seller_center_id;
+            buyerCenterId = centerId;
+            productId = offer.product_id;
+            acceptedUnitPrice = Number(offer.unit_price);
+            offerRemaining = offer.remaining_quantity;
+            offerStatus = offer.status;
+          } else {
+            const { rows } = await client.query<{
+              buyer_center_id: string;
+              product_id: string;
+              remaining_quantity: number;
+              max_unit_price_including_taxes: string;
+              status: string;
+            }>(
+              `SELECT buyer_center_id, product_id, remaining_quantity,
+                      max_unit_price_including_taxes::text, status
+               FROM export_import_buy_offers
+               WHERE id = $1 AND expires_world_time > (SELECT world_time FROM world_state WHERE id = 1)
+               FOR UPDATE`,
+              [offerId],
+            );
+            const offer = rows[0];
+            if (!offer) {
+              await client.query('ROLLBACK');
+              response.status(404).json({ error: 'export_import_buy_offer_not_found' });
+              return;
+            }
+            sellerCenterId = centerId;
+            buyerCenterId = offer.buyer_center_id;
+            productId = offer.product_id;
+            acceptedUnitPrice = unitPrice as number;
+            offerRemaining = offer.remaining_quantity;
+            offerStatus = offer.status;
+            maximumBuyerUnitPrice = Number(offer.max_unit_price_including_taxes);
+          }
+          if (offerStatus !== 'open' || offerRemaining <= 0) {
+            await client.query('ROLLBACK');
+            response.status(409).json({ error: 'export_import_offer_not_open' });
+            return;
+          }
+          if (quantity > offerRemaining) {
+            await client.query('ROLLBACK');
+            response.status(409).json({
+              error: 'export_import_quantity_exceeded',
+              remainingQuantity: offerRemaining,
+            });
+            return;
+          }
+
+          const centerIds = [...new Set([sellerCenterId, buyerCenterId])].sort();
+          const { rows: centers } = await client.query<{
+            id: string;
+            created_by: string;
+            building_type: ResidenceType;
+            status: string;
+            active: boolean;
+            city_id: string | null;
+            import_export_tariffs: unknown;
+          }>(
+            `SELECT center.id, center.created_by, center.building_type,
+                    center.status, center.active, center.city_id,
+                    city.import_export_tariffs
+             FROM all_buildings center
+             LEFT JOIN city_assemblies city ON city.id = center.city_id
+             WHERE center.id = ANY($1::uuid[])
+             ORDER BY center.id
+             FOR UPDATE OF center`,
+            [centerIds],
+          );
+          const seller = centers.find((center) => center.id === sellerCenterId);
+          const buyer = centers.find((center) => center.id === buyerCenterId);
+          if (
+            !seller || !buyer ||
+            seller.building_type !== 'export_import_center' ||
+            buyer.building_type !== 'export_import_center' ||
+            !seller.city_id || !buyer.city_id
+          ) {
+            await client.query('ROLLBACK');
+            response.status(404).json({ error: 'export_import_center_not_found' });
+            return;
+          }
+          const initiatingCenter = orderType === 'sale_offer' ? buyer : seller;
+          if (initiatingCenter.created_by !== actorId) {
+            await client.query('ROLLBACK');
+            response.status(403).json({ error: 'export_import_center_not_owned' });
+            return;
+          }
+          if (
+            seller.status !== 'completed' || !seller.active ||
+            buyer.status !== 'completed' || !buyer.active
+          ) {
+            await client.query('ROLLBACK');
+            response.status(409).json({ error: 'export_import_center_inactive' });
+            return;
+          }
+          if (!canMarketOfferBePurchased(
+            seller.created_by === buyer.created_by,
+            seller.city_id,
+            buyer.city_id,
+          )) {
+            await client.query('ROLLBACK');
+            response.status(409).json({ error: 'export_import_self_trade' });
+            return;
+          }
+
+          if (orderType === 'buy_offer') {
+            const sellerTariffs = parseImportExportTariffs(seller.import_export_tariffs);
+            const buyerTariffs = parseImportExportTariffs(buyer.import_export_tariffs);
+            if (!sellerTariffs || !buyerTariffs) {
+              throw new Error('As tarifas municipais de uma ordem automática são inválidas.');
+            }
+            const crossCity = seller.city_id !== buyer.city_id;
+            const amounts = getMarketTradeAmounts({
+              quantity,
+              unitPrice: acceptedUnitPrice,
+              exportTariffPercent: crossCity
+                ? sellerTariffs[productId]?.exportPercent ?? 0
+                : 0,
+              importTariffPercent: crossCity
+                ? buyerTariffs[productId]?.importPercent ?? 0
+                : 0,
+              isCrossCity: crossCity,
+            });
+            if (!isMarketBuyOfferPriceWithinLimit(
+              amounts.buyerTotal,
+              quantity,
+              maximumBuyerUnitPrice ?? 0,
+            )) {
+              await client.query('ROLLBACK');
+              response.status(409).json({ error: 'export_import_buy_offer_price_limit' });
+              return;
+            }
+          }
+
+          automaticOrderId = randomUUID();
+          const { rowCount } = await client.query(
+            `INSERT INTO export_import_automatic_orders
+               (id, order_type, offer_id, buy_offer_id, initiating_center_id,
+                seller_center_id, buyer_center_id, product_id, unit_price,
+                quantity, remaining_quantity, started_day, expires_day)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10,
+                     $11::date, $11::date + $12::int)`,
+            [
+              automaticOrderId,
+              orderType,
+              orderType === 'sale_offer' ? offerId : null,
+              orderType === 'buy_offer' ? offerId : null,
+              initiatingCenter.id,
+              sellerCenterId,
+              buyerCenterId,
+              productId,
+              acceptedUnitPrice,
+              quantity,
+              day,
+              MAX_AUTOMATIC_MARKET_ORDER_DAYS,
+            ],
+          );
+          if (rowCount !== 1) throw new Error('A ordem automática não foi salva.');
+          await client.query('COMMIT');
+        } catch (error: unknown) {
+          await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+            console.error('Não foi possível reverter a criação da ordem automática:', rollbackError);
+          });
+          throw error;
+        } finally {
+          client.release();
+        }
+
+        await attemptAutomaticMarketOrder(automaticOrderId, day);
+        const { rows } = await pool.query<{
+          remaining_quantity: number;
+          status: string;
+          expires_day: string;
+        }>(
+          `SELECT remaining_quantity, status,
+                  to_char(expires_day, 'YYYY-MM-DD') AS expires_day
+           FROM export_import_automatic_orders WHERE id = $1`,
+          [automaticOrderId],
+        );
+        const result = rows[0];
+        response.status(201).json({
+          id: automaticOrderId,
+          quantity,
+          remainingQuantity: result?.remaining_quantity ?? quantity,
+          status: result?.status ?? 'open',
+          expiresDay: result?.expires_day ?? null,
+        });
+      })().catch((error: unknown) => {
+        console.error('Não foi possível iniciar a ordem automática do mercado:', error);
+        if (!response.headersSent) {
+          response.status(503).json({ error: 'export_import_automatic_order_unavailable' });
+        }
+      });
+    };
+
+  app.post(
+    '/api/residential-buildings/:id/export-import/offers/:offerId/buy',
+    requireAuth,
+    createAutomaticMarketOrder('sale_offer'),
+  );
+  app.post(
+    '/api/residential-buildings/:id/export-import/buy-offers/:offerId/fulfill',
+    requireAuth,
+    createAutomaticMarketOrder('buy_offer'),
+  );
+
+  app.delete(
+    '/api/residential-buildings/:id/export-import/automatic-orders/:orderId',
+    requireAuth,
+    (request, response) => {
+      const centerId = request.params.id;
+      const orderId = request.params.orderId;
+      const actorId = authenticatedUserIds.get(request);
+      if (
+        !residenceIdPattern.test(centerId) ||
+        !residenceIdPattern.test(orderId) ||
+        !actorId
+      ) {
+        response.status(400).json({ error: 'invalid_export_import_automatic_order' });
+        return;
+      }
+      void (async () => {
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
+          const { rows } = await client.query<{ status: string }>(
+            `SELECT automatic_order.status
+             FROM export_import_automatic_orders automatic_order
+             JOIN all_buildings center
+               ON center.id = automatic_order.initiating_center_id
+             WHERE automatic_order.id = $1 AND center.id = $2
+               AND center.created_by = $3
+             FOR UPDATE OF automatic_order`,
+            [orderId, centerId, actorId],
+          );
+          if (!rows[0]) {
+            await client.query('ROLLBACK');
+            response.status(404).json({ error: 'export_import_automatic_order_not_found' });
+            return;
+          }
+          if (rows[0].status !== 'open') {
+            await client.query('ROLLBACK');
+            response.status(409).json({ error: 'export_import_automatic_order_not_open' });
+            return;
+          }
+          await client.query(
+            `UPDATE export_import_automatic_orders SET status = 'cancelled' WHERE id = $1`,
+            [orderId],
+          );
+          await client.query('COMMIT');
+          response.json({ cancelled: true });
+        } catch (error: unknown) {
+          await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+            console.error('Não foi possível reverter o cancelamento da ordem automática:', rollbackError);
+          });
+          throw error;
+        } finally {
+          client.release();
+        }
+      })().catch((error: unknown) => {
+        console.error('Não foi possível cancelar a ordem automática do mercado:', error);
+        if (!response.headersSent) {
+          response.status(503).json({ error: 'export_import_automatic_order_unavailable' });
         }
       });
     },
@@ -21622,6 +22747,8 @@ async function start() {
               buyerTransportWorkPoints,
               sellerWorkPointsAvailable,
               buyerWorkPointsAvailable,
+              sellerWorkPointsDailyGenerated: sellerBudget.generated,
+              buyerWorkPointsDailyGenerated: buyerBudget.generated,
               destinationName,
             });
             return;
@@ -21837,14 +22964,9 @@ async function start() {
     handleExportImportPurchase(true),
   );
   app.post(
-    '/api/residential-buildings/:id/export-import/offers/:offerId/buy',
+    '/api/residential-buildings/:id/export-import/buy-offers/:offerId/quote',
     requireAuth,
-    handleExportImportPurchase(false),
-  );
-  app.post(
-    '/api/residential-buildings/:id/export-import/buy-offers/:offerId/fulfill',
-    requireAuth,
-    handleExportImportPurchase(false, true),
+    handleExportImportPurchase(true, true),
   );
 
   app.get('/api/residential-buildings/:id/warehouse', requireAuth, (request, response) => {

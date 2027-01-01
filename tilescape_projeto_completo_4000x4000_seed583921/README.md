@@ -1008,7 +1008,19 @@ quantidade escolhida) e estima os Work Points de transporte usando os depósitos
 mais próximos que reservariam o estoque. Esse custo de transporte é debitado do
 vendedor conforme as compras acontecem, não no momento da publicação. As ofertas
 do próprio jogador também aparecem em **Ofertas do mercado** e podem ser
-canceladas por ali; o servidor não permite que o vendedor compre a própria oferta.
+canceladas por ali. O vendedor pode comprar a própria oferta usando um Centro
+localizado em outra cidade, mas não pode comprá-la usando um Centro da mesma
+cidade.
+
+Ao publicar, o vendedor vê a tarifa de exportação estimada para uma compra entre
+cidades. Na lista do mercado, a cidade da oferta, a tarifa de importação e o
+total em dinheiro (produto mais importação) são exibidos para a quantidade
+selecionada. A estimativa de Work Points separa o custo do vendedor e o do
+comprador; tarifas e Work Points efetivos são calculados conforme as cidades e
+as condições da compra no momento em que ela é concluída. Ao comprar a própria
+oferta em outra cidade, sua carteira é debitada apenas pelo custo líquido das
+tarifas de exportação e importação, já que o valor do produto retorna à mesma
+conta.
 
 Uma compra só é concluída se houver um depósito do comprador com capacidade
 para receber toda a quantidade; o produto segue para o depósito elegível mais

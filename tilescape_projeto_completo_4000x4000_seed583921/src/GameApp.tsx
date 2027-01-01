@@ -30,6 +30,7 @@ import WarehouseTransferPanel from './components/WarehouseTransferPanel';
 import ExportImportPanel, {
   type ExportImportMarketData,
 } from './components/ExportImportPanel';
+import type { MarketPurchaseQuote } from './types/exportImportMarket';
 import DemolitionPanel, {
   type DemolitionItem,
   type DemolitionItemId,
@@ -553,7 +554,7 @@ async function cityRequest<T>(
         } else if (body.error === 'export_import_quantity_exceeded') {
           error = 'A quantidade solicitada excede o que resta na oferta.';
         } else if (body.error === 'export_import_self_trade') {
-          error = 'Você não pode comprar uma oferta do seu próprio Centro.';
+          error = 'Você só pode comprar sua própria oferta usando um Centro de outra cidade.';
         } else if (body.error === 'export_import_destination_capacity') {
           error = 'Nenhum depósito concluído da cidade tem espaço para receber toda a compra.';
         } else if (body.error === 'export_import_work_points_insufficient') {
@@ -3053,6 +3054,17 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
     }
   };
 
+  const quoteExportImportOffer = useCallback(
+    async (offerId: string, quantity: number): Promise<MarketPurchaseQuote> => {
+      if (!selectedResidenceKey) throw new Error('Nenhum Centro de Exportação e Importação está selecionado.');
+      return cityRequest<MarketPurchaseQuote>(
+        `/api/residential-buildings/${selectedResidenceKey}/export-import/offers/${offerId}/quote`,
+        { method: 'POST', body: JSON.stringify({ quantity }) },
+      );
+    },
+    [selectedResidenceKey],
+  );
+
   const buyExportImportOffer = async (offerId: string, quantity: number) => {
     if (!selectedResidenceKey) return;
     setExportImportBusy(true);
@@ -3062,13 +3074,14 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
       const result = await cityRequest<{
         quantity: number;
         buyerTotal: number;
+        buyerCashCost: number;
         destinationName: string;
       }>(`/api/residential-buildings/${selectedResidenceKey}/export-import/offers/${offerId}/buy`, {
         method: 'POST',
         body: JSON.stringify({ quantity }),
       });
       setExportImportMessage(
-        `Compra concluída: ${result.quantity} unidade(s) entregues em ${result.destinationName}; total C$ ${result.buyerTotal.toFixed(2)}.`,
+        `Compra concluída: ${result.quantity} unidade(s) entregues em ${result.destinationName}; débito da sua carteira C$ ${result.buyerCashCost.toFixed(2)}.`,
       );
       await refreshExportImportMarket(selectedResidenceKey, exportImportProductId);
       await refreshLocalResources();
@@ -5178,6 +5191,7 @@ export default function GameApp({ user, onSignOut, signOutError }: GameAppProps)
               message={exportImportMessage}
               onFilterChange={setExportImportProductId}
               onCreateOffer={(offer) => void createExportImportOffer(offer)}
+              onQuoteOffer={quoteExportImportOffer}
               onCancelOffer={(sellerCenterId, offerId) =>
                 void cancelExportImportOffer(sellerCenterId, offerId)
               }

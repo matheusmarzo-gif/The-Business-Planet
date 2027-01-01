@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  canMarketOfferBePurchased,
+  getMarketBuyerCashCost,
   getMarketOfferTransportWorkPoints,
   getMarketTradeAmounts,
   getMarketTransportWorkPoints,
@@ -106,4 +108,22 @@ test('cross-city tariffs are charged to the buyer and deducted from the seller',
     }).buyerTotal,
     125,
   );
+});
+
+test('buying your own offer charges only the net cash lost to tariffs', () => {
+  const amounts = getMarketTradeAmounts({
+    quantity: 10,
+    unitPrice: 12.5,
+    exportTariffPercent: 10,
+    importTariffPercent: 20,
+    isCrossCity: true,
+  });
+  assert.equal(getMarketBuyerCashCost(amounts, true), 37.5);
+  assert.equal(getMarketBuyerCashCost(amounts, false), 150);
+});
+
+test('a player can buy their own offer only from another city', () => {
+  assert.equal(canMarketOfferBePurchased(true, 'city-a', 'city-a'), false);
+  assert.equal(canMarketOfferBePurchased(true, 'city-a', 'city-b'), true);
+  assert.equal(canMarketOfferBePurchased(false, 'city-a', 'city-a'), true);
 });

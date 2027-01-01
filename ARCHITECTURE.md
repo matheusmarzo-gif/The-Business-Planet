@@ -1990,6 +1990,12 @@ de sucesso.
   depósito e o custo unitário estimado do produto, permitindo exibir antes da
   publicação uma estimativa de transporte baseada no plano de reserva por
   proximidade; essa estimativa não é debitada até ocorrer a venda.
+  A rota de orçamento de compra reaproveita as validações de destino e Work
+  Points, mas reverte a transação sem efetuar débitos ou movimentar estoque. Um
+  jogador só pode comprar a própria oferta por um Centro de outra cidade.
+  Nessa autocompra, o débito líquido da carteira é apenas a soma das tarifas
+  de exportação e importação; o preço da mercadoria não é debitado e creditado
+  de volta à mesma conta.
   Tarifas só incidem entre cidades: exportação é descontada do vendedor,
   importação é acrescida ao pagamento do comprador, e ambas são creditadas às
   tesourarias municipais. O Work Point diário de cada Centro deriva dos

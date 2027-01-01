@@ -33,6 +33,26 @@ export interface MarketTradeAmounts {
   sellerNet: number;
 }
 
+export interface MarketPurchaseQuote extends MarketTradeAmounts {
+  quantity: number;
+  buyerCashCost: number;
+  exportTariffPercent: number;
+  importTariffPercent: number;
+  sellerTransportWorkPoints: number;
+  buyerTransportWorkPoints: number;
+  sellerWorkPointsAvailable: number;
+  buyerWorkPointsAvailable: number;
+  destinationName: string;
+}
+
+export function canMarketOfferBePurchased(
+  isSellerAlsoBuyer: boolean,
+  sellerCityId: string,
+  buyerCityId: string,
+): boolean {
+  return !isSellerAlsoBuyer || sellerCityId !== buyerCityId;
+}
+
 export function getReservedMarketSpoilage(
   stockQuantity: number,
   reservedQuantity: number,
@@ -175,4 +195,13 @@ export function getMarketTradeAmounts(input: {
     buyerTotal: roundCurrency(subtotal + importTariff),
     sellerNet: roundCurrency(subtotal - exportTariff),
   };
+}
+
+export function getMarketBuyerCashCost(
+  amounts: MarketTradeAmounts,
+  isSellerAlsoBuyer: boolean,
+): number {
+  return isSellerAlsoBuyer
+    ? roundCurrency(amounts.buyerTotal - amounts.sellerNet)
+    : amounts.buyerTotal;
 }

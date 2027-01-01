@@ -1,9 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
-import { isCurrencyAmount, roundCurrency } from '../types/currency';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  canMarketOfferBePurchased,
   getMarketOfferTransportWorkPoints,
+  getMarketTradeAmounts,
+  type MarketPurchaseQuote,
   type MarketStorageStock,
 } from '../types/exportImportMarket';
+import { isCurrencyAmount, roundCurrency } from '../types/currency';
 import type { ResidentialBuilding } from '../types/residence';
 import { PRODUCTS } from '../types/product';
 import { MAX_WAREHOUSE_PRICE } from '../types/warehouse';
@@ -25,6 +28,7 @@ export interface ExportImportMarketData {
   availableStock: { productId: string; quantity: number }[];
   stockSources: { productId: string; sources: MarketStorageStock[] }[];
   estimatedUnitCosts: { productId: string; unitCost: number | null }[];
+  exportTariffs: { productId: string; percent: number }[];
   workPoints: { available: number; generated: number; spent: number };
 }
 
@@ -40,6 +44,7 @@ interface ExportImportPanelProps {
   message: string;
   onFilterChange: (productId: string) => void;
   onCreateOffer: (offer: { productId: string; quantity: number; unitPrice: number }) => void;
+  onQuoteOffer: (offerId: string, quantity: number) => Promise<MarketPurchaseQuote>;
   onCancelOffer: (sellerCenterId: string, offerId: string) => void;
   onBuyOffer: (offerId: string, quantity: number) => void;
   onClose: () => void;
@@ -47,6 +52,37 @@ interface ExportImportPanelProps {
 
 const number = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
 const money = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+interface OfferQuoteRequest {
+  offerId: string;
+  quantity: number;
+  requestKey: string;
+}
+
+interface OfferQuoteState {
+  requestKey: string;
+  status: 'loading' | 'ready' | 'error';
+  quote: MarketPurchaseQuote | null;
+  error: string | null;
+}
+
+function getOfferQuoteRequestKey(
+  offer: ExportImportOffer,
+  quantity: number,
+  buyerCenter: ResidentialBuilding,
+): string {
+  return JSON.stringify([
+    buyerCenter.id,
+    buyerCenter.x,
+    buyerCenter.y,
+    offer.id,
+    quantity,
+    offer.unitPrice,
+    offer.remainingQuantity,
+    offer.sellerCityId,
+    offer.importTariffPercent,
+  ]);
+}
 
 export default function ExportImportPanel({
   building,
@@ -60,6 +96,7 @@ export default function ExportImportPanel({
   message,
   onFilterChange,
   onCreateOffer,
+  onQuoteOffer,
   onCancelOffer,
   onBuyOffer,
   onClose,
@@ -76,10 +113,16 @@ export default function ExportImportPanel({
     () => new Map((data?.estimatedUnitCosts ?? []).map((item) => [item.productId, item.unitCost])),
     [data?.estimatedUnitCosts],
   );
+  const exportTariffs = useMemo(
+    () => new Map((data?.exportTariffs ?? []).map((item) => [item.productId, item.percent])),
+    [data?.exportTariffs],
+  );
   const [newProductId, setNewProductId] = useState('');
   const [quantity, setQuantity] = useState('1');
   const [unitPrice, setUnitPrice] = useState('1');
   const [purchaseQuantities, setPurchaseQuantities] = useState<Record<string, string>>({});
+  const [offerQuotes, setOfferQuotes] = useState<Record<string, OfferQuoteState>>({});
+  const offerQuotesRef = useRef(offerQuotes);
   const [search, setSearch] = useState('');
   const selectedQuantity = Number(quantity);
   const parsedPrice = Number(unitPrice);
@@ -98,9 +141,22 @@ export default function ExportImportPanel({
         )
       : null;
   const estimatedUnitCost = estimatedUnitCosts.get(newProductId) ?? null;
+  const exportTariffPercent = exportTariffs.get(newProductId) ?? 0;
   const estimatedTotalProductCost =
     estimatedUnitCost !== null && hasValidSelectedQuantity
       ? roundCurrency(estimatedUnitCost * selectedQuantity)
+      : null;
+  const estimatedExportTariff =
+    hasValidSelectedQuantity &&
+    isCurrencyAmount(parsedPrice) &&
+    parsedPrice >= 0.01
+      ? getMarketTradeAmounts({
+          quantity: selectedQuantity,
+          unitPrice: parsedPrice,
+          exportTariffPercent,
+          importTariffPercent: 0,
+          isCrossCity: true,
+        }).exportTariff
       : null;
   const canCreate =
     isOwner &&
@@ -116,10 +172,119 @@ export default function ExportImportPanel({
   });
   const chosenProduct = PRODUCTS.find((product) => product.id === newProductId);
   const marketOffers = data?.offers ?? [];
+  const quoteRequests = useMemo(
+    () =>
+      isOwner
+        ? marketOffers.flatMap((offer) => {
+            const requestedQuantity = Number(purchaseQuantities[offer.id] ?? '1');
+            if (
+              !Number.isSafeInteger(requestedQuantity) ||
+              requestedQuantity <= 0 ||
+              requestedQuantity > offer.remainingQuantity ||
+              !canMarketOfferBePurchased(
+                offer.isOwnOffer,
+                offer.sellerCityId,
+                building.cityId,
+              )
+            ) {
+              return [];
+            }
+            return [{
+              offerId: offer.id,
+              quantity: requestedQuantity,
+              requestKey: getOfferQuoteRequestKey(offer, requestedQuantity, building),
+            }];
+          })
+        : [],
+    [building, isOwner, marketOffers, purchaseQuantities],
+  );
+  const quoteRequestPayload = JSON.stringify(quoteRequests);
 
   useEffect(() => {
-    setPurchaseQuantities({});
-  }, [data?.offers]);
+    const offersById = new Map(marketOffers.map((offer) => [offer.id, offer]));
+    setPurchaseQuantities((current) => {
+      let changed = false;
+      const next: Record<string, string> = {};
+      for (const [offerId, value] of Object.entries(current)) {
+        const offer = offersById.get(offerId);
+        if (!offer) {
+          changed = true;
+          continue;
+        }
+        const parsed = Number(value);
+        const nextValue =
+          Number.isSafeInteger(parsed) && parsed > 0 && parsed <= offer.remainingQuantity
+            ? value
+            : '1';
+        if (nextValue !== value) changed = true;
+        next[offerId] = nextValue;
+      }
+      return changed ? next : current;
+    });
+  }, [marketOffers]);
+
+  useEffect(() => {
+    const requests = JSON.parse(quoteRequestPayload) as OfferQuoteRequest[];
+    const missingQuotes = requests.filter(
+      (request) => offerQuotesRef.current[request.offerId]?.requestKey !== request.requestKey,
+    );
+    if (missingQuotes.length === 0) return;
+
+    let isCurrent = true;
+    const timer = window.setTimeout(() => {
+      const nextQuotes = { ...offerQuotesRef.current };
+      for (const request of missingQuotes) {
+        nextQuotes[request.offerId] = {
+          requestKey: request.requestKey,
+          status: 'loading',
+          quote: null,
+          error: null,
+        };
+      }
+      offerQuotesRef.current = nextQuotes;
+      setOfferQuotes(nextQuotes);
+
+      for (const request of missingQuotes) {
+        void onQuoteOffer(request.offerId, request.quantity)
+          .then((quote) => {
+            if (!isCurrent || offerQuotesRef.current[request.offerId]?.requestKey !== request.requestKey) {
+              return;
+            }
+            const updatedQuotes = {
+              ...offerQuotesRef.current,
+              [request.offerId]: {
+                requestKey: request.requestKey,
+                status: 'ready' as const,
+                quote,
+                error: null,
+              },
+            };
+            offerQuotesRef.current = updatedQuotes;
+            setOfferQuotes(updatedQuotes);
+          })
+          .catch((error: unknown) => {
+            if (!isCurrent || offerQuotesRef.current[request.offerId]?.requestKey !== request.requestKey) {
+              return;
+            }
+            const updatedQuotes = {
+              ...offerQuotesRef.current,
+              [request.offerId]: {
+                requestKey: request.requestKey,
+                status: 'error' as const,
+                quote: null,
+                error: error instanceof Error ? error.message : 'Falha ao estimar os custos da compra.',
+              },
+            };
+            offerQuotesRef.current = updatedQuotes;
+            setOfferQuotes(updatedQuotes);
+          });
+      }
+    }, 250);
+    return () => {
+      isCurrent = false;
+      window.clearTimeout(timer);
+    };
+  }, [onQuoteOffer, quoteRequestPayload]);
 
   return (
     <section className="warehouse-panel market-panel" aria-label="Centro de Exportação e Importação">
@@ -209,6 +374,12 @@ export default function ExportImportPanel({
                   ` · Total estimado: C$ ${money.format(estimatedTotalProductCost)}`}
               </small>
               <small>
+                Tarifa de exportação estimada para venda entre cidades:{' '}
+                {estimatedExportTariff === null
+                  ? 'informe uma quantidade e um preço válidos'
+                  : `C$ ${money.format(estimatedExportTariff)} (${number.format(exportTariffPercent)}%)`}
+              </small>
+              <small>
                 Transporte estimado para a quantidade atual:{' '}
                 {estimatedTransportWorkPoints === null
                   ? 'indisponível para essa quantidade'
@@ -256,21 +427,85 @@ export default function ExportImportPanel({
               const product = PRODUCTS.find((item) => item.id === offer.productId);
               const buyQuantity = Number(purchaseQuantities[offer.id] ?? '1');
               const importFee = offer.importTariffPercent;
+              const canBuyOffer = canMarketOfferBePurchased(
+                offer.isOwnOffer,
+                offer.sellerCityId,
+                building.cityId,
+              );
+              const validBuyQuantity =
+                Number.isSafeInteger(buyQuantity) &&
+                buyQuantity > 0 &&
+                buyQuantity <= offer.remainingQuantity;
+              const tradeAmounts = validBuyQuantity
+                ? getMarketTradeAmounts({
+                    quantity: buyQuantity,
+                    unitPrice: offer.unitPrice,
+                    exportTariffPercent: 0,
+                    importTariffPercent: importFee,
+                    isCrossCity: offer.sellerCityId !== building.cityId,
+                  })
+                : null;
+              const quoteRequestKey = getOfferQuoteRequestKey(offer, buyQuantity, building);
+              const quoteState = offerQuotes[offer.id];
+              const quote =
+                quoteState?.requestKey === quoteRequestKey && quoteState.status === 'ready'
+                  ? quoteState.quote
+                  : null;
+              const displayedImportFee = quote?.importTariffPercent ?? importFee;
+              const displayedTradeAmounts = quote ?? tradeAmounts;
               return (
                 <article className="market-offer-card" key={offer.id}>
                   <strong>{product?.name ?? offer.productId}</strong>
                   {offer.isOwnOffer && (
-                    <>
-                      <span>Sua oferta</span>
-                      <small>O vendedor não pode comprar a própria oferta.</small>
-                    </>
+                    <span>Sua oferta</span>
                   )}
                   <span>
                     {number.format(offer.remainingQuantity)} disponíveis · C$ {money.format(offer.unitPrice)} / unidade
                   </span>
-                  <span>Vendedor: {offer.sellerCityName}</span>
-                  {importFee > 0 && (
-                    <small>Tarifa de importação vigente: {number.format(importFee)}% (entre cidades).</small>
+                  <span>Cidade da oferta: {offer.sellerCityName}</span>
+                  {displayedTradeAmounts && (
+                    <small>
+                      Produto: C$ {money.format(displayedTradeAmounts.subtotal)} · Tarifa de importação
+                      ({number.format(displayedImportFee)}%): C$ {money.format(displayedTradeAmounts.importTariff)} ·
+                      {' '}Total produto + importação: C$ {money.format(displayedTradeAmounts.buyerTotal)}
+                    </small>
+                  )}
+                  {quote && (
+                    <>
+                      <small>
+                        Work Points: vendedor {number.format(quote.sellerTransportWorkPoints)} ·
+                        {' '}comprador {number.format(quote.buyerTransportWorkPoints)} ·
+                        {' '}total {number.format(quote.sellerTransportWorkPoints + quote.buyerTransportWorkPoints)}
+                      </small>
+                      {offer.isOwnOffer && (
+                        <small>
+                          Débito líquido da sua carteira, incluindo as tarifas: C$ {money.format(quote.buyerCashCost)}.
+                        </small>
+                      )}
+                      {quote.exportTariff > 0 && (
+                        <small>
+                          Tarifa de exportação paga pelo vendedor
+                          ({number.format(quote.exportTariffPercent)}%): C$ {money.format(quote.exportTariff)}.
+                        </small>
+                      )}
+                      {quote.sellerTransportWorkPoints > quote.sellerWorkPointsAvailable && (
+                        <small>O Centro vendedor não tem Work Points suficientes para esta compra.</small>
+                      )}
+                      {quote.buyerTransportWorkPoints > quote.buyerWorkPointsAvailable && (
+                        <small>Seu Centro não tem Work Points suficientes para esta compra.</small>
+                      )}
+                    </>
+                  )}
+                  {isOwner && canBuyOffer && quoteState?.requestKey === quoteRequestKey &&
+                    quoteState.status === 'loading' && (
+                      <small role="status">Calculando os Work Points para esta quantidade…</small>
+                    )}
+                  {isOwner && canBuyOffer && quoteState?.requestKey === quoteRequestKey &&
+                    quoteState.status === 'error' && (
+                      <small role="alert">Não foi possível estimar os custos da compra: {quoteState.error}</small>
+                    )}
+                  {offer.isOwnOffer && !canBuyOffer && (
+                    <small>Para comprar sua própria oferta, use um Centro seu em outra cidade.</small>
                   )}
                   {offer.isOwnOffer && (
                     <button
@@ -282,7 +517,7 @@ export default function ExportImportPanel({
                       Cancelar oferta
                     </button>
                   )}
-                  {isOwner && !offer.isOwnOffer && (
+                  {isOwner && canBuyOffer && (
                     <div className="market-buy-controls">
                       <label>
                         Quantidade
@@ -303,9 +538,7 @@ export default function ExportImportPanel({
                         className="accounting-view-button"
                         disabled={
                           isBusy ||
-                          !Number.isSafeInteger(buyQuantity) ||
-                          buyQuantity <= 0 ||
-                          buyQuantity > offer.remainingQuantity
+                          !validBuyQuantity
                         }
                         onClick={() => onBuyOffer(offer.id, buyQuantity)}
                       >

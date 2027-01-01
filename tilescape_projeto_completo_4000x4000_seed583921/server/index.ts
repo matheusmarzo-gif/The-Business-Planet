@@ -324,6 +324,8 @@ import {
   type ConstructionMaterialRefundStorage,
 } from '../src/types/logistics.js';
 import {
+  canMarketOfferBePurchased,
+  getMarketBuyerCashCost,
   getMarketTradeAmounts,
   getMarketTransportWorkPoints,
   getReservedMarketSpoilage,
@@ -20417,7 +20419,19 @@ async function start() {
           };
         });
         await client.query('COMMIT');
-        response.json({ offers, availableStock, stockSources, estimatedUnitCosts, workPoints });
+        response.json({
+          offers,
+          availableStock,
+          stockSources,
+          estimatedUnitCosts,
+          exportTariffs: isOwner
+            ? PRODUCTS.map((product) => ({
+                productId: product.id,
+                percent: tariffs[product.id]?.exportPercent ?? 0,
+              }))
+            : [],
+          workPoints,
+        });
       } catch (error: unknown) {
         await client.query('ROLLBACK').catch((rollbackError: unknown) => {
           console.error('Não foi possível reverter a consulta do mercado:', rollbackError);
@@ -20679,9 +20693,7 @@ async function start() {
     },
   );
 
-  app.post(
-    '/api/residential-buildings/:id/export-import/offers/:offerId/buy',
-    requireAuth,
+  const handleExportImportPurchase = (previewOnly: boolean): RequestHandler =>
     (request, response) => {
       const buyerCenterId = request.params.id;
       const offerId = request.params.offerId;
@@ -20700,8 +20712,14 @@ async function start() {
       void (async () => {
         const client = await pool.connect();
         try {
-          await client.query('BEGIN');
-          await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
+          await client.query(
+            previewOnly
+              ? 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY'
+              : 'BEGIN',
+          );
+          if (!previewOnly) {
+            await client.query('SELECT pg_advisory_xact_lock($1)', [583921303]);
+          }
           const { rows: offerRows } = await client.query<{
             seller_center_id: string;
             product_id: string;
@@ -20711,7 +20729,7 @@ async function start() {
           }>(
             `SELECT seller_center_id, product_id, unit_price::text,
                     remaining_quantity, status
-             FROM export_import_offers WHERE id = $1 FOR UPDATE`,
+             FROM export_import_offers WHERE id = $1 ${previewOnly ? '' : 'FOR UPDATE'}`,
             [offerId],
           );
           const offer = offerRows[0];
@@ -20758,7 +20776,7 @@ async function start() {
              LEFT JOIN city_assemblies city ON city.id = center.city_id
              WHERE center.id = ANY($1::uuid[])
              ORDER BY center.id
-             FOR UPDATE OF center`,
+             ${previewOnly ? '' : 'FOR UPDATE OF center'}`,
             [centerIds],
           );
           const buyer = centerRows.find((center) => center.id === buyerCenterId);
@@ -20792,7 +20810,13 @@ async function start() {
             response.status(409).json({ error: 'export_import_center_inactive' });
             return;
           }
-          if (seller.created_by === actorId) {
+          if (
+            !canMarketOfferBePurchased(
+              seller.created_by === actorId,
+              seller.city_id,
+              buyer.city_id,
+            )
+          ) {
             await client.query('ROLLBACK');
             response.status(409).json({ error: 'export_import_self_trade' });
             return;
@@ -20805,17 +20829,25 @@ async function start() {
             throw new Error('As tarifas municipais atuais da compra são inválidas.');
           }
           const crossCity = seller.city_id !== buyer.city_id;
+          const exportTariffPercent = crossCity
+            ? sellerTariffs[offer.product_id]?.exportPercent ?? 0
+            : 0;
+          const importTariffPercent = crossCity
+            ? buyerTariffs[offer.product_id]?.importPercent ?? 0
+            : 0;
           const amounts = getMarketTradeAmounts({
             quantity,
             unitPrice: Number(offer.unit_price),
-            exportTariffPercent: sellerTariffs[offer.product_id]?.exportPercent ?? 0,
-            importTariffPercent: buyerTariffs[offer.product_id]?.importPercent ?? 0,
+            exportTariffPercent,
+            importTariffPercent,
             isCrossCity: crossCity,
           });
+          const isOwnOffer = seller.created_by === actorId;
+          const buyerCashCost = getMarketBuyerCashCost(amounts, isOwnOffer);
 
           const { rows: worldRows } = await client.query<{ day: string }>(
             `SELECT to_char(world_time AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day
-             FROM world_state WHERE id = 1 FOR UPDATE`,
+             FROM world_state WHERE id = 1 ${previewOnly ? '' : 'FOR UPDATE'}`,
           );
           const day = worldRows[0]?.day;
           if (!day) throw new Error('O dia do relógio global não foi encontrado.');
@@ -20835,7 +20867,7 @@ async function start() {
              FROM export_import_offer_reservations reservation
              JOIN all_buildings source ON source.id = reservation.source_building_id
              WHERE reservation.offer_id = $1
-             FOR UPDATE OF reservation, source`,
+            ${previewOnly ? '' : 'FOR UPDATE OF reservation, source'}`,
             [offerId],
           );
           const reservedQuantity = reservationRows.reduce((sum, row) => sum + row.quantity, 0);
@@ -20909,7 +20941,7 @@ async function start() {
                AND status = 'completed'
                AND building_type IN ('warehouse', 'silo', 'galpao')
              ORDER BY id
-             FOR UPDATE`,
+             ${previewOnly ? '' : 'FOR UPDATE'}`,
             [buyer.created_by, buyer.city_id],
           );
           const destinationIds = destinationRows.map((item) => item.id);
@@ -20931,7 +20963,7 @@ async function start() {
                 `SELECT building_id, product_id, quantity
                  FROM warehouse_stock
                  WHERE building_id = ANY($1::uuid[])
-                 FOR UPDATE`,
+                 ${previewOnly ? '' : 'FOR UPDATE'}`,
                 [directIds],
               );
               for (const stock of stocks) {
@@ -20947,7 +20979,7 @@ async function start() {
                 `SELECT building_id, product_id, quantity
                  FROM building_input_stock
                  WHERE building_id = ANY($1::uuid[])
-                 FOR UPDATE`,
+                 ${previewOnly ? '' : 'FOR UPDATE'}`,
                 [extensionIds],
               );
               for (const stock of stocks) {
@@ -21051,12 +21083,41 @@ async function start() {
           );
           const sellerBudget = workPointBudget.get(seller.id);
           const buyerBudget = workPointBudget.get(buyer.id);
-          if (
-            !sellerBudget ||
-            !buyerBudget ||
-            sellerBudget.spent + sellerTransportWorkPoints > sellerBudget.generated + 1e-8 ||
-            buyerBudget.spent + buyerTransportWorkPoints > buyerBudget.generated + 1e-8
-          ) {
+          if (!sellerBudget || !buyerBudget) {
+            throw new Error('O saldo de Work Points de um dos Centros não foi carregado.');
+          }
+          const sellerWorkPointsAvailable = Math.max(
+            0,
+            sellerBudget.generated - sellerBudget.spent,
+          );
+          const buyerWorkPointsAvailable = Math.max(
+            0,
+            buyerBudget.generated - buyerBudget.spent,
+          );
+          const hasSufficientWorkPoints =
+            sellerBudget.spent + sellerTransportWorkPoints <= sellerBudget.generated + 1e-8 &&
+            buyerBudget.spent + buyerTransportWorkPoints <= buyerBudget.generated + 1e-8;
+          const destinationName = getResidentialBuildingName(
+            destination.building_type,
+            destination.building_number,
+          );
+          if (previewOnly) {
+            await client.query('ROLLBACK');
+            response.json({
+              quantity,
+              ...amounts,
+              buyerCashCost,
+              exportTariffPercent,
+              importTariffPercent,
+              sellerTransportWorkPoints,
+              buyerTransportWorkPoints,
+              sellerWorkPointsAvailable,
+              buyerWorkPointsAvailable,
+              destinationName,
+            });
+            return;
+          }
+          if (!hasSufficientWorkPoints) {
             await client.query('ROLLBACK');
             response.status(409).json({ error: 'export_import_work_points_insufficient' });
             return;
@@ -21066,19 +21127,21 @@ async function start() {
             `UPDATE player_wallets
              SET balance = balance - $2::numeric
              WHERE user_id = $1 AND balance >= $2::numeric`,
-            [actorId, amounts.buyerTotal],
+            [actorId, buyerCashCost],
           );
           if (buyerDebited !== 1) {
             await client.query('ROLLBACK');
             response.status(409).json({ error: 'insufficient_funds' });
             return;
           }
-          const { rowCount: sellerCredited } = await client.query(
-            'UPDATE player_wallets SET balance = balance + $2::numeric WHERE user_id = $1',
-            [seller.created_by, amounts.sellerNet],
-          );
-          if (sellerCredited !== 1) {
-            throw new Error(`A carteira do vendedor ${seller.created_by} não foi encontrada.`);
+          if (!isOwnOffer) {
+            const { rowCount: sellerCredited } = await client.query(
+              'UPDATE player_wallets SET balance = balance + $2::numeric WHERE user_id = $1',
+              [seller.created_by, amounts.sellerNet],
+            );
+            if (sellerCredited !== 1) {
+              throw new Error(`A carteira do vendedor ${seller.created_by} não foi encontrada.`);
+            }
           }
           const creditCityTariff = async (cityId: string, amount: number) => {
             if (amount <= 0) return;
@@ -21202,13 +21265,11 @@ async function start() {
           response.json({
             quantity,
             buyerTotal: amounts.buyerTotal,
+            buyerCashCost,
             sellerNet: amounts.sellerNet,
             exportTariff: amounts.exportTariff,
             importTariff: amounts.importTariff,
-            destinationName: getResidentialBuildingName(
-              destination.building_type,
-              destination.building_number,
-            ),
+            destinationName,
           });
           void publishCities().catch((publishError: unknown) => {
             console.error('A compra foi concluída, mas o estoque do mundo não foi atualizado:', publishError);
@@ -21222,10 +21283,24 @@ async function start() {
           client.release();
         }
       })().catch((error: unknown) => {
-        console.error('Não foi possível comprar a oferta de exportação e importação:', error);
+        console.error(
+          previewOnly
+            ? 'Não foi possível estimar a compra da oferta de exportação e importação:'
+            : 'Não foi possível comprar a oferta de exportação e importação:',
+          error,
+        );
         if (!response.headersSent) response.status(503).json({ error: 'export_import_purchase_unavailable' });
       });
-    },
+    };
+  app.post(
+    '/api/residential-buildings/:id/export-import/offers/:offerId/quote',
+    requireAuth,
+    handleExportImportPurchase(true),
+  );
+  app.post(
+    '/api/residential-buildings/:id/export-import/offers/:offerId/buy',
+    requireAuth,
+    handleExportImportPurchase(false),
   );
 
   app.get('/api/residential-buildings/:id/warehouse', requireAuth, (request, response) => {

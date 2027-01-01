@@ -205,6 +205,7 @@ import {
   getAverageIncomes,
   getDailyWorkPoints,
   getEmploymentSummary,
+  getSecondStageEmploymentWellbeingPenalty,
   getFixedResidentWorkplaceIds,
   getInitialDesiredWorkers,
   getConstructionPayrollInstallment,
@@ -11518,12 +11519,73 @@ async function runDailyEmployment(): Promise<boolean> {
           ? [{ workplaceId: building.id, residenceId: building.id, count }]
           : [];
       });
-      const combinedAssignments = new Map<string, JobAssignment>();
-      for (const assignment of [
+      const firstStageAssignments = [
         ...extraordinaryAssignments,
         ...temporaryAssignments,
         ...ordinaryAssignments,
         ...fixedAssignments,
+      ];
+      const firstStageWorkersByResidence = new Map<string, number>();
+      const firstStageWorkersByWorkplace = new Map<string, number>();
+      for (const assignment of firstStageAssignments) {
+        firstStageWorkersByWorkplace.set(
+          assignment.workplaceId,
+          (firstStageWorkersByWorkplace.get(assignment.workplaceId) ?? 0) +
+            assignment.count,
+        );
+        if (assignment.residenceId) {
+          firstStageWorkersByResidence.set(
+            assignment.residenceId,
+            (firstStageWorkersByResidence.get(assignment.residenceId) ?? 0) +
+              assignment.count,
+          );
+        }
+      }
+      const assignedExtraordinaryIds = new Set(
+        extraordinaryAssignments.flatMap((assignment) =>
+          'workerId' in assignment && assignment.workerId ? [assignment.workerId] : [],
+        ),
+      );
+      const secondStageResidences = residences
+        .map((residence) => ({
+          ...residence,
+          availableWorkers: Math.max(
+            0,
+            (residence.availableWorkers ?? residence.occupants) -
+              (firstStageWorkersByResidence.get(residence.id) ?? 0),
+          ),
+        }))
+        .filter((residence) => (residence.availableWorkers ?? 0) > 0);
+      const secondStageExtraordinaryCandidates = extraordinaryEmploymentResidences.filter(
+        (candidate) => !candidate.workerId || !assignedExtraordinaryIds.has(candidate.workerId),
+      );
+      const secondStageWorkplaces = workplaces.flatMap((workplace) => {
+        const vacancies = Math.max(
+          0,
+          Math.min(
+            workplace.desiredWorkers,
+            getMaxDesiredWorkers(workplace.type, workplace.status),
+          ) - (firstStageWorkersByWorkplace.get(workplace.id) ?? 0),
+        );
+        return vacancies > 0 ? [{ ...workplace, desiredWorkers: vacancies }] : [];
+      });
+      const {
+        individualAssignments: secondStageExtraordinaryAssignments,
+        aggregateAssignments: secondStageOrdinaryAssignments,
+      } = allocateWorkersWithIndividualCandidates(
+        secondStageResidences,
+        secondStageWorkplaces,
+        secondStageExtraordinaryCandidates,
+        { respectWorkerSearchRadius: false },
+      );
+      const secondStageAssignments = [
+        ...secondStageExtraordinaryAssignments,
+        ...secondStageOrdinaryAssignments,
+      ];
+      const combinedAssignments = new Map<string, JobAssignment>();
+      for (const assignment of [
+        ...firstStageAssignments,
+        ...secondStageAssignments,
       ]) {
         const sourceId = assignment.residenceId ??
           `temporary:${assignment.temporaryCityId}`;
@@ -11535,13 +11597,56 @@ async function runDailyEmployment(): Promise<boolean> {
         });
       }
       const assignments = [...combinedAssignments.values()];
+      const totalEmployedByResidence = new Map<string, number>();
+      for (const assignment of assignments) {
+        if (!assignment.residenceId) continue;
+        totalEmployedByResidence.set(
+          assignment.residenceId,
+          (totalEmployedByResidence.get(assignment.residenceId) ?? 0) +
+            assignment.count,
+        );
+      }
+      const secondStageEmployedByResidence = new Map<string, number>();
+      for (const assignment of secondStageAssignments) {
+        if (!assignment.residenceId) continue;
+        secondStageEmployedByResidence.set(
+          assignment.residenceId,
+          (secondStageEmployedByResidence.get(assignment.residenceId) ?? 0) +
+            assignment.count,
+        );
+      }
+      const wellbeingPenalties = [...secondStageEmployedByResidence].flatMap(
+        ([residenceId, secondStageWorkers]) => {
+          const penalty = getSecondStageEmploymentWellbeingPenalty(
+            secondStageWorkers,
+            totalEmployedByResidence.get(residenceId) ?? 0,
+          );
+          return penalty > 0 ? [{ residenceId, penalty }] : [];
+        },
+      );
+      if (wellbeingPenalties.length > 0) {
+        const { rowCount } = await client.query(
+          `UPDATE all_buildings AS residence
+           SET wellbeing = GREATEST(0, residence.wellbeing - penalties.amount)
+           FROM UNNEST($1::uuid[], $2::float8[]) AS penalties(residence_id, amount)
+           WHERE residence.id = penalties.residence_id`,
+          [
+            wellbeingPenalties.map(({ residenceId }) => residenceId),
+            wellbeingPenalties.map(({ penalty }) => penalty),
+          ],
+        );
+        if (rowCount && rowCount > 0) changed = true;
+      }
       const extraordinaryWorkplaceById = new Map<string, string>();
       for (const worker of extraordinaryWorkers) {
         if (fixedResidentWorkplaceIds.has(worker.residence_id)) {
           extraordinaryWorkplaceById.set(worker.id, worker.residence_id);
         }
       }
-      for (const assignment of extraordinaryAssignments) {
+      for (const assignment of [
+        ...extraordinaryAssignments,
+        ...secondStageExtraordinaryAssignments,
+      ]) {
         if ('workerId' in assignment && assignment.workerId) {
           extraordinaryWorkplaceById.set(assignment.workerId, assignment.workplaceId);
         }

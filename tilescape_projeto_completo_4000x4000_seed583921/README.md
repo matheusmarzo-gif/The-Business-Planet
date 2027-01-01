@@ -99,6 +99,11 @@ não trabalham. A alocação processa primeiro os moradores extraordinários, em
 ordem decrescente de QA, depois o pool temporário e, por fim, os grupos
 agregados das residências. Para vagas de professor nas Escolas I–IV, o benefício
 das vagas é multiplicado por cinco para moradores extraordinários.
+Às 12:00, depois dessa alocação normal, uma segunda etapa tenta preencher vagas
+e alocar moradores ativos ainda desempregados da mesma cidade, agora sem o limite
+de 60 tiles. Os benefícios continuam considerando a distância até o trabalho.
+Essa etapa reduz o bem-estar da residência em até 16 pontos: a redução é
+proporcional à parcela de seus trabalhadores empregados nessa segunda etapa.
 
 Para um guia passo a passo de execução no Docker, publicação do PC pelo
 Cloudflare Tunnel e migração segura dos dados, consulte

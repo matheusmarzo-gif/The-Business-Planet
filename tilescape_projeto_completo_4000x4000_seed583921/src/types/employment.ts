@@ -107,6 +107,10 @@ export interface EmploymentWorkplace {
   status?: ResidentialBuildingStatus;
 }
 
+export interface WorkerAllocationOptions {
+  respectWorkerSearchRadius?: boolean;
+}
+
 export interface EmploymentWageOffer {
   cityId: string;
   type: ResidenceType;
@@ -537,6 +541,7 @@ function allocateWorkersInternal(
   residences: EmploymentResidence[],
   workplaces: EmploymentWorkplace[],
   individualCandidates = false,
+  options: WorkerAllocationOptions = {},
 ): JobAssignment[] {
   const openJobs = new Map<string, number>();
   for (const workplace of workplaces) {
@@ -570,7 +575,11 @@ function allocateWorkersInternal(
           residence.temporaryEligiblePlayerIds &&
           (!workplace.ownerId ||
             !residence.temporaryEligiblePlayerIds.has(workplace.ownerId))) ||
-        (!residence.temporaryCityId && !isWithinWorkerSearchRadius(workplace, residence))
+        (
+          options.respectWorkerSearchRadius !== false &&
+          !residence.temporaryCityId &&
+          !isWithinWorkerSearchRadius(workplace, residence)
+        )
       ) return [];
       if (
         residence.technique <
@@ -694,14 +703,16 @@ function allocateWorkersInternal(
 export function allocateWorkers(
   residences: EmploymentResidence[],
   workplaces: EmploymentWorkplace[],
+  options: WorkerAllocationOptions = {},
 ): JobAssignment[] {
-  return allocateWorkersInternal(residences, workplaces);
+  return allocateWorkersInternal(residences, workplaces, false, options);
 }
 
 export function allocateWorkersWithIndividualCandidates(
   residences: EmploymentResidence[],
   workplaces: EmploymentWorkplace[],
   individualCandidates: EmploymentResidence[],
+  options: WorkerAllocationOptions = {},
 ): {
   individualAssignments: JobAssignment[];
   aggregateAssignments: JobAssignment[];
@@ -712,6 +723,7 @@ export function allocateWorkersWithIndividualCandidates(
       workplaces,
       individualCandidates,
       [],
+      options,
     );
   return { individualAssignments, aggregateAssignments };
 }
@@ -721,6 +733,7 @@ export function allocateWorkersWithTemporaryCandidates(
   workplaces: EmploymentWorkplace[],
   individualCandidates: EmploymentResidence[],
   temporaryCandidates: EmploymentResidence[],
+  options: WorkerAllocationOptions = {},
 ): {
   individualAssignments: JobAssignment[];
   temporaryAssignments: JobAssignment[];
@@ -730,6 +743,7 @@ export function allocateWorkersWithTemporaryCandidates(
     individualCandidates,
     workplaces,
     true,
+    options,
   );
   const individualCountByResidence = new Map<string, number>();
   for (const candidate of individualCandidates) {
@@ -756,6 +770,8 @@ export function allocateWorkersWithTemporaryCandidates(
   const temporaryAssignments = allocateWorkersInternal(
     temporaryCandidates,
     afterIndividualWorkplaces,
+    false,
+    options,
   );
   const temporaryHiresByWorkplace = new Map<string, number>();
   for (const assignment of temporaryAssignments) {
@@ -781,8 +797,27 @@ export function allocateWorkersWithTemporaryCandidates(
           (temporaryHiresByWorkplace.get(workplace.id) ?? 0),
       ),
     })),
+    options,
   );
   return { individualAssignments, temporaryAssignments, aggregateAssignments };
+}
+
+export function getSecondStageEmploymentWellbeingPenalty(
+  secondStageWorkers: number,
+  totalEmployedWorkers: number,
+): number {
+  if (
+    !Number.isSafeInteger(secondStageWorkers) ||
+    secondStageWorkers < 0 ||
+    !Number.isSafeInteger(totalEmployedWorkers) ||
+    totalEmployedWorkers < 0 ||
+    secondStageWorkers > totalEmployedWorkers
+  ) {
+    throw new RangeError('A quantidade de trabalhadores da segunda etapa é inválida.');
+  }
+  return totalEmployedWorkers === 0
+    ? 0
+    : 16 * secondStageWorkers / totalEmployedWorkers;
 }
 
 export function getPayroll(

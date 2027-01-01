@@ -9,6 +9,7 @@ import {
   getMaxDesiredWorkers,
   getInitialDesiredWorkers,
   getConstructionPayrollInstallment,
+  getSecondStageEmploymentWellbeingPenalty,
   getTemporaryWorkerAverages,
   getTemporaryWorkerPoolSize,
   isEligibleForTemporaryWorkers,
@@ -251,6 +252,79 @@ test('limits hiring to active residents while preserving the previous default', 
     ),
     10,
   );
+});
+
+test('allows the second employment stage beyond 60 tiles while keeping distance benefits', () => {
+  const residence: EmploymentResidence = {
+    id: 'home',
+    cityId: 'city',
+    type: 'house_poor1',
+    x: 0,
+    y: 0,
+    occupants: 1,
+    availableWorkers: 1,
+    wellbeing: 100,
+    internalAppeal: 10,
+    technique: 10,
+  };
+  const workplace = (id: string, x: number): EmploymentWorkplace => ({
+    id,
+    cityId: 'city',
+    type: 'furniture_factory',
+    x,
+    y: 0,
+    wage: 10,
+    workHoursPerDay: 8,
+    desiredWorkers: 1,
+  });
+  const farWorkplaces = [workplace('farther', 90), workplace('closer', 70)];
+
+  assert.deepEqual(allocateWorkers([residence], farWorkplaces), []);
+  assert.deepEqual(
+    allocateWorkers([residence], farWorkplaces, { respectWorkerSearchRadius: false }),
+    [{ workplaceId: 'closer', residenceId: 'home', count: 1 }],
+  );
+  assert.deepEqual(
+    allocateWorkers(
+      [residence],
+      [{ ...farWorkplaces[0]!, cityId: 'another-city' }],
+      { respectWorkerSearchRadius: false },
+    ),
+    [],
+  );
+  assert.deepEqual(
+    allocateWorkers(
+      [residence],
+      [{ ...farWorkplaces[0]!, minimumWorkerTechnique: 11 }],
+      { respectWorkerSearchRadius: false },
+    ),
+    [],
+  );
+  assert.deepEqual(
+    allocateWorkersWithIndividualCandidates(
+      [residence],
+      [{ ...farWorkplaces[0]!, minimumWorkerQualification: 101 }],
+      [{
+        ...residence,
+        id: 'home:extraordinary',
+        assignmentResidenceId: residence.id,
+        workerId: 'extraordinary',
+        occupants: 1,
+        availableWorkers: 1,
+        qualification: 100,
+      }],
+      { respectWorkerSearchRadius: false },
+    ).individualAssignments,
+    [],
+  );
+});
+
+test('calculates the second-stage wellbeing penalty from the share employed in that stage', () => {
+  assert.equal(getSecondStageEmploymentWellbeingPenalty(0, 4), 0);
+  assert.equal(getSecondStageEmploymentWellbeingPenalty(2, 4), 8);
+  assert.equal(getSecondStageEmploymentWellbeingPenalty(4, 4), 16);
+  assert.equal(getSecondStageEmploymentWellbeingPenalty(0, 0), 0);
+  assert.throws(() => getSecondStageEmploymentWellbeingPenalty(2, 1), RangeError);
 });
 
 test('multiplies the work benefit by five for the same owner', () => {

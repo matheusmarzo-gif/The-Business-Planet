@@ -314,7 +314,14 @@ mínimo de técnica exigido (10–90; padrão 10). Na alocação diária, cada r
 só pode oferecer trabalhadores quando sua técnica, derivada do bem-estar, atinge
 o mínimo configurado pela construção. Tanto a distribuição diária quanto a prévia
 de contratação exigem que residência e local de trabalho pertençam à mesma
-cidade; o raio de busca de 60 tiles não permite cruzar limites municipais.
+cidade. A primeira etapa diária mantém o raio de busca de 60 tiles; logo após,
+uma segunda etapa tenta alocar os moradores ativos e preencher vagas restantes
+sem limite de distância, ainda dentro da mesma cidade. Ela mantém os mesmos
+requisitos de técnica e QA e a mesma fórmula de benefício, inclusive o fator de
+distância `60 / (60 + d)`. Para cada residência, essa etapa reduz o bem-estar em
+`16 × (trabalhadores empregados na segunda etapa / total de trabalhadores
+empregados da residência)`, limitado inferiormente a zero; sem empregados da
+segunda etapa, não há redução.
 O fator de distância do benefício da oferta de trabalho é `60 / (60 + d)`,
 onde `d` é a distância entre os centros da residência e do local de trabalho.
 Movimentar uma construção entre cidades remove imediatamente as atribuições
@@ -1206,10 +1213,11 @@ mapeamento e verificar todas as curvas.
   para acompanhar a técnica dos novos empregados.
   `runDailyEmployment` (mesmo lock `583921303`, chamada em
   `advanceClock`) às 12:00 do mundo recalcula do zero `job_assignments`
-  (`workplace_id`, `residence_id`, `count`): `allocateWorkers` percorre as
-  residências por id e considera todas as ofertas com vagas no raio de 60 tiles.
+  (`workplace_id`, `residence_id`, `count`): na primeira etapa,
+  `allocateWorkers` percorre as residências por id e considera todas as ofertas
+  com vagas no raio de 60 tiles.
   Para cada residência, cada oferta recebe `benefícioᵢ = vagas · bônus · F_H² · salário /
-  horas · √(60 / (60 + dᵢ))`, onde o bônus é ×5 para 1–4 vagas, ×3 para 5–10,
+  horas · 60 / (60 + dᵢ)`, onde o bônus é ×5 para 1–4 vagas, ×3 para 5–10,
   ×2 para 11–20, ×1 para 21–40, ×0,9 para 41–100, ×0,8 para 101–300 e ×0,7
   acima de 300; `F_H = 1 − 0,5·(|H−8|/6)²` e `dᵢ` é a
   distância entre os centros da casa e do trabalho. Os moradores são repartidos

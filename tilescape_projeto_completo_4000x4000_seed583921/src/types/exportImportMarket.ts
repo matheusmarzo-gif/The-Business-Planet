@@ -4,6 +4,7 @@ import { PRODUCTS } from './product.js';
 import type { ResidenceType } from './residence.js';
 
 export const MAX_IMPORT_EXPORT_TARIFF_PERCENT = 30;
+export const DEFAULT_IMPORT_EXPORT_TARIFF_PERCENT = 10;
 
 export interface ProductImportExportTariff {
   exportPercent: number;
@@ -75,8 +76,8 @@ export function parseImportExportTariffs(value: unknown): ImportExportTariffs | 
     if (Object.keys(rates).some((key) => key !== 'exportPercent' && key !== 'importPercent')) {
       return null;
     }
-    const exportPercent = rates.exportPercent ?? 0;
-    const importPercent = rates.importPercent ?? 0;
+    const exportPercent = rates.exportPercent ?? DEFAULT_IMPORT_EXPORT_TARIFF_PERCENT;
+    const importPercent = rates.importPercent ?? DEFAULT_IMPORT_EXPORT_TARIFF_PERCENT;
     if (
       typeof exportPercent !== 'number' ||
       !Number.isInteger(exportPercent) ||

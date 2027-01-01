@@ -309,8 +309,8 @@ button { color: inherit; }
 .market-offer-card .accounting-view-button { padding: 6px 9px; white-space: nowrap; }
 .market-buy-controls { display: flex; gap: 7px; align-items: end; }
 .market-buy-controls input { width: 90px; }
-.municipal-tariffs-backdrop { z-index: 12; }
-.municipal-tariffs-panel { width: min(920px, calc(100vw - 32px)); max-height: 92dvh; }
+.city-modal-backdrop.municipal-tariffs-backdrop { z-index: 12; }
+.city-modal.municipal-tariffs-panel { width: min(920px, calc(100vw - 32px)); max-height: 92dvh; }
 .municipal-tariff-list { display: grid; gap: 6px; max-height: 52vh; overflow: auto; padding-right: 4px; }
 .municipal-tariff-row { display: grid; grid-template-columns: minmax(110px, .8fr) minmax(170px, 1fr) minmax(170px, 1fr); gap: 12px; align-items: center; padding: 8px 10px; border: 1px solid rgba(219,201,158,.12); border-radius: 7px; color: #c9c1ad; font-size: 10px; }
 .municipal-tariff-row strong { color: #eee7d6; }
@@ -559,7 +559,7 @@ button { color: inherit; }
   line-height: 1.45;
 }
 @media (max-width: 560px) {
-  .municipal-laws-panel { padding: 24px 18px; }
+  .municipal-laws-panel, .municipal-tariffs-panel { padding: 24px 18px; }
   .municipal-food-limits { grid-template-columns: 1fr; }
 }
 .municipal-residents { display: grid; gap: 8px; padding: 12px; border: 1px solid rgba(219,201,158,.12); border-radius: 8px; background: rgba(255,255,255,.025); }

@@ -1892,9 +1892,10 @@ de sucesso.
   salários menores em `all_buildings` na mesma transação e acumula
   `treasury_balance` dos impostos destinados à prefeitura.
   `import_export_tariffs` (JSONB) guarda alíquotas de exportação e importação
-  por produto, ambas limitadas a 0–30%. `municipal_laws` (JSONB com padrão
-  vazio) guarda os parâmetros promulgados por cidade; a aplicação do esquema
-  adiciona as colunas em bancos já existentes.
+  por produto, ambas limitadas a 0–30%, com padrão de 10% para cada alíquota
+  ausente. `municipal_laws` (JSONB com padrão vazio) guarda os parâmetros
+  promulgados por cidade; a aplicação do esquema adiciona as colunas em bancos
+  já existentes.
 - `municipality_accounts` liga cada cidade a uma carteira técnica, prefeito
   atual e início de mandato; `municipal_candidates` e `municipal_votes` guardam
   eleições por cidade e mandato. Ao iniciar, a migração cria contas para

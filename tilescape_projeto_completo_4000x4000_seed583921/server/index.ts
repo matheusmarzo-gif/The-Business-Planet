@@ -325,6 +325,7 @@ import {
 } from '../src/types/logistics.js';
 import {
   canMarketOfferBePurchased,
+  DEFAULT_IMPORT_EXPORT_TARIFF_PERCENT,
   getMarketBuyerCashCost,
   getMarketTradeAmounts,
   getMarketTransportWorkPoints,
@@ -20402,8 +20403,8 @@ async function start() {
         }
         const offers = offerRows.map((offer) => {
           const productTariff = tariffs[offer.product_id] ?? {
-            exportPercent: 0,
-            importPercent: 0,
+            exportPercent: DEFAULT_IMPORT_EXPORT_TARIFF_PERCENT,
+            importPercent: DEFAULT_IMPORT_EXPORT_TARIFF_PERCENT,
           };
           return {
             id: offer.id,

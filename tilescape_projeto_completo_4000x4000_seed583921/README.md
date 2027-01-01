@@ -1020,7 +1020,9 @@ comprador; tarifas e Work Points efetivos são calculados conforme as cidades e
 as condições da compra no momento em que ela é concluída. Ao comprar a própria
 oferta em outra cidade, sua carteira é debitada apenas pelo custo líquido das
 tarifas de exportação e importação, já que o valor do produto retorna à mesma
-conta.
+conta. O padrão inicial das tarifas de exportação e importação é 10% para cada
+produto; o prefeito ou Master pode ajustar cada alíquota entre 0% e 30% na
+Assembleia.
 
 Uma compra só é concluída se houver um depósito do comprador com capacidade
 para receber toda a quantidade; o produto segue para o depósito elegível mais

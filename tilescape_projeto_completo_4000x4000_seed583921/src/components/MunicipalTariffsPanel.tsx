@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { PRODUCTS } from '../types/product';
 import {
+  DEFAULT_IMPORT_EXPORT_TARIFF_PERCENT,
   MAX_IMPORT_EXPORT_TARIFF_PERCENT,
   type ImportExportTariffs,
 } from '../types/exportImportMarket';
@@ -13,9 +14,15 @@ interface MunicipalTariffsPanelProps {
   onClose: () => void;
 }
 
-const emptyTariffs = (): ImportExportTariffs =>
+const defaultTariffs = (): ImportExportTariffs =>
   Object.fromEntries(
-    PRODUCTS.map((product) => [product.id, { exportPercent: 0, importPercent: 0 }]),
+    PRODUCTS.map((product) => [
+      product.id,
+      {
+        exportPercent: DEFAULT_IMPORT_EXPORT_TARIFF_PERCENT,
+        importPercent: DEFAULT_IMPORT_EXPORT_TARIFF_PERCENT,
+      },
+    ]),
   );
 
 export default function MunicipalTariffsPanel({
@@ -25,7 +32,7 @@ export default function MunicipalTariffsPanel({
   onSave,
   onClose,
 }: MunicipalTariffsPanelProps) {
-  const [tariffs, setTariffs] = useState<ImportExportTariffs>(emptyTariffs);
+  const [tariffs, setTariffs] = useState<ImportExportTariffs>(defaultTariffs);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState('');
@@ -78,11 +85,21 @@ export default function MunicipalTariffsPanel({
   };
 
   return (
-    <div className="municipal-laws-backdrop municipal-tariffs-backdrop">
-      <section className="municipal-laws-panel municipal-tariffs-panel" aria-label={`Tarifas de ${cityName}`}>
+    <div
+      className="city-modal-backdrop municipal-tariffs-backdrop"
+      role="presentation"
+      onMouseDown={onClose}
+    >
+      <section
+        className="city-modal municipal-tariffs-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="municipal-tariffs-title"
+        onMouseDown={(event) => event.stopPropagation()}
+      >
         <div className="panel-title">
-          <div className="eyebrow">GOVERNO MUNICIPAL</div>
-          <h1>Tarifas de comércio</h1>
+          <div className="eyebrow">{cityName}</div>
+          <h1 id="municipal-tariffs-title">Tarifas de comércio</h1>
           <button type="button" className="panel-close" aria-label="Fechar tarifas" onClick={onClose}>
             ×
           </button>
@@ -98,7 +115,10 @@ export default function MunicipalTariffsPanel({
         {isLoading ? <p role="status">Carregando tarifas…</p> : (
           <div className="municipal-tariff-list">
             {PRODUCTS.map((product) => {
-              const rates = tariffs[product.id] ?? { exportPercent: 0, importPercent: 0 };
+              const rates = tariffs[product.id] ?? {
+                exportPercent: DEFAULT_IMPORT_EXPORT_TARIFF_PERCENT,
+                importPercent: DEFAULT_IMPORT_EXPORT_TARIFF_PERCENT,
+              };
               return (
                 <div className="municipal-tariff-row" key={product.id}>
                   <strong>{product.name}</strong>

@@ -17,10 +17,14 @@ test('reserved market stock spoils only after unreserved stock is exhausted', ()
   assert.equal(getReservedMarketSpoilage(20, 8, 24), 8);
 });
 
-test('tariff parser defaults omitted products to zero and rejects invalid rates', () => {
+test('tariff parser defaults omitted rates to ten percent and rejects invalid rates', () => {
   const tariffs = parseImportExportTariffs({ rice: { exportPercent: 30 } });
-  assert.deepEqual(tariffs?.rice, { exportPercent: 30, importPercent: 0 });
-  assert.deepEqual(tariffs?.wheat, { exportPercent: 0, importPercent: 0 });
+  assert.deepEqual(tariffs?.rice, { exportPercent: 30, importPercent: 10 });
+  assert.deepEqual(tariffs?.wheat, { exportPercent: 10, importPercent: 10 });
+  assert.deepEqual(
+    parseImportExportTariffs({ rice: { exportPercent: 0 } })?.rice,
+    { exportPercent: 0, importPercent: 10 },
+  );
   assert.equal(parseImportExportTariffs({ rice: { exportPercent: 31 } }), null);
   assert.equal(parseImportExportTariffs({ unknown: 1 }), null);
 });

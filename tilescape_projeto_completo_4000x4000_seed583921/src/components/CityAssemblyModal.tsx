@@ -223,7 +223,18 @@ export default function CityAssemblyModal({
           </label>
 
           <dl className="city-stat-list">
-            <div><dt>POPULAÇÃO</dt><dd>{city?.population ?? 0}</dd></div>
+            <div>
+              <dt>POPULAÇÃO</dt>
+              <dd
+                title={
+                  city?.residentialCapacity === undefined
+                    ? undefined
+                    : `Vagas totais para moradores (incluindo as ocupadas): ${number.format(city.residentialCapacity)}`
+                }
+              >
+                {city?.population ?? 0}
+              </dd>
+            </div>
             <div>
               <dt>
                 {populationChange < 0

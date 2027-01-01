@@ -1804,7 +1804,7 @@ Better Auth.
 | `GET /api/health` | Público | Verifica conectividade com PostgreSQL e Redis. |
 | `GET /api/me` | Autenticado | Retorna se o usuário é master. |
 | `GET /api/performance-logs` | Autenticado | Retorna até 100 medições recentes de etapas globais, armazenadas no Redis por até sete dias. |
-| `GET /api/cities` | Autenticado | Retorna população, empregados (incluindo trabalhadores residentes fixos rurais), vagas abertas, salário médio diário e desempregados ativos para o tooltip quando não há vagas. |
+| `GET /api/cities` | Autenticado | Retorna população, capacidade total das residências concluídas, empregados (incluindo trabalhadores residentes fixos rurais), vagas abertas, salário médio diário e desempregados ativos para os tooltips da Assembleia. |
 | `GET /api/cities/:id/residents` | Autenticado | Retorna os dez grupos agregados da cidade e seus moradores extraordinários, com residência e local de trabalho. |
 | `GET /api/cities/:id/governance` | Autenticado | Retorna prefeito/mandato, fase eleitoral, elegibilidade e candidatos da cidade, além da arrecadação anual agregada por ano. |
 | `GET /api/cities/:id/laws` | Master ou prefeito ativo da cidade | Retorna as leis promulgadas, a demanda-base dos produtos alimentares, o saldo municipal e estimativas diárias de complementação, custo da Restrição Alimentar e folha por categoria. |

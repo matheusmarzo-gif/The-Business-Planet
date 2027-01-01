@@ -593,7 +593,9 @@ os limites do mapa, e o servidor valida essas regras antes de salvar.
 Clique na Assembleia para consultar os dados da cidade; a conta master também
 pode editar o nome. O painel mostra população, crescimento ou decrescimento
 populacional líquido do último processamento mensal, pessoas empregadas, vagas
-de emprego ainda abertas e salário médio diário dos empregados. O botão **Consumo**
+de emprego ainda abertas e salário médio diário dos empregados. Passe o cursor
+sobre a população para ver a capacidade total das residências concluídas,
+incluindo as vagas já ocupadas. O botão **Consumo**
 abre o consumo médio por pessoa no último dia e nos últimos 30 dias, com as
 quantidades consumidas e desejadas por produto e o preço médio pago. Passe o
 mouse sobre o ícone de um produto para ver seu consumo base diário por morador.

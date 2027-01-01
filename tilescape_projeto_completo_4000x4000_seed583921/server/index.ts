@@ -1059,6 +1059,7 @@ interface CityAssembly {
   centerY: number;
   minimumWage: number;
   population: number;
+  residentialCapacity?: number;
   populationChangeLastMonth?: number;
   wellbeing: number;
   economy: number;
@@ -4631,6 +4632,14 @@ async function getCities(): Promise<CityAssembly[]> {
     }
   })();
   const wellbeingByCity = getCityWellbeingById(residenceRows);
+  const residentialCapacityByCity = new Map<string, number>();
+  for (const residence of residenceRows) {
+    residentialCapacityByCity.set(
+      residence.city_id,
+      (residentialCapacityByCity.get(residence.city_id) ?? 0) +
+        RESIDENCES[residence.building_type].capacity,
+    );
+  }
   const fixedResidentEmployeesByCity = new Map<string, number>();
   for (const residence of residenceRows) {
     const employees = getFixedResidentEmployeeCount([{
@@ -4696,6 +4705,7 @@ async function getCities(): Promise<CityAssembly[]> {
       centerY: row.center_y,
       minimumWage: row.minimum_wage,
       population: row.population,
+      residentialCapacity: residentialCapacityByCity.get(row.id) ?? 0,
       populationChangeLastMonth: row.population_change_last_month,
       wellbeing: wellbeingByCity.get(row.id) ?? 0,
       temporaryWorkersAvailable: temporaryWorkerPool.available,
@@ -14639,6 +14649,7 @@ async function createCityAssembly(
         centerY: row.center_y,
         minimumWage: row.minimum_wage,
         population: row.population,
+        residentialCapacity: 0,
         populationChangeLastMonth: row.population_change_last_month,
         wellbeing: row.wellbeing,
         economy: row.economy,

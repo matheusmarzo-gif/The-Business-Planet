@@ -19,6 +19,7 @@ export interface WarehouseLogEvent {
   sourceStockAfter?: number | null;
   destinationStockBefore?: number | null;
   destinationStockAfter?: number | null;
+  unitPrice?: number | null;
   reason: string | null;
   errorDetail?: string | null;
 }
@@ -53,17 +54,25 @@ const PHASES: Record<string, string> = {
   galpao_collection: 'Coleta ativa do Galpão',
   warehouse_equalization: 'Equalização entre depósitos do mesmo tipo',
   galpao_equalization: 'Equalização entre Galpões',
+  warehouse_purchase: 'Compra no mercado de depósitos',
+  warehouse_sale: 'Venda no mercado de depósitos',
   manual_transfer: 'Transferência manual',
   internal_error: 'Falha interna',
 };
 
 const integer = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
 const workPointNumber = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 3 });
+const priceNumber = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
 const formatDay = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}/${day.slice(0, 4)}`;
-const getBuildingName = (type: string) =>
-  type === 'warehouse_and_galpaos'
-    ? 'Armazém + Galpões'
-    : RESIDENCES[type as ResidenceType]?.name ?? type;
+const getBuildingName = (type: string) => {
+  const names: Record<string, string> = {
+    warehouse: 'Armazém',
+    silo: 'Silo',
+    galpao: 'Galpão',
+    warehouse_and_galpaos: 'Armazém + Galpões',
+  };
+  return names[type] ?? RESIDENCES[type as ResidenceType]?.name ?? type;
+};
 const getBuildingLabel = (type: string, id: string | null | undefined) =>
   `${getBuildingName(type)}${id ? ` #${id.slice(0, 8)}` : ''}`;
 
@@ -81,13 +90,13 @@ export default function WarehouseLogPanel({ days, events, isLoading, error, onCl
         </button>
       </div>
       <p className="warehouse-summary">
-        Work Points gerados e cada transporte tentado nos últimos dias, com o motivo de não ter transportado tudo.
+        Work Points gerados, transportes tentados e compras e vendas registradas nos últimos dias.
         {isLoading && ' Carregando…'}
       </p>
       {error && <p role="alert" className="warehouse-error">{error}</p>}
       <div className="warehouse-list">
         {!isLoading && eventDays.length === 0 && (
-          <p className="warehouse-summary">Ainda sem registros. O primeiro aparece na próxima meia-noite do jogo.</p>
+          <p className="warehouse-summary">Ainda sem registros de transporte ou negociações.</p>
         )}
         {eventDays.map((day) => (
           <div key={day} className="log-day">
@@ -166,6 +175,11 @@ export default function WarehouseLogPanel({ days, events, isLoading, error, onCl
                         </small>
                       )}
                       {item.phase && <small className="log-phase">{PHASES[item.phase] ?? item.phase}</small>}
+                      {typeof item.unitPrice === 'number' && (
+                        <small className="log-phase">
+                          Preço unitário: C$ {priceNumber.format(item.unitPrice)}
+                        </small>
+                      )}
                     </span>
                     <span>{isError ? '—' : product?.name ?? item.productId}</span>
                     <span>{isError ? '—' : `${integer.format(item.moved)} de ${integer.format(item.wanted)}`}</span>
@@ -184,7 +198,9 @@ export default function WarehouseLogPanel({ days, events, isLoading, error, onCl
                             <span>{getBuildingLabel(route.sourceType, route.sourceId)}: {integer.format(balances.sourceBefore)} → {integer.format(balances.sourceAfter)}</span>
                             <span>{getBuildingLabel(route.destinationType, route.destinationId)}: {integer.format(balances.destinationBefore)} → {integer.format(balances.destinationAfter)}</span>
                           </>
-                        : 'Saldos não registrados'}
+                        : item.phase === 'warehouse_purchase' || item.phase === 'warehouse_sale'
+                          ? 'Saldos da negociação não registrados'
+                          : 'Saldos não registrados'}
                     </span>
                     <span>
                       {isError

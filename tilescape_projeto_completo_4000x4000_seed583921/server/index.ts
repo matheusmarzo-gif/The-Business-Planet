@@ -19570,44 +19570,108 @@ async function start() {
          LIMIT 300`,
         [request.params.id],
       );
+      const { rows: trades } = await pool.query<{
+        day: string;
+        linked_id: string;
+        linked_type: string;
+        product_id: string;
+        direction: 'in' | 'out';
+        wanted: number;
+        moved: number;
+        unit_price: number;
+        phase: 'warehouse_purchase' | 'warehouse_sale';
+        source_id: string;
+        source_type: string;
+        destination_id: string;
+        destination_type: string;
+      }>(
+        `SELECT to_char(history.day, 'YYYY-MM-DD') AS day,
+                CASE WHEN history.buyer_id = $1 THEN history.seller_id ELSE history.buyer_id END::text AS linked_id,
+                CASE WHEN history.buyer_id = $1 THEN seller.building_type ELSE buyer.building_type END AS linked_type,
+                history.product_id,
+                CASE WHEN history.buyer_id = $1 THEN 'in' ELSE 'out' END AS direction,
+                history.quantity AS wanted,
+                history.quantity AS moved,
+                history.unit_price::float8 AS unit_price,
+                CASE WHEN history.buyer_id = $1 THEN 'warehouse_purchase' ELSE 'warehouse_sale' END AS phase,
+                history.seller_id::text AS source_id,
+                seller.building_type AS source_type,
+                history.buyer_id::text AS destination_id,
+                buyer.building_type AS destination_type
+         FROM warehouse_trade_history history
+         JOIN all_buildings buyer ON buyer.id = history.buyer_id
+         JOIN all_buildings seller ON seller.id = history.seller_id
+         WHERE history.buyer_id = $1 OR history.seller_id = $1
+         ORDER BY history.day DESC, history.id ASC
+         LIMIT 300`,
+        [request.params.id],
+      );
       const { rows: days } = await pool.query<{ day: string; work_points: number }>(
         `SELECT to_char(day, 'YYYY-MM-DD') AS day, work_points
          FROM production_history WHERE building_id = $1 ORDER BY day DESC LIMIT 30`,
         [request.params.id],
       );
+      const transportEvents = events.map((row) => {
+        const workPoints =
+          row.work_points ??
+          (row.moved > 0 ? getTransportDemand(row.product_id, row.moved) : 0);
+        if (!Number.isFinite(workPoints)) {
+          throw new Error(
+            `Não foi possível calcular Work Points para o produto ${row.product_id} no histórico do armazém.`,
+          );
+        }
+        return {
+          day: row.day,
+          linkedId: row.linked_id,
+          buildingType: row.linked_type,
+          productId: row.product_id,
+          direction: row.direction,
+          wanted: row.wanted,
+          moved: row.moved,
+          workPoints,
+          phase: row.phase,
+          sourceId: row.source_id,
+          sourceType: row.source_type,
+          destinationId: row.destination_id,
+          destinationType: row.destination_type,
+          sourceStockBefore: row.source_stock_before,
+          sourceStockAfter: row.source_stock_after,
+          destinationStockBefore: row.destination_stock_before,
+          destinationStockAfter: row.destination_stock_after,
+          unitPrice: null,
+          reason: row.reason,
+          errorDetail: row.error_detail,
+        };
+      });
+      const tradeEvents = trades.map((row) => ({
+        day: row.day,
+        linkedId: row.linked_id,
+        buildingType: row.linked_type,
+        productId: row.product_id,
+        direction: row.direction,
+        wanted: row.wanted,
+        moved: row.moved,
+        workPoints:
+          row.direction === 'in' ? getTransportDemand(row.product_id, row.moved) : 0,
+        phase: row.phase,
+        sourceId: row.source_id,
+        sourceType: row.source_type,
+        destinationId: row.destination_id,
+        destinationType: row.destination_type,
+        sourceStockBefore: null,
+        sourceStockAfter: null,
+        destinationStockBefore: null,
+        destinationStockAfter: null,
+        unitPrice: row.unit_price,
+        reason: null,
+        errorDetail: null,
+      }));
+      const combinedEvents = [...transportEvents, ...tradeEvents]
+        .sort((left, right) => right.day.localeCompare(left.day))
+        .slice(0, 300);
       response.json({
         days: days.map((row) => ({ day: row.day, workPoints: row.work_points })),
-        events: events.map((row) => {
-          const workPoints =
-            row.work_points ??
-            (row.moved > 0 ? getTransportDemand(row.product_id, row.moved) : 0);
-          if (!Number.isFinite(workPoints)) {
-            throw new Error(
-              `Não foi possível calcular Work Points para o produto ${row.product_id} no histórico do armazém.`,
-            );
-          }
-          return {
-            day: row.day,
-            linkedId: row.linked_id,
-            buildingType: row.linked_type,
-            productId: row.product_id,
-            direction: row.direction,
-            wanted: row.wanted,
-            moved: row.moved,
-            workPoints,
-            phase: row.phase,
-            sourceId: row.source_id,
-            sourceType: row.source_type,
-            destinationId: row.destination_id,
-            destinationType: row.destination_type,
-            sourceStockBefore: row.source_stock_before,
-            sourceStockAfter: row.source_stock_after,
-            destinationStockBefore: row.destination_stock_before,
-            destinationStockAfter: row.destination_stock_after,
-            reason: row.reason,
-            errorDetail: row.error_detail,
-          };
-        }),
+        events: combinedEvents,
       });
     })().catch((error: unknown) => {
       console.error('Não foi possível consultar o histórico do armazém:', error);

@@ -121,8 +121,12 @@ ligar a mais de um deles.
 População e pessoas empregadas são agregadas a partir das residências e dos
 vínculos de trabalho; trabalhadores temporários são vínculos sem residência e
 não entram na população nem no consumo residencial. A economia da cidade compara
-os gastos residenciais com a massa salarial mensal. O bem-estar individual das
-residências é calculado pelas necessidades supridas. No dia 7 de cada mês, às 03:00, a população cresce
+os gastos residenciais com produtos registrados nos últimos 30 dias com a massa
+salarial mensal estimada (`30 × salário médio diário × empregados remunerados`);
+aluguéis são informativos e não entram nesse índice. O payload das cidades inclui
+o detalhamento desses componentes e a receita de aluguel dos últimos 30 dias
+para o tooltip da Assembleia. O bem-estar individual das residências é calculado
+pelas necessidades supridas. No dia 7 de cada mês, às 03:00, a população cresce
 ou decresce por residência conforme o bem-estar, o desemprego municipal, as
 vagas de emprego e a capacidade habitacional. O decrescimento exige ao mesmo
 tempo desemprego acima de 10% e população municipal de pelo menos 2.000 pessoas.

@@ -105,6 +105,19 @@ export default function CityAssemblyModal({
   const minimumWageChanged =
     city !== null && parsedMinimumWage !== null && parsedMinimumWage !== city.minimumWage;
   const populationChange = city?.populationChangeLastMonth ?? 0;
+  const economyDetails = city?.economyDetails;
+  const economyTooltip = economyDetails
+    ? [
+        `Gastos residenciais com produtos nos últimos 30 dias: C$ ${money.format(economyDetails.monthlySpending)}`,
+        `Empregados remunerados considerados: ${number.format(economyDetails.wageEmployees)}`,
+        `Salário médio diário considerado: C$ ${money.format(economyDetails.averageDailyWage)}`,
+        `Massa salarial mensal = 30 × C$ ${money.format(economyDetails.averageDailyWage)} × ${number.format(economyDetails.wageEmployees)} = C$ ${money.format(economyDetails.monthlyPayroll)}`,
+        economyDetails.monthlyPayroll === 0
+          ? 'Economia = 0 (sem massa salarial mensal).'
+          : `Economia = piso((100 × C$ ${money.format(economyDetails.monthlySpending)}) ÷ C$ ${money.format(economyDetails.monthlyPayroll)}) = ${economyDetails.economy}`,
+        `Aluguéis residenciais gerados nos últimos 30 dias: C$ ${money.format(economyDetails.monthlyRentRevenue)} (informativo; não entram no índice de economia).`,
+      ].join('\n')
+    : undefined;
   const [areResidentsOpen, setAreResidentsOpen] = useState(false);
   const [areLawsOpen, setAreLawsOpen] = useState(false);
   const [areTariffsOpen, setAreTariffsOpen] = useState(false);
@@ -244,7 +257,12 @@ export default function CityAssemblyModal({
               <dd>{Math.abs(populationChange)}</dd>
             </div>
             <div><dt>BEM-ESTAR</dt><dd>{money.format(city?.wellbeing ?? 0)}</dd></div>
-            <div><dt>ECONOMIA</dt><dd>{city?.economy ?? 0}</dd></div>
+            <div>
+              <dt>ECONOMIA</dt>
+              <dd title={economyTooltip} tabIndex={economyTooltip ? 0 : undefined}>
+                {city?.economy ?? 0}
+              </dd>
+            </div>
             <div><dt>PESSOAS EMPREGADAS</dt><dd>{city?.employed ?? 0}</dd></div>
             <div>
               <dt>OFERTAS DE EMPREGO</dt>

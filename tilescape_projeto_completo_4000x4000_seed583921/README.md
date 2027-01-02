@@ -606,7 +606,11 @@ pessoas ativas estão desempregadas. Esses trabalhadores residentes não alteram
 o salário médio nem a folha salarial usada no cálculo da economia municipal.
 A economia é `INTEIRO(100 × gastos residenciais com produtos nos últimos 30 dias /
 (30 × salário médio diário × pessoas empregadas))`; sem massa salarial, vale
-zero. O rótulo da cidade mantém tamanho legível mesmo ao mudar o zoom.
+zero. Passe o cursor ou foque o valor **Economia** na Assembleia para ver os
+gastos, empregados e salários usados no cálculo, a massa salarial mensal e o
+total de aluguéis residenciais gerados nos últimos 30 dias. O aluguel é exibido
+como informação complementar e não entra na fórmula do índice. O rótulo da
+cidade mantém tamanho legível mesmo ao mudar o zoom.
 Na janela da Assembleia, a conta Master ou o prefeito em exercício pode abrir
 **Configurar áreas urbanas e rurais** e arrastar no mapa para desenhar vários retângulos por tipo. Cada
 região precisa ficar dentro dos 303 × 303 tiles municipais. Regiões do mesmo

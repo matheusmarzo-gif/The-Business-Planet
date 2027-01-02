@@ -4,6 +4,8 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
   calculateCityEconomy,
+  getCityEconomyBreakdown,
+  isValidCityEconomyBreakdown,
   getCityAtPosition,
   getCityZoneOverlay,
   getCityZonePlacementError,
@@ -281,6 +283,21 @@ describe('city economy', () => {
   it('returns zero when there is no monthly wage mass', () => {
     assert.equal(calculateCityEconomy(301, 0, 2), 0);
     assert.equal(calculateCityEconomy(0, 10, 0), 0);
+  });
+
+  it('exposes the spending, payroll, and rent figures used to explain the city index', () => {
+    const breakdown = getCityEconomyBreakdown(301, 10, 2, 45);
+    assert.deepEqual(breakdown, {
+      monthlySpending: 301,
+      monthlyRentRevenue: 45,
+      wageEmployees: 2,
+      averageDailyWage: 10,
+      monthlyPayroll: 600,
+      economy: 50,
+    });
+    assert.equal(isValidCityEconomyBreakdown(breakdown), true);
+    assert.equal(isValidCityEconomyBreakdown({ ...breakdown, monthlyRentRevenue: Number.NaN }), false);
+    assert.equal(getCityEconomyBreakdown(301, 10, 2, 450).economy, breakdown.economy);
   });
 
   it('rejects invalid economy inputs', () => {

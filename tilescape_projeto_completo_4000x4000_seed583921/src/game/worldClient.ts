@@ -1,5 +1,9 @@
 import { getAccessToken } from '../auth/authClient';
-import { isValidCityWellbeing, type CityAssembly } from '../types/city';
+import {
+  isValidCityEconomyBreakdown,
+  isValidCityWellbeing,
+  type CityAssembly,
+} from '../types/city';
 import type { CityZone } from '../types/city';
 import type { RoadTile } from '../types/road';
 import {
@@ -50,6 +54,7 @@ function isCityAssembly(value: unknown): value is CityAssembly {
       Number.isSafeInteger(city.populationChangeLastMonth)) &&
     isValidCityWellbeing(city.wellbeing) &&
     Number.isInteger(city.economy) &&
+    (city.economyDetails === undefined || isValidCityEconomyBreakdown(city.economyDetails)) &&
     (city.employed === undefined || Number.isInteger(city.employed)) &&
     (city.jobOffers === undefined || Number.isInteger(city.jobOffers)) &&
     (city.activeUnemployed === undefined ||

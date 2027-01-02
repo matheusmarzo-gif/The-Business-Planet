@@ -23,7 +23,7 @@ import {
   type CityZoneBounds,
   type CityZoneType,
   type CityPlacementError,
-  calculateCityEconomy,
+  getCityEconomyBreakdown,
   getActiveUnemployedCount,
   getCityAtPosition,
   getCityZonePlacementError,
@@ -4498,6 +4498,7 @@ async function getCities(): Promise<CityAssembly[]> {
     { rows: residenceRows },
     { rows: residentEmploymentRows },
     { rows: consumptionSpendingRows },
+    { rows: rentRevenueRows },
   ] = await Promise.all([
     pool.query<{
       id: string;
@@ -4623,6 +4624,17 @@ async function getCities(): Promise<CityAssembly[]> {
        )
        GROUP BY building.city_id`,
     ),
+    pool.query<{ city_id: string; monthly_rent_revenue: number }>(
+      `SELECT building.city_id,
+              COALESCE(SUM(history.rent_revenue), 0)::float8 AS monthly_rent_revenue
+       FROM residence_rent_history history
+       JOIN all_buildings building ON building.id = history.building_id
+       WHERE history.day > (
+         SELECT (world_time AT TIME ZONE 'UTC')::date - 30
+         FROM world_state WHERE id = 1
+       )
+       GROUP BY building.city_id`,
+    ),
   ]);
   const temporaryWorkerPools = await (async () => {
     const client = await pool.connect();
@@ -4668,6 +4680,9 @@ async function getCities(): Promise<CityAssembly[]> {
   const monthlySpendingByCity = new Map(
     consumptionSpendingRows.map((row) => [row.city_id, row.monthly_spending]),
   );
+  const monthlyRentRevenueByCity = new Map(
+    rentRevenueRows.map((row) => [row.city_id, row.monthly_rent_revenue]),
+  );
   for (const row of workplaceRows) {
     const workplaces = workplacesByCity.get(row.city_id) ?? [];
     workplaces.push({
@@ -4698,6 +4713,12 @@ async function getCities(): Promise<CityAssembly[]> {
       workplacesByCity.get(row.id) ?? [],
       temporaryWorkerPool.technique,
     );
+    const economyDetails = getCityEconomyBreakdown(
+      monthlySpendingByCity.get(row.id) ?? 0,
+      employment.averageWage,
+      employment.employed,
+      monthlyRentRevenueByCity.get(row.id) ?? 0,
+    );
     return {
       ...employment,
       id: row.id,
@@ -4712,11 +4733,8 @@ async function getCities(): Promise<CityAssembly[]> {
       temporaryWorkersAvailable: temporaryWorkerPool.available,
       employed: employment.employed + (fixedResidentEmployeesByCity.get(row.id) ?? 0),
       activeUnemployed: activeUnemployedByCity.get(row.id) ?? 0,
-      economy: calculateCityEconomy(
-        monthlySpendingByCity.get(row.id) ?? 0,
-        employment.averageWage,
-        employment.employed,
-      ),
+      economy: economyDetails.economy,
+      economyDetails,
       zones: row.zones,
       ...(lawProposalSummary && lawProposalSummary.length > 0
         ? { lawProposalSummary }

@@ -51,6 +51,7 @@ export interface CityAssembly {
   populationChangeLastMonth?: number;
   wellbeing: number;
   economy: number;
+  economyDetails?: CityEconomyBreakdown;
   temporaryWorkersAvailable?: number;
   employed?: number;
   jobOffers?: number;
@@ -58,6 +59,15 @@ export interface CityAssembly {
   averageWage?: number;
   zones: CityZone[];
   lawProposalSummary?: string[];
+}
+
+export interface CityEconomyBreakdown {
+  monthlySpending: number;
+  monthlyRentRevenue: number;
+  wageEmployees: number;
+  averageDailyWage: number;
+  monthlyPayroll: number;
+  economy: number;
 }
 
 export function getCityAtPosition(
@@ -113,6 +123,51 @@ export function calculateCityEconomy(
     throw new RangeError('O índice de economia da cidade excede o intervalo seguro.');
   }
   return economy;
+}
+
+export function getCityEconomyBreakdown(
+  monthlySpending: number,
+  averageDailyWage: number,
+  employed: number,
+  monthlyRentRevenue: number,
+): CityEconomyBreakdown {
+  if (!Number.isFinite(monthlyRentRevenue) || monthlyRentRevenue < 0) {
+    throw new RangeError('A receita de aluguel da cidade é inválida.');
+  }
+  const economy = calculateCityEconomy(monthlySpending, averageDailyWage, employed);
+  return {
+    monthlySpending,
+    monthlyRentRevenue,
+    wageEmployees: employed,
+    averageDailyWage,
+    monthlyPayroll: 30 * averageDailyWage * employed,
+    economy,
+  };
+}
+
+export function isValidCityEconomyBreakdown(value: unknown): value is CityEconomyBreakdown {
+  if (typeof value !== 'object' || value === null) return false;
+  const breakdown = value as Record<string, unknown>;
+  return (
+    typeof breakdown.monthlySpending === 'number' &&
+    Number.isFinite(breakdown.monthlySpending) &&
+    breakdown.monthlySpending >= 0 &&
+    typeof breakdown.monthlyRentRevenue === 'number' &&
+    Number.isFinite(breakdown.monthlyRentRevenue) &&
+    breakdown.monthlyRentRevenue >= 0 &&
+    typeof breakdown.wageEmployees === 'number' &&
+    Number.isSafeInteger(breakdown.wageEmployees) &&
+    breakdown.wageEmployees >= 0 &&
+    typeof breakdown.averageDailyWage === 'number' &&
+    Number.isFinite(breakdown.averageDailyWage) &&
+    breakdown.averageDailyWage >= 0 &&
+    typeof breakdown.monthlyPayroll === 'number' &&
+    Number.isFinite(breakdown.monthlyPayroll) &&
+    breakdown.monthlyPayroll >= 0 &&
+    typeof breakdown.economy === 'number' &&
+    Number.isSafeInteger(breakdown.economy) &&
+    breakdown.economy >= 0
+  );
 }
 
 export function getActiveUnemployedCount(

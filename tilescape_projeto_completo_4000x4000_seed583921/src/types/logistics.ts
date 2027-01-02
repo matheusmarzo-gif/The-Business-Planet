@@ -1272,9 +1272,10 @@ export function getWarehouseTradeWorkPointBudget(
 /**
  * Compras entre armazéns de donos diferentes dentro de LINK_RADIUS, exceto entre uma
  * conta municipal e os armazéns pessoais do prefeito atual. O vendedor oferece o que excede
- * seu estoque mínimo (modo venda) ao preço dele; o comprador (modo compra) quer chegar ao
- * estoque máximo, limitado pela capacidade natural quando usa MAX, e só paga se o preço for
- * menor que o seu limite. As ofertas
+ * seu estoque mínimo (modo venda) ao preço dele; estoque de Galpões vinculados usa a posição
+ * do armazém vendedor para o raio de 60 tiles. O comprador (modo compra) quer chegar ao estoque
+ * máximo, limitado pela capacidade natural quando usa MAX, e só paga se o preço for menor que
+ * o seu limite. As ofertas
  * mais baratas são atendidas primeiro entre todos os fornecedores; o comprador gasta Work
  * Points de transporte e espaço livre em m³.
  */
@@ -1335,9 +1336,7 @@ export function planWarehouseTrades(
     const sellerStock = stock.get(seller.id)!;
     const buyerStock = stock.get(buyer.id)!;
     const eligibleExtensions = (extensionStocks.get(seller.id) ?? []).filter(
-      (extension) =>
-        (extension.stock.get(productId) ?? 0) > 0 &&
-        getBuildingDistance(extension, seller) + getBuildingDistance(seller, buyer) <= LINK_RADIUS,
+      (extension) => (extension.stock.get(productId) ?? 0) > 0,
     );
     const totalExtensionQuantity = (extensionStocks.get(seller.id) ?? []).reduce(
       (total, extension) => total + (extension.stock.get(productId) ?? 0),

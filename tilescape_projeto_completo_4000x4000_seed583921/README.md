@@ -92,10 +92,11 @@ mostra a parcela guardada em cada lugar. O indicador de espaço ocupado, tanto
 nos detalhes do prédio quanto em Produtos e estoque, considera somente o estoque
 e a capacidade próprios do armazém. Transferências manuais e
 vendas do armazém podem usar esse saldo: retiram primeiro do armazém e depois
-do Galpão, preservando o estoque mínimo agregado. Para unidades do Galpão, a
-rota precisa caber no raio de 60 tiles somando
-Galpão→armazém→destino. O custo em Work Points continua baseado em
-peso e volume, sem acréscimo por distância.
+do Galpão, preservando o estoque mínimo agregado. Nas transferências manuais,
+unidades do Galpão exigem que a rota Galpão→armazém→destino caiba no raio de
+60 tiles. Nas vendas entre armazéns, basta que o comprador esteja a até 60 tiles
+do armazém vinculado; a distância do Galpão não é somada novamente. O custo em
+Work Points continua baseado em peso e volume, sem acréscimo por distância.
 
 Ao selecionar uma residência concluída, use **Ver Moradores** para consultar
 seus grupos de população e moradores extraordinários. A Prefeitura oferece a
@@ -1732,6 +1733,9 @@ se o valor do vendedor for menor que seu limite. As ofertas mais baratas vêm
 primeiro. O comprador gasta Work Points de transporte (cada rodada usa metade
 dos pontos diários). O dono também pode usar **Procurar fornecedores** no
 painel para executar uma tentativa imediata com as mesmas regras e limites.
+O estoque dos Galpões vinculados também pode ser vendido por esse armazém; para
+essa venda, só se verifica se o comprador está a até 60 tiles do armazém, sem
+somar a distância do Galpão.
 Armazéns da prefeitura não negociam com armazéns pessoais do prefeito atual
 daquela cidade; a restrição vale nas duas direções, inclusive na busca manual.
 

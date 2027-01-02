@@ -634,7 +634,7 @@ test('warehouse sales include linked Galpão stock after warehouse inventory and
   }]);
 });
 
-test('Galpão sale requires the complete Galpão-to-warehouse-to-buyer route to fit the radius', () => {
+test('Galpão sale uses only the linked warehouse-to-buyer distance for the radius', () => {
   const seller = createWarehouse('seller', 'player-a', 'sell', 5, 0);
   seller.settings.set('wood', {
     minimumStock: 0,
@@ -658,15 +658,17 @@ test('Galpão sale requires the complete Galpão-to-warehouse-to-buyer route to 
     mode: 'buy',
   });
 
-  assert.deepEqual(planWarehouseTrades([seller, buyer]), []);
-  seller.stock.set('wood', 5);
-  seller.settings.set('wood', {
-    minimumStock: 50,
-    maximumStock: null,
+  assert.deepEqual(planWarehouseTrades([seller, buyer]), [{
+    buyerId: 'buyer',
+    sellerId: 'seller',
+    productId: 'wood',
+    quantity: 20,
     price: 5,
-    mode: 'sell',
-  });
-  assert.equal(planWarehouseTrades([seller, buyer])[0]?.quantity, 5);
+    extensionWithdrawals: [{ buildingId: 'galpao', quantity: 20 }],
+  }]);
+
+  buyer.x = 165;
+  assert.deepEqual(planWarehouseTrades([seller, buyer]), []);
 });
 
 test('manual transfer withdrawals use warehouse stock first, then linked Galpões', () => {

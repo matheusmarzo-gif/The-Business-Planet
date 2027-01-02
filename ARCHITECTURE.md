@@ -1668,9 +1668,10 @@ mapeamento e verificar todas as curvas.
   03:00 e 15:00 (`world_state.last_warehouse_trade_slot`, ex. `2026-01-01T15`,
   garante uma execução por rodada) cada armazém em modo `buy` procura armazéns
   de outros donos em até 60 tiles em modo `sell`. Estoques dos Galpões ligados
-  também entram na oferta do armazém: unidades de Galpão só são elegíveis se a
-  soma Galpão→armazém→comprador couber em 60 tiles. As vendas debitam primeiro
-  o estoque do armazém e depois os Galpões utilizados. O vendedor oferece só o
+  também entram na oferta do armazém; para vender esse estoque, só se considera
+  a distância entre o armazém vinculado e o comprador, sem somar a distância do
+  Galpão. As vendas debitam primeiro o estoque do armazém e depois os Galpões
+  utilizados. O vendedor oferece só o
   que excede seu estoque mínimo, aplicado ao saldo agregado, ao preço dele; o comprador só compra se esse
   preço for igual ou menor que seu valor e recebe até seu estoque máximo numérico ou,
   em `MAX`, até o espaço livre (50 m³). As ofertas mais baratas são atendidas primeiro entre todos os
